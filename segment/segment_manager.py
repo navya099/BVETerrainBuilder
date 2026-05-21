@@ -90,6 +90,7 @@ class SegmentProcessor:
         print(f"[디버깅] 원본 현재 선로 중심좌표: {current_center}")
 
         # ── [STEP 2] 회전 수행 (촘촘한 샘플링 데이터 self.read_coords 기반 정밀 접선 추출) ──
+        closest_idx = None
         if hasattr(self, 'read_coords') and self.read_coords:
             # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
             raw_pts = np.array([(pt[0], pt[1]) for pt in self.read_coords], dtype=np.float64)
@@ -133,6 +134,47 @@ class SegmentProcessor:
         fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
 
         print(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
+
+        # ── [STEP 2-1] 베리하드: 종단 구배 회전 수행 (원본 closest_idx 주변 실측 기준) ──
+        raw_pts_3d = None
+        if hasattr(self, 'read_coords') and self.read_coords:
+            # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
+            raw_pts_3d = np.array([(pt[0], pt[1], pt[2]) for pt in self.read_coords], dtype=np.float64)
+        if closest_idx is not None and closest_idx < len(raw_pts_3d) - 1:
+            # ⚠️ 중요: XY 평면 회전 변환으로 인해 전체 공간이 rotation_angle만큼 돌아갔습니다.
+            # 원본 좌표계의 구배 벡터를 그대로 쓰면 회전축이 꼬이므로,
+            # 원점 근처의 두 원본 점(closest_idx와 그 다음 점)을 추출하여 '동일하게 회전'시킨 후 Y, Z 변화량을 잽니다.
+
+            p1_raw = raw_pts_3d[closest_idx] - current_center
+            p2_raw = raw_pts_3d[closest_idx + 1] - current_center
+
+            # Z축 회전 행렬을 가볍게 정의하여 두 점을 현재 메쉬 공간(Y축 정렬 상태)으로 매칭
+            c, s = np.cos(rotation_angle), np.sin(rotation_angle)
+            rot_z_mat = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+            p1_rotated = rot_z_mat @ p1_raw
+            p2_rotated = rot_z_mat @ p2_raw
+
+            # 이제 Y축 정렬이 완료된 공간 내에서의 순간 국소 변화량 추출!
+            delta_y = p2_rotated[1] - p1_rotated[1]
+            delta_z = p2_rotated[2] - p1_rotated[2]
+
+            # YZ 평면 상에서의 순간 종단 각도 계산
+            current_slope_angle = np.arctan2(delta_z, delta_y)
+            pitch_angle = 0.0 - current_slope_angle
+
+            logging.info(
+                f"Segment {idx} 정밀 종단 구배 실측 성공 (구배 각도: {np.degrees(current_slope_angle):.4f}도 -> 수평 회전각: {np.degrees(pitch_angle):.4f}도)")
+        else:
+            pitch_angle = 0.0
+
+        # 모든 메쉬에 X축 회전(수평화) 일괄 적용
+        clipped_terrain = MeshModifier(clipped_terrain).rotate_x(pitch_angle)
+        track_meshes = [MeshModifier(tm).rotate_x(pitch_angle) for tm in track_meshes]
+        fixed_slope_lefts = [MeshModifier(sl).rotate_x(pitch_angle) for sl in fixed_slope_lefts]
+        fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
+
+        print(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── 5. 저장 ───────────────────────────────────────────────
         logging.info(f"Segment {idx} 저장중...")
