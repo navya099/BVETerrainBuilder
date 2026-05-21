@@ -39,12 +39,12 @@ class TerrainAssembler:
             terrain_modifier = TerrainModifier(current_terrain)
             clipped_terrain = terrain_modifier.clip(clipping_poly)
 
-            # 3. 사면 용접
-            fixed_slope_l = terrain_modifier.weld(slope_left)
-            fixed_slope_r = terrain_modifier.weld(slope_right)
-
-            fixed_slopes_left.append(fixed_slope_l)
-            fixed_slopes_right.append(fixed_slope_r)
+            # 3. 사면 용접(NOTE1. **더이상 사용 안함**)
+            #fixed_slope_l = terrain_modifier.weld(slope_left)
+            #fixed_slope_r = terrain_modifier.weld(slope_right)
+            #대신 그냥 사면을 리스트에 저장
+            fixed_slopes_left.append(slope_left)
+            fixed_slopes_right.append(slope_right)
 
             # 다음 섹션은 클리핑된 결과를 이어받음
             current_terrain = clipped_terrain
