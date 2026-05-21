@@ -1,3 +1,5 @@
+import numpy as np
+
 from coord.coord_sampler import CoordinateProcessor
 import logging
 
@@ -72,12 +74,65 @@ class SegmentProcessor:
         slope_assembler = SlopeAssembler(fixed_slope_lefts, fixed_slope_rights)
         fixed_slope_lefts, fixed_slope_rights = slope_assembler.clip_slopes()"""
 
-        # ── 4. 평행이동 ───────────────────────────────────────────
-        logging.info(f"Segment {idx} 평행이동")
-        clipped_terrain = MeshModifier(clipped_terrain).translate(self.xyz_list[idx - 1])
-        track_meshes = [MeshModifier(tm).translate(self.xyz_list[idx - 1]) for tm in track_meshes]
-        fixed_slope_lefts = [MeshModifier(sl).translate(self.xyz_list[idx - 1]) for sl in fixed_slope_lefts]
-        fixed_slope_rights = [MeshModifier(sr).translate(self.xyz_list[idx - 1]) for sr in fixed_slope_rights]
+        # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
+        current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
+
+        # ── [STEP 1] 평행이동 수행 (0,0,0 유도) ─────────────────────────────────
+        clipped_terrain = MeshModifier(clipped_terrain).translate(current_center)
+        track_meshes = [MeshModifier(tm).translate(current_center) for tm in track_meshes]
+        fixed_slope_lefts = [MeshModifier(sl).translate(current_center) for sl in fixed_slope_lefts]
+        fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
+
+        print(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
+
+        # ── [STEP 2] 회전 수행 (좌표 리스트 기반 정밀 접선 각도 추출) ─────────────
+        # 현재 중심점(current_center) 바로 다음 좌표를 가져와서 국소 벡터 계산
+        print(f"[디버깅] 원본 현재 선로 중심좌표: {current_center}")
+
+        # ── [STEP 2] 회전 수행 (촘촘한 샘플링 데이터 self.read_coords 기반 정밀 접선 추출) ──
+        if hasattr(self, 'read_coords') and self.read_coords:
+            # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
+            raw_pts = np.array([(pt[0], pt[1]) for pt in self.read_coords], dtype=np.float64)
+
+            # 2. 현재 세그먼트 중심점(current_center)과 가장 가까운 원본 트랙 점의 인덱스 찾기
+            distances = np.linalg.norm(raw_pts - current_center[:2], axis=1)
+            closest_idx = np.argmin(distances)
+            print(f"[디버깅] 원본 다음 선로 중심좌표: {raw_pts[closest_idx + 1]}")
+            # 3. 곡선 구간의 정밀 접선을 위해 바로 다음 샘플링 점과의 벡터 계산
+            if closest_idx < len(raw_pts) - 1:
+                p1 = raw_pts[closest_idx]
+                p2 = raw_pts[closest_idx + 1]
+                rot_direction = p2 - p1
+            else:
+                # 마지막 점일 경우 직전 점과의 벡터 활용
+                p1 = raw_pts[closest_idx - 1]
+                p2 = raw_pts[closest_idx]
+                rot_direction = p2 - p1
+
+            current_angle = np.arctan2(rot_direction[1], rot_direction[0])
+            logging.info(f"Segment {idx}: self.read_coords 매칭 기반 정밀 접선 각도 추출 완료")
+        else:
+            # 백업용 데이터 처리
+            p1 = self.xyz_list[idx - 1]
+            p2 = self.xyz_list[idx]
+            rot_direction = p2 - p1
+            current_angle = np.arctan2(rot_direction[1], rot_direction[0])
+            logging.warning(f"Segment {idx}: self.read_coords를 찾을 수 없어 거시 선형으로 대체합니다.")
+
+        # 목표 방향인 Y축 방향 각도 (90도 = pi / 2)
+        target_angle = np.pi / 2
+        rotation_angle = target_angle - current_angle
+
+        logging.info(
+            f"Segment {idx} 회전 변환 (리턴 선형 각도: {np.degrees(current_angle):.2f}도 -> 실제 회전각: {np.degrees(rotation_angle):.2f}도)")
+
+        # ── [STEP 3] 모든 메쉬에 회전 적용 ──────────────────────────────────────
+        clipped_terrain = MeshModifier(clipped_terrain).rotate_z(rotation_angle)
+        track_meshes = [MeshModifier(tm).rotate_z(rotation_angle) for tm in track_meshes]
+        fixed_slope_lefts = [MeshModifier(sl).rotate_z(rotation_angle) for sl in fixed_slope_lefts]
+        fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
+
+        print(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── 5. 저장 ───────────────────────────────────────────────
         logging.info(f"Segment {idx} 저장중...")
