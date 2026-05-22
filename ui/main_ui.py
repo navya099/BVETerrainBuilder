@@ -63,6 +63,12 @@ class MainGUI:
 
         logger.addHandler(ui_handler)
 
+        # 6. 【핸들러 2】 실제 텍스트 파일 저장용 핸들러 등록 ★ (이 부분이 빠져있었음)
+        # 'railway_builder.log' 대신 원하시는 파일 경로/이름을 적으시면 됩니다.
+        file_handler = logging.FileHandler('c:/temp/bve_terrain_builder.log', encoding='utf-8')
+        file_handler.setFormatter(formatter)
+        logger.addHandler(file_handler)
+
     def _browse(self, key):
         path = filedialog.askopenfilename()
         if path: self.paths[key].set(path)
