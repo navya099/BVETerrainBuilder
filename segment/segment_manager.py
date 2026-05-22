@@ -64,15 +64,17 @@ class SegmentProcessor:
                         all_slope_rights.extend(slope_rights)
                 track_names.append(track_name)
         if not all_slope_lefts:
-            logging.warning(f"Segment {idx}: 생성된 사면 없음 → 스킵")
-            return
-
-        # ── 3. 지형 클리핑 1회 (모든 트랙 사면 반영) ─────────────
-        logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
-        terrain_assembler = TerrainAssembler(self.dem_processor, slope_manager)
-        clipped_terrain, fixed_slope_lefts, fixed_slope_rights = terrain_assembler.build(
-            idx, all_slope_lefts, all_slope_rights, terrain_mesh
-        )
+            logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
+            clipped_terrain = terrain_mesh
+            fixed_slope_lefts = []
+            fixed_slope_rights = []
+        else:
+            # ── 3. 지형 클리핑 1회 (모든 트랙 사면 반영) ─────────────
+            logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
+            terrain_assembler = TerrainAssembler(self.dem_processor, slope_manager)
+            clipped_terrain, fixed_slope_lefts, fixed_slope_rights = terrain_assembler.build(
+                idx, all_slope_lefts, all_slope_rights, terrain_mesh
+            )
 
         #TODO 사면끼리 클리핑 구현
         """#    ── 3-1. 사면끼리 클리핑 ─────────────
