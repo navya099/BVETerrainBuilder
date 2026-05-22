@@ -120,9 +120,24 @@ class SegmentProcessor:
 
         # ── [STEP 2] 회전 수행 (촘촘한 샘플링 데이터 self.read_coords 기반 정밀 접선 추출) ──
         closest_idx = None
+        raw_pts_xy = []  # (x, y)만 저장
+        raw_pts_xyz = []  # (x, y, z) 저장
         if hasattr(self, 'read_coords') and self.read_coords:
             # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
-            raw_pts = np.array([(pt[0], pt[1]) for pt in self.read_coords], dtype=np.float64)
+            for pt in self.read_coords:
+                if len(pt) == 4:  # sta, x, y, z
+                    sta, x, y, z = pt
+                    raw_pts_xy.append((x, y))
+                    raw_pts_xyz.append((x, y, z))
+                elif len(pt) == 3:  # x, y, z
+                    x, y, z = pt
+                    raw_pts_xy.append((x, y))
+                    raw_pts_xyz.append((x, y, z))
+                else:
+                    raise ValueError(f"Unexpected length {len(pt)} in {pt}")
+
+            raw_pts = np.array(raw_pts_xy, dtype=np.float64)
+            raw_pts_xyz = np.array(raw_pts_xyz, dtype=np.float64)
 
             # 2. 현재 세그먼트 중심점(current_center)과 가장 가까운 원본 트랙 점의 인덱스 찾기
             distances = np.linalg.norm(raw_pts - current_center[:2], axis=1)
@@ -165,17 +180,13 @@ class SegmentProcessor:
         logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── [STEP 2-1] 베리하드: 종단 구배 회전 수행 (원본 closest_idx 주변 실측 기준) ──
-        raw_pts_3d = None
-        if hasattr(self, 'read_coords') and self.read_coords:
-            # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
-            raw_pts_3d = np.array([(pt[0], pt[1], pt[2]) for pt in self.read_coords], dtype=np.float64)
-        if closest_idx is not None and closest_idx < len(raw_pts_3d) - 1:
+        if closest_idx is not None and closest_idx < len(raw_pts_xyz) - 1:
             # ⚠️ 중요: XY 평면 회전 변환으로 인해 전체 공간이 rotation_angle만큼 돌아갔습니다.
             # 원본 좌표계의 구배 벡터를 그대로 쓰면 회전축이 꼬이므로,
             # 원점 근처의 두 원본 점(closest_idx와 그 다음 점)을 추출하여 '동일하게 회전'시킨 후 Y, Z 변화량을 잽니다.
 
-            p1_raw = raw_pts_3d[closest_idx] - current_center
-            p2_raw = raw_pts_3d[closest_idx + 1] - current_center
+            p1_raw = raw_pts_xyz[closest_idx] - current_center
+            p2_raw = raw_pts_xyz[closest_idx + 1] - current_center
 
             # Z축 회전 행렬을 가볍게 정의하여 두 점을 현재 메쉬 공간(Y축 정렬 상태)으로 매칭
             c, s = np.cos(rotation_angle), np.sin(rotation_angle)
@@ -268,6 +279,9 @@ class SegmentProcessor:
             logging.info(f"Segment {idx} [{label}] Corridor {corridor_idx} 사면 생성")
             earth_left_side = [track_edges[0][i] for i in corridor["indices"]]
             earth_right_side = [track_edges[1][i] for i in corridor["indices"]]
+            if len(earth_left_side) < 4 or len(earth_right_side) < 4:
+                logging.warning(f"Segment {idx} Corridor {corridor_idx}: 좌표 부족 → 스킵")
+                continue
 
             slope_left, slope_right = slope_manager.build_slopes(
                 (earth_left_side, earth_right_side), slope_ratio=self.slope_ratio
