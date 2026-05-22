@@ -48,10 +48,10 @@ class MainAPP:
             structure_list = self.structure_loader.load(structurefilepath)
 
             # rail_info_path가 있을 때만 파싱
-            tracks = None
+            tracks = []
             if rail_info_path:
                 content = self.file_loader.read_file(rail_info_path)
-                tracks = self.rail_loader.process_lines_to_alginment_data(content)
+                tracks.append(self.rail_loader.process_lines_to_alginment_data(content))
 
             mp = MainProcessor(read_coords=read_coords, structure_list=structure_list, tracks=tracks)
             # GUI에서 선택한 세그먼트와 시각화 여부 적용
