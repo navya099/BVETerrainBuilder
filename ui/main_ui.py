@@ -12,6 +12,10 @@ from log.tklogging import TkinterLogHandler
 
 class MainGUI:
     def __init__(self, process_callback):
+        self.track_distance = 4.3
+        self.slope_ratio = 1.5
+        self.track_width = 8.0
+        self.track_type = '단선'
         self.process_callback = process_callback
         self.root = tk.Tk()
         self.root.title("Railway Terrain Builder v1.0")
@@ -239,13 +243,20 @@ class MainGUI:
         try:
             # 입력값 정리
             segs = [int(s.strip()) for s in self.seg_input.get().split(",") if s.strip()]
-            self.process_callback(
-                self.paths["coord"].get(),
-                self.paths["struct"].get(),
-                self.paths["rail"].get(),
-                segs,
-                self.is_visible.get()
-            )
+            inputdata = {
+                'coord_path': self.paths["coord"].get(), #선형좌표파일
+                'rail':self.paths["rail"].get(), #정거장 배선 파일
+                'struct' : self.paths["struct"].get(), #구조물 파일
+                'segs': segs, # 세그먼트 번호 리스트
+                'is_visible': self.is_visible.get(), # pyvista 시각화 여부
+                'track_width': self.track_width, #선로폭
+                'slope_ratio': self.slope_ratio, #사면 기울기
+                'track_type': self.track_type, # 선로 타입 구분(단선,복선-하선,복선-상선)
+                'track_distance': self.track_distance # 선로중심간격
+            }
+
+            self.process_callback(inputdata)
+
             messagebox.showinfo("완료", "모든 작업이 성공적으로 끝났습니다.")
         except Exception as e:
             messagebox.showerror("오류", f"작업 중 에러 발생: {e}")

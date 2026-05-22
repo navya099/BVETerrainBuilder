@@ -10,14 +10,18 @@ from segment.segment_manager import SegmentProcessor
 
 
 class MainProcessor:
-    def __init__(self, read_coords, structure_list, tracks):
-        self.xyz_list = None
-        self.xy_list = None
-        self.dem_processor = None
+    def __init__(self, read_coords, structure_list, tracks, track_width, slope_ratio, track_type, track_distance):
+        self.xyz_list = None #이후에 할당되는 속성
+        self.xy_list = None #이후에 할당되는 속성
+        self.dem_processor = None #이후에 할당되는 속성
         self.read_coords = read_coords
         self.structure_list = structure_list
         self.tracks = tracks
         self.coord_processor = CoordinateProcessor()
+        self.track_width = track_width
+        self.slope_ratio = slope_ratio
+        self.track_type = track_type
+        self.track_distance = track_distance
 
     def execute(self, selected_segments=None, is_visible=False):
         logging.debug("MainProcessor 실행 시작")
@@ -66,5 +70,15 @@ class MainProcessor:
             raise e
 
     def _process_segment(self, idx, seg, is_visible=False):
-        processor = SegmentProcessor(self.dem_processor, self.xyz_list, structure_list=self.structure_list, tracks=self.tracks, read_coords=self.read_coords)
+        processor = SegmentProcessor(
+            dem_processor=self.dem_processor,
+            xyz_list=self.xyz_list,
+            structure_list=self.structure_list,
+            tracks=self.tracks,
+            read_coords=self.read_coords,
+            track_width=self.track_width,
+            slope_ratio=self.slope_ratio,
+            track_type=self.track_type,
+            track_distance=self.track_distance
+        )
         processor.process_segment(idx, seg, is_visible=is_visible)

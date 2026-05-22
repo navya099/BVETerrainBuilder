@@ -10,6 +10,7 @@ class SlopeManager:
         self.dem = dem
         self.slope_builder = None
         self.terrain_mesh = terrain_mesh
+
     def build_slopes(self, track_edges, slope_ratio=1.5):
         #트랙 사이드
         left_side, right_side = track_edges

@@ -37,13 +37,21 @@ class MainAPP:
         self.gui = MainGUI(self._process_callback)
         self.gui.run()
 
-    def _process_callback(self, coord_path, struct_path, rail_path, selected_segs, is_visible):
+    def _process_callback(self, inputdata: dict):
         # GUI에서 넘겨받은 파라미터로 실제 프로세스 실행
-        self._process(coord_path, struct_path, rail_path, selected_segs, is_visible)
+        self._process(inputdata)
 
-    def _process(self, coord_file, structurefilepath, rail_info_path, selected_segs=[16], is_visible=True):
+    def _process(self, inputdata: dict):
         self.setup_logging()  # 로그 설정 적용
         try:
+            #입력 데이터 언팩
+            coord_file = inputdata['coord_path']
+            structurefilepath = inputdata['struct']
+            rail_info_path = inputdata['rail']
+
+            selected_segs = inputdata['segs']
+            is_visible = inputdata['is_visible']
+
             read_coords = self.coord_loader.load(coord_file)
             structure_list = self.structure_loader.load(structurefilepath)
 
@@ -53,7 +61,17 @@ class MainAPP:
                 content = self.file_loader.read_file(rail_info_path)
                 tracks.append(self.rail_loader.process_lines_to_alginment_data(content))
 
-            mp = MainProcessor(read_coords=read_coords, structure_list=structure_list, tracks=tracks)
+            # 2. MainProcessor 인스턴스 생성 (설정값들을 명시적으로 전달)
+            # 생성자(__init__)에서 연산에 필요한 하드웨어/기하학 옵션들을 미리 받아둡니다.
+            mp = MainProcessor(
+                read_coords=read_coords,
+                structure_list=structure_list,
+                tracks=tracks,
+                track_width=inputdata['track_width'],
+                slope_ratio=inputdata['slope_ratio'],
+                track_type=inputdata['track_type'],
+                track_distance=inputdata['track_distance']
+            )
             # GUI에서 선택한 세그먼트와 시각화 여부 적용
             mp.execute(selected_segments=selected_segs, is_visible=is_visible)
 

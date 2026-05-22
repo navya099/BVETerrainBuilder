@@ -15,12 +15,17 @@ from util.util import get_earthwork_sections
 
 
 class SegmentProcessor:
-    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords):
+    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, slope_ratio, track_type, track_distance):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
         self.tracks = tracks
         self.read_coords = read_coords
+        self.track_width = track_width
+        self.slope_ratio = slope_ratio
+        self.track_type = track_type
+        self.track_distance = track_distance
+
 
     def process_segment(self, idx, seg, is_visible=False):
         """세그먼트 처리 메서드 - 1개 지형에 모든 트랙 사면 반영"""
@@ -219,7 +224,7 @@ class SegmentProcessor:
         logging.info(f"Segment {idx} [{label}] 사면 생성 시작")
 
         # 트랙 빌더
-        track_manager = TrackProcessor(seg_coords)
+        track_manager = TrackProcessor(seg_coords, track_width=self.track_width)
         track_mesh, track_edges = track_manager.build_track()
 
         earth_list = get_earthwork_sections(seg_coords, stations, self.structure_list)
@@ -237,7 +242,7 @@ class SegmentProcessor:
             earth_right_side = [track_edges[1][i] for i in corridor["indices"]]
 
             slope_left, slope_right = slope_manager.build_slopes(
-                (earth_left_side, earth_right_side), slope_ratio=1.5
+                (earth_left_side, earth_right_side), slope_ratio=self.slope_ratio
             )
             slope_lefts.append(slope_left)
             slope_rights.append(slope_right)
