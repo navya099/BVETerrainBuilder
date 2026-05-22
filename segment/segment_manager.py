@@ -5,6 +5,7 @@ import logging
 
 from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
+from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
 from plot.plot import MeshPlotter
 from slope.slope_manager import SlopeManager
@@ -236,11 +237,18 @@ class SegmentProcessor:
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = f"c:/temp/obj/segment_{idx}.png"  # 실제 클립된 위성이미지 경로
         obj_file = f"c:/temp/obj/segment_{idx}.obj"
+        csv_file = f"c:/temp/csv/segment_{idx}.csv"
         grass_img = f"c:/temp/obj/Grass2.bmp"
         track_img = f"c:/temp/obj/Polished.jpg"
         # ── 🛠️ [수정 후: 모든 텍스처를 익스포터에 배달] ──────────────
         OutputExporter.save_obj_with_groups(
             obj_file,
+            save_items,
+            texture_img_path=satellite_img,
+            grass_img_path=grass_img,
+            track_img_path=track_img
+        )
+        BveCsvExporter.save_to_bve_csv(csv_file,
             save_items,
             texture_img_path=satellite_img,
             grass_img_path=grass_img,
