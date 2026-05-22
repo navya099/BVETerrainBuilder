@@ -2,6 +2,7 @@ import logging
 
 from alignment.calculoatr import AlignmentCalculator
 from coord.coord_sampler import CoordinateProcessor
+from out.bve_exporter import BVEExporter
 from util.coordinate_utils import convert_coordinates
 from dem.dem import DEMProcessor
 from folder_manger.foleder_manger import FolderManager
@@ -41,10 +42,12 @@ class MainProcessor:
 
             #선형 생성
             al_cal_pm = AlignmentCalculator()
-            self.tracks.insert(0, al_cal_pm.create_mainline(self.read_coords))
+            main_al = al_cal_pm.create_mainline(self.read_coords)
+            self.tracks.insert(0, main_al)
             #다른 트랙들 선형 생성
             al_cal_pm.calculate_otherline_coordinates(self.tracks)
-
+            # option=1 이므로 raildata 내부에 저장된 가장 가까운 25단위 측점(정수)들이 리스트로 반환됩니다.
+            stations = [main_al.get_station_by_coord(x, y, option=1) for x, y in self.xy_list]
             #메인파이프실행
             for idx, seg in enumerate(segments, start=1):
                 if selected_segments and idx not in selected_segments:
@@ -61,7 +64,9 @@ class MainProcessor:
             logging.info('QML 저장중')
             OutputExporter.save_qml(segments)
 
-
+            logging.info('BVE 저장중')
+            BVEExporter.save_index_file(segments)
+            BVEExporter.save_track_file(segments, stations, self.track_type, self.track_distance)
             logging.info(f'전체 작업 완료')
 
         except Exception as e:
