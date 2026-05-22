@@ -27,7 +27,7 @@ class SegmentProcessor:
         self.track_distance = track_distance
 
 
-    def process_segment(self, idx, seg, is_visible=False):
+    def process_segment(self, idx, seg, is_visible=False, is_new_track=True):
         """세그먼트 처리 메서드 - 1개 지형에 모든 트랙 사면 반영"""
 
         # ── 1. 지형 1회 생성 ──────────────────────────────────────
@@ -82,7 +82,26 @@ class SegmentProcessor:
 
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
-        clipped_terrain = MeshUVMapper(clipped_terrain).generate_planar_uv()
+        # 🌟 [지형 UV 전개 및 원본 BBox 획득]
+        clipped_terrain, terrain_bbox = MeshUVMapper(clipped_terrain).generate_planar_uv()
+
+        # ── 3-2. 사면 및 트랙 UV 분기 전개 ───────────────────────
+        if not is_new_track:
+            # [기존 노선 케이스] 지형의 BBox를 동기화하여 위성 사진 공유
+            logging.info(f"Segment {idx} 기존 노선 모드: 사면 및 트랙에 위성 텍스처 투영")
+            fixed_slope_lefts = [MeshUVMapper(sl).generate_planar_uv(target_bbox=terrain_bbox)[0] for sl in
+                                 fixed_slope_lefts]
+            fixed_slope_rights = [MeshUVMapper(sr).generate_planar_uv(target_bbox=terrain_bbox)[0] for sr in
+                                  fixed_slope_rights]
+            track_meshes = [MeshUVMapper(tm).generate_planar_uv(target_bbox=terrain_bbox)[0] for tm in track_meshes]
+        else:
+            # [신규 노선 케이스] 사면과 트랙에는 위성 UV를 주지 않음 (None 처리되거나 전용 UV 할당 가능)
+            logging.info(f"Segment {idx} 신규 노선 모드: 사면 및 트랙 위성 텍스처 제외")
+            fixed_slope_lefts = [MeshUVMapper(sl).generate_tiling_uv(tile_size_meters=1) for sl in
+                                 fixed_slope_lefts]
+            fixed_slope_rights = [MeshUVMapper(sr).generate_tiling_uv(tile_size_meters=1) for sr in
+                                  fixed_slope_rights]
+            track_meshes = [MeshUVMapper(tm).generate_tiling_uv(tile_size_meters=1) for tm in track_meshes]
 
         # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
         current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
@@ -195,16 +214,25 @@ class SegmentProcessor:
             (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain", terrain_uvs)
         ]
         for tm, name in zip(track_meshes, track_names):
-            save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}"))
+            save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}", tm.point_data.get("uv", None)))
         for i, sl in enumerate(fixed_slope_lefts, start=1):
-            save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}"))
+            save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
         for i, sr in enumerate(fixed_slope_rights, start=1):
-            save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}"))
+            save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = f"c:/temp/obj/segment_{idx}.png"  # 실제 클립된 위성이미지 경로
         obj_file = f"c:/temp/obj/segment_{idx}.obj"
-        OutputExporter.save_obj_with_groups(obj_file, save_items, texture_path=satellite_img)
+        grass_img = f"c:/temp/obj/Grass2.bmp"
+        track_img = f"c:/temp/obj/Polished.jpg"
+        # ── 🛠️ [수정 후: 모든 텍스처를 익스포터에 배달] ──────────────
+        OutputExporter.save_obj_with_groups(
+            obj_file,
+            save_items,
+            texture_img_path=satellite_img,
+            grass_img_path=grass_img,
+            track_img_path=track_img
+        )
         logging.info(f"병합된 지표면 저장 완료: segment_{idx}")
 
         # ── 6. 시각화 ─────────────────────────────────────────────
