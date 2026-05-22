@@ -13,21 +13,28 @@ class CoordinateProcessor:
 
     def sampling_coords(self, coords: list, distance_m: int, base_interval_m: int = 25):
         """
-        coords: [(x,y,z), ...] EPSG:5186 좌표 (미터 단위)
+        coords: [(x,y,z), ...] 또는 [(sta,x,y,z), ...] 가변 대응
         distance_m: 샘플링 간격 (미터)
         base_interval_m: 원본 좌표 간격 (기본값 25m)
         """
         step = distance_m // base_interval_m  # 인덱스 간격 계산
-        return [(x, y) for i, (x, y, z) in enumerate(coords) if i % step == 0]
+
+        # i % step == 0 인 항목만 필터링하면서,
+        # 튜플의 마지막 요소(z)와 그 앞의 요소(x, y)를 뒤에서부터 역산하여 매칭합니다.
+        return [
+            (item[-3], item[-2])
+            for i, item in enumerate(coords)
+            if i % step == 0 and len(item) >= 3
+        ]
 
     def sampling_coords_with_z(self, coords: list, distance_m: int, base_interval_m: int = 25):
-        """
-        coords: [(x,y,z), ...] EPSG:5186 좌표 (미터 단위)
-        distance_m: 샘플링 간격 (미터)
-        base_interval_m: 원본 좌표 간격 (기본값 25m)
-        """
-        step = distance_m // base_interval_m  # 인덱스 간격 계산
-        return [(x, y, z) for i, (x, y, z) in enumerate(coords) if i % step == 0]
+        step = distance_m // base_interval_m
+        # 맨 뒤의 3개 요소(x, y, z)만 튜플로 묶어서 반환
+        return [
+            (item[-3], item[-2], item[-1])
+            for i, item in enumerate(coords)
+            if i % step == 0 and len(item) >= 3
+        ]
 
     def create_segments(self, xy_list, buffer_m: int):
         """구간 분할 설정"""

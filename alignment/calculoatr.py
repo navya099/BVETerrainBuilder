@@ -11,15 +11,30 @@ class AlignmentCalculator:
         self.alignments: list[Alignment] = []
 
     def create_mainline(self, coords):
-        """x,y,z,좌표 리스트로부터 선형생성"""
-        name='자선'
+        """x, y, z 또는 sta, x, y, z 가변 좌표 리스트로부터 정확한 선형 생성"""
+        name = '자선'
         raildata = []
-        for i, coord in enumerate(coords):
-            current_station = i * 25
-            rail = Rail(station=current_station,railindex=0, rail_x=0.0, rail_y=0.0,object_index=0)
-            coord = Vector3(coord[0], coord[1], coord[2])
-            rail.coord = coord
+
+        for i, coord_item in enumerate(coords):
+            # 1. 가변 개수 판별 및 station 값 결정
+            if len(coord_item) >= 4:
+                # [Case A] 4개 이상일 때: 파일 맨 앞의 실제 정밀 station 값을 그대로 사용 (23.1424, 142.55 등)
+                current_station = coord_item[0]
+            else:
+                # [Case B] X, Y, Z 3개만 있을 때: 기존처럼 25m 간격 가상 체인 자동 매칭
+                current_station = i * 25
+
+            # 2. 튜플 개수와 상관없이 항상 '뒤에서부터' X, Y, Z 3D 좌표 추출
+            # 뒤에서 3번째=X, 뒤에서 2번째=Y, 맨 뒤=Z
+            x_val = coord_item[-3]
+            y_val = coord_item[-2]
+            z_val = coord_item[-1]
+
+            # 3. 객체 빌드 및 리스트 적재
+            rail = Rail(station=current_station, railindex=0, rail_x=0.0, rail_y=0.0, object_index=0)
+            rail.coord = Vector3(x_val, y_val, z_val)
             raildata.append(rail)
+
         al = Alignment.from_raildata(name, raildata)
         return al
 

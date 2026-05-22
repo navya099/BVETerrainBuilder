@@ -18,8 +18,9 @@ class CoordinateLoader:
                 z = float(parts[2].strip())
                 coordinates.append((x,y,z))
             elif len(parts) == 4:
+                sta = float(parts[0].strip())
                 x = float(parts[1].strip())
                 y = float(parts[2].strip())
                 z = float(parts[3].strip())
-                coordinates.append((x,y,z))
+                coordinates.append((sta, x,y,z))
         return coordinates
