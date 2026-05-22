@@ -88,11 +88,11 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).translate(current_center) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
 
-        print(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
+        logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── [STEP 2] 회전 수행 (좌표 리스트 기반 정밀 접선 각도 추출) ─────────────
         # 현재 중심점(current_center) 바로 다음 좌표를 가져와서 국소 벡터 계산
-        print(f"[디버깅] 원본 현재 선로 중심좌표: {current_center}")
+        logging.debug(f"[디버깅] 원본 현재 선로 중심좌표: {current_center}")
 
         # ── [STEP 2] 회전 수행 (촘촘한 샘플링 데이터 self.read_coords 기반 정밀 접선 추출) ──
         closest_idx = None
@@ -103,7 +103,7 @@ class SegmentProcessor:
             # 2. 현재 세그먼트 중심점(current_center)과 가장 가까운 원본 트랙 점의 인덱스 찾기
             distances = np.linalg.norm(raw_pts - current_center[:2], axis=1)
             closest_idx = np.argmin(distances)
-            print(f"[디버깅] 원본 다음 선로 중심좌표: {raw_pts[closest_idx + 1]}")
+            logging.debug(f"[디버깅] 원본 다음 선로 중심좌표: {raw_pts[closest_idx + 1]}")
             # 3. 곡선 구간의 정밀 접선을 위해 바로 다음 샘플링 점과의 벡터 계산
             if closest_idx < len(raw_pts) - 1:
                 p1 = raw_pts[closest_idx]
@@ -138,7 +138,7 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).rotate_z(rotation_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
 
-        print(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
+        logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── [STEP 2-1] 베리하드: 종단 구배 회전 수행 (원본 closest_idx 주변 실측 기준) ──
         raw_pts_3d = None
@@ -179,7 +179,7 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).rotate_x(pitch_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
 
-        print(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
+        logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
         # ── 5. 저장 ───────────────────────────────────────────────
         logging.info(f"Segment {idx} 저장중...")

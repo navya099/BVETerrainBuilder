@@ -3,6 +3,8 @@ from tkinter import ttk, filedialog, messagebox
 import threading
 import logging
 
+from log.tklogging import TkinterLogHandler
+
 
 class MainGUI:
     def __init__(self, process_callback):
@@ -17,7 +19,7 @@ class MainGUI:
             "rail": tk.StringVar()
         }
         self._setup_ui()
-
+        self._setup_logging()  # 2. 로깅 연동 설정 함수 호출
     def _setup_ui(self):
         # ── 파일 선택 영역 ──
         frame = ttk.LabelFrame(self.root, text="파일 경로 설정", padding=10)
@@ -48,6 +50,18 @@ class MainGUI:
         # ── 실행 버튼 ──
         self.btn_run = ttk.Button(self.root, text="엔진 가동 (Run Process)", command=self._start_thread)
         self.btn_run.pack(pady=10)
+
+    def _setup_logging(self):
+        # 3. 루트 로거(Root Logger)에 커스텀 핸들러 등록
+        logger = logging.getLogger()
+        logger.setLevel(logging.INFO)  # 원하는 로그 레벨 설정
+
+        # UI 핸들러 생성 및 포맷 설정
+        ui_handler = TkinterLogHandler(self.log_text)
+        formatter = logging.Formatter('[%(asctime)s] [%(levelname)s] %(message)s', '%H:%M:%S')
+        ui_handler.setFormatter(formatter)
+
+        logger.addHandler(ui_handler)
 
     def _browse(self, key):
         path = filedialog.askopenfilename()
