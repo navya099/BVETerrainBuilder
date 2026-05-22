@@ -4,6 +4,7 @@ from coord.coord_sampler import CoordinateProcessor
 import logging
 
 from mesh.mesh_modifier import MeshModifier
+from mesh.uvmapper import MeshUVMapper
 from out.output_manger import OutputExporter
 from plot.plot import MeshPlotter
 from slope.slope_manager import SlopeManager
@@ -73,6 +74,10 @@ class SegmentProcessor:
         logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
         slope_assembler = SlopeAssembler(fixed_slope_lefts, fixed_slope_rights)
         fixed_slope_lefts, fixed_slope_rights = slope_assembler.clip_slopes()"""
+
+        # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
+        logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
+        clipped_terrain = MeshUVMapper(clipped_terrain).generate_planar_uv()
 
         # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
         current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
@@ -178,8 +183,11 @@ class SegmentProcessor:
 
         # ── 5. 저장 ───────────────────────────────────────────────
         logging.info(f"Segment {idx} 저장중...")
+        # 지형 객체에서 UV 텍스처 배열 추출 (앞서 generate_planar_uv()로 주입한 데이터)
+        terrain_uvs = clipped_terrain.point_data.get("uv", None)
+
         save_items = [
-            (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain")
+            (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain", terrain_uvs)
         ]
         for tm, name in zip(track_meshes, track_names):
             save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}"))
@@ -188,7 +196,10 @@ class SegmentProcessor:
         for i, sr in enumerate(fixed_slope_rights, start=1):
             save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}"))
 
-        OutputExporter.save_obj_with_groups(f"c:/temp/obj/segment_{idx}.obj", save_items)
+        # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
+        satellite_img = f"c:/temp/obj/segment_{idx}.png"  # 실제 클립된 위성이미지 경로
+        obj_file = f"c:/temp/obj/segment_{idx}.obj"
+        OutputExporter.save_obj_with_groups(obj_file, save_items, texture_path=satellite_img)
         logging.info(f"병합된 지표면 저장 완료: segment_{idx}")
 
         # ── 6. 시각화 ─────────────────────────────────────────────
