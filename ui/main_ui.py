@@ -18,7 +18,7 @@ class MainGUI:
         self.track_type = '단선'
         self.process_callback = process_callback
         self.root = tk.Tk()
-        self.root.title("Railway Terrain Builder v1.0")
+        self.root.title("Railway Terrain Builder v2.0")
         self.root.geometry("600x500")
 
         self.paths = {
