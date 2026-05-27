@@ -1,302 +1,112 @@
-import numpy as np
-
-from coord.coord_sampler import CoordinateProcessor
 import logging
 
-from mesh.mesh_modifier import MeshModifier
-from mesh.uvmapper import MeshUVMapper
-from out.bvecsvexporter import BveCsvExporter
-from out.output_manger import OutputExporter
+from coord.coord_sampler import CoordinateProcessor
+from mesh.transform_pipeline import MeshTransformPipeline
+from mesh.uv_pipeline import MeshUVPipeline
+from out.segment_exporter import SegmentExporter
 from plot.plot import MeshPlotter
 from slope.slope_manager import SlopeManager
 from terrain.terrain_assembler import TerrainAssembler
-from track.processor import TrackProcessor
 from terrain.terrain_builder import TerrainBuilder
+from track.processor import TrackProcessor
 from util.util import get_earthwork_sections
 
 
 class SegmentProcessor:
-    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, slope_ratio, track_type, track_distance):
-        self.dem_processor = dem_processor
-        self.xyz_list = xyz_list
+    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords,
+                 track_width, slope_ratio, track_type, track_distance):
+        self.dem_processor  = dem_processor
+        self.xyz_list       = xyz_list
         self.structure_list = structure_list
-        self.tracks = tracks
-        self.read_coords = read_coords
-        self.track_width = track_width
-        self.slope_ratio = slope_ratio
-        self.track_type = track_type
+        self.tracks         = tracks
+        self.read_coords    = read_coords
+        self.track_width    = track_width
+        self.slope_ratio    = slope_ratio
+        self.track_type     = track_type
         self.track_distance = track_distance
 
-
+    # ── 오케스트레이터 (10~15줄) ─────────────────────────────────
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True):
-        """세그먼트 처리 메서드 - 1개 지형에 모든 트랙 사면 반영"""
+        """세그먼트 처리: 지형 생성 → 사면 → UV → 변환 → 저장 → 시각화"""
 
-        # ── 1. 지형 1회 생성 ──────────────────────────────────────
-        terrain_builder = TerrainBuilder(self.dem_processor, seg)
-        terrain_mesh = terrain_builder.build(idx)
-        slope_manager = SlopeManager(self.dem_processor, terrain_mesh)
+        terrain, slope_lefts, slope_rights, track_meshes, track_names = self._build_meshes(idx, seg)
 
-        # ── 2. 모든 트랙의 사면을 누적 ───────────────────────────
-        all_slope_lefts = []
-        all_slope_rights = []
-        track_meshes = []  # 시각화/저장용
-
-        #트랙별 순회
-        track_names = []
-        if self.tracks:
-            for alignment in self.tracks:
-                track_no = next((rail.railindex for rail in alignment.raildata if rail), None) #선로번호 가져오기
-                track_name = alignment.name #선로명
-                track_rails = [(rail.station, rail.coord.x,rail.coord.y, rail.coord.z) for rail in alignment.raildata] #vector3객체를 x,y,z튜플로 변환
-                seg_coords = CoordinateProcessor.filter_coords_by_segment(track_rails, seg) #전체 트랙에서 구간 분리
-
-                # (x, y, z)만 추출
-                track_coords = [(x, y, z) for (station, x, y, z) in seg_coords]
-                track_stations = [station for (station, x, y, z) in seg_coords]
-
-                logging.info(f'트랙: {track_name}, 선로번호: {track_no} 번 작업 시작')
-
-                if len(seg_coords) >= 2:
-                    track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, track_name, track_stations, track_coords, slope_manager)
-                    if track_mesh:
-                        track_meshes.append(track_mesh)
-                        all_slope_lefts.extend(slope_lefts)
-                        all_slope_rights.extend(slope_rights)
-                track_names.append(track_name)
-        if not all_slope_lefts:
-            logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
-            clipped_terrain = terrain_mesh
-            fixed_slope_lefts = []
-            fixed_slope_rights = []
-        else:
-            # ── 3. 지형 클리핑 1회 (모든 트랙 사면 반영) ─────────────
-            logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
-            terrain_assembler = TerrainAssembler(self.dem_processor, slope_manager)
-            clipped_terrain, fixed_slope_lefts, fixed_slope_rights = terrain_assembler.build(
-                idx, all_slope_lefts, all_slope_rights, terrain_mesh
-            )
-
-        #TODO 사면끼리 클리핑 구현
-        """#    ── 3-1. 사면끼리 클리핑 ─────────────
-        logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
-        slope_assembler = SlopeAssembler(fixed_slope_lefts, fixed_slope_rights)
-        fixed_slope_lefts, fixed_slope_rights = slope_assembler.clip_slopes()"""
-
-        # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
-        logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
-        # 🌟 [지형 UV 전개 및 원본 BBox 획득]
-        clipped_terrain, terrain_bbox = MeshUVMapper(clipped_terrain).generate_planar_uv()
-
-        # ── 3-2. 사면 및 트랙 UV 분기 전개 ───────────────────────
-        if not is_new_track:
-            # [기존 노선 케이스] 지형의 BBox를 동기화하여 위성 사진 공유
-            logging.info(f"Segment {idx} 기존 노선 모드: 사면 및 트랙에 위성 텍스처 투영")
-            fixed_slope_lefts = [MeshUVMapper(sl).generate_planar_uv(target_bbox=terrain_bbox)[0] for sl in
-                                 fixed_slope_lefts]
-            fixed_slope_rights = [MeshUVMapper(sr).generate_planar_uv(target_bbox=terrain_bbox)[0] for sr in
-                                  fixed_slope_rights]
-            track_meshes = [MeshUVMapper(tm).generate_planar_uv(target_bbox=terrain_bbox)[0] for tm in track_meshes]
-        else:
-            # [신규 노선 케이스] 사면과 트랙에는 위성 UV를 주지 않음 (None 처리되거나 전용 UV 할당 가능)
-            logging.info(f"Segment {idx} 신규 노선 모드: 사면 및 트랙 위성 텍스처 제외")
-            fixed_slope_lefts = [MeshUVMapper(sl).generate_tiling_uv(tile_size_meters=1) for sl in
-                                 fixed_slope_lefts]
-            fixed_slope_rights = [MeshUVMapper(sr).generate_tiling_uv(tile_size_meters=1) for sr in
-                                  fixed_slope_rights]
-            track_meshes = [MeshUVMapper(tm).generate_tiling_uv(tile_size_meters=1) for tm in track_meshes]
-
-        # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
-        current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
-
-        # ── [STEP 1] 평행이동 수행 (0,0,0 유도) ─────────────────────────────────
-        clipped_terrain = MeshModifier(clipped_terrain).translate(current_center)
-        track_meshes = [MeshModifier(tm).translate(current_center) for tm in track_meshes]
-        fixed_slope_lefts = [MeshModifier(sl).translate(current_center) for sl in fixed_slope_lefts]
-        fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
-
-        logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
-
-        # ── [STEP 2] 회전 수행 (좌표 리스트 기반 정밀 접선 각도 추출) ─────────────
-        # 현재 중심점(current_center) 바로 다음 좌표를 가져와서 국소 벡터 계산
-        logging.debug(f"[디버깅] 원본 현재 선로 중심좌표: {current_center}")
-
-        # ── [STEP 2] 회전 수행 (촘촘한 샘플링 데이터 self.read_coords 기반 정밀 접선 추출) ──
-        closest_idx = None
-        raw_pts_xy = []  # (x, y)만 저장
-        raw_pts_xyz = []  # (x, y, z) 저장
-        if hasattr(self, 'read_coords') and self.read_coords:
-            # 1. 촘촘한 원본 트랙 좌표들을 numpy 배열로 변환 (X, Y만 추출)
-            for pt in self.read_coords:
-                if len(pt) == 4:  # sta, x, y, z
-                    sta, x, y, z = pt
-                    raw_pts_xy.append((x, y))
-                    raw_pts_xyz.append((x, y, z))
-                elif len(pt) == 3:  # x, y, z
-                    x, y, z = pt
-                    raw_pts_xy.append((x, y))
-                    raw_pts_xyz.append((x, y, z))
-                else:
-                    raise ValueError(f"Unexpected length {len(pt)} in {pt}")
-
-            raw_pts = np.array(raw_pts_xy, dtype=np.float64)
-            raw_pts_xyz = np.array(raw_pts_xyz, dtype=np.float64)
-
-            # 2. 현재 세그먼트 중심점(current_center)과 가장 가까운 원본 트랙 점의 인덱스 찾기
-            distances = np.linalg.norm(raw_pts - current_center[:2], axis=1)
-            closest_idx = np.argmin(distances)
-            logging.debug(f"[디버깅] 원본 다음 선로 중심좌표: {raw_pts[closest_idx + 1]}")
-            # 3. 곡선 구간의 정밀 접선을 위해 바로 다음 샘플링 점과의 벡터 계산
-            if closest_idx < len(raw_pts) - 1:
-                p1 = raw_pts[closest_idx]
-                p2 = raw_pts[closest_idx + 1]
-                rot_direction = p2 - p1
-            else:
-                # 마지막 점일 경우 직전 점과의 벡터 활용
-                p1 = raw_pts[closest_idx - 1]
-                p2 = raw_pts[closest_idx]
-                rot_direction = p2 - p1
-
-            current_angle = np.arctan2(rot_direction[1], rot_direction[0])
-            logging.info(f"Segment {idx}: self.read_coords 매칭 기반 정밀 접선 각도 추출 완료")
-        else:
-            # 백업용 데이터 처리
-            p1 = self.xyz_list[idx - 1]
-            p2 = self.xyz_list[idx]
-            rot_direction = p2 - p1
-            current_angle = np.arctan2(rot_direction[1], rot_direction[0])
-            logging.warning(f"Segment {idx}: self.read_coords를 찾을 수 없어 거시 선형으로 대체합니다.")
-
-        # 목표 방향인 Y축 방향 각도 (90도 = pi / 2)
-        target_angle = np.pi / 2
-        rotation_angle = target_angle - current_angle
-
-        logging.info(
-            f"Segment {idx} 회전 변환 (리턴 선형 각도: {np.degrees(current_angle):.2f}도 -> 실제 회전각: {np.degrees(rotation_angle):.2f}도)")
-
-        # ── [STEP 3] 모든 메쉬에 회전 적용 ──────────────────────────────────────
-        clipped_terrain = MeshModifier(clipped_terrain).rotate_z(rotation_angle)
-        track_meshes = [MeshModifier(tm).rotate_z(rotation_angle) for tm in track_meshes]
-        fixed_slope_lefts = [MeshModifier(sl).rotate_z(rotation_angle) for sl in fixed_slope_lefts]
-        fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
-
-        logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
-
-        # ── [STEP 2-1] 베리하드: 종단 구배 회전 수행 (원본 closest_idx 주변 실측 기준) ──
-        if closest_idx is not None and closest_idx < len(raw_pts_xyz) - 1:
-            # ⚠️ 중요: XY 평면 회전 변환으로 인해 전체 공간이 rotation_angle만큼 돌아갔습니다.
-            # 원본 좌표계의 구배 벡터를 그대로 쓰면 회전축이 꼬이므로,
-            # 원점 근처의 두 원본 점(closest_idx와 그 다음 점)을 추출하여 '동일하게 회전'시킨 후 Y, Z 변화량을 잽니다.
-
-            p1_raw = raw_pts_xyz[closest_idx] - current_center
-            p2_raw = raw_pts_xyz[closest_idx + 1] - current_center
-
-            # Z축 회전 행렬을 가볍게 정의하여 두 점을 현재 메쉬 공간(Y축 정렬 상태)으로 매칭
-            c, s = np.cos(rotation_angle), np.sin(rotation_angle)
-            rot_z_mat = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-
-            p1_rotated = rot_z_mat @ p1_raw
-            p2_rotated = rot_z_mat @ p2_raw
-
-            # 이제 Y축 정렬이 완료된 공간 내에서의 순간 국소 변화량 추출!
-            delta_y = p2_rotated[1] - p1_rotated[1]
-            delta_z = p2_rotated[2] - p1_rotated[2]
-
-            # YZ 평면 상에서의 순간 종단 각도 계산
-            current_slope_angle = np.arctan2(delta_z, delta_y)
-            pitch_angle = 0.0 - current_slope_angle
-
-            logging.info(
-                f"Segment {idx} 정밀 종단 구배 실측 성공 (구배 각도: {np.degrees(current_slope_angle):.4f}도 -> 수평 회전각: {np.degrees(pitch_angle):.4f}도)")
-        else:
-            pitch_angle = 0.0
-
-        # 모든 메쉬에 X축 회전(수평화) 일괄 적용
-        clipped_terrain = MeshModifier(clipped_terrain).rotate_x(pitch_angle)
-        track_meshes = [MeshModifier(tm).rotate_x(pitch_angle) for tm in track_meshes]
-        fixed_slope_lefts = [MeshModifier(sl).rotate_x(pitch_angle) for sl in fixed_slope_lefts]
-        fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
-
-        logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
-
-        # ── 5. 저장 ───────────────────────────────────────────────
-        logging.info(f"Segment {idx} 저장중...")
-        # 지형 객체에서 UV 텍스처 배열 추출 (앞서 generate_planar_uv()로 주입한 데이터)
-        terrain_uvs = clipped_terrain.point_data.get("uv", None)
-
-        save_items = [
-            (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain", terrain_uvs)
-        ]
-        for tm, name in zip(track_meshes, track_names):
-            save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}", tm.point_data.get("uv", None)))
-        for i, sl in enumerate(fixed_slope_lefts, start=1):
-            save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
-        for i, sr in enumerate(fixed_slope_rights, start=1):
-            save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
-
-        # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
-        satellite_img = f"c:/temp/obj/segment_{idx}.png"  # 실제 클립된 위성이미지 경로
-        obj_file = f"c:/temp/obj/segment_{idx}.obj"
-        csv_file = f"c:/temp/csv/segment_{idx}.csv"
-        grass_img = f"c:/temp/obj/Grass2.bmp"
-        track_img = f"c:/temp/obj/Polished.jpg"
-        # ── 🛠️ [수정 후: 모든 텍스처를 익스포터에 배달] ──────────────
-        OutputExporter.save_obj_with_groups(
-            obj_file,
-            save_items,
-            texture_img_path=satellite_img,
-            grass_img_path=grass_img,
-            track_img_path=track_img
+        terrain, slope_lefts, slope_rights, track_meshes = (
+            MeshUVPipeline(is_new_track).apply(terrain, slope_lefts, slope_rights, track_meshes)
         )
-        BveCsvExporter.save_to_bve_csv(csv_file,
-            save_items,
-            texture_img_path=satellite_img,
-            grass_img_path=grass_img,
-            track_img_path=track_img
-        )
-        logging.info(f"병합된 지표면 저장 완료: segment_{idx}")
 
-        # ── 6. 시각화 ─────────────────────────────────────────────
+        terrain, slope_lefts, slope_rights, track_meshes = (
+            MeshTransformPipeline(self.xyz_list, self.read_coords)
+            .apply(idx, terrain, slope_lefts, slope_rights, track_meshes)
+        )
+
+        SegmentExporter().export(idx, terrain, slope_lefts, slope_rights, track_meshes, track_names)
+        logging.info(f"Segment {idx} 저장 완료")
+
         if is_visible:
-            logging.info(f"Segment {idx} 시각화 중...")
+            save_items = SegmentExporter()._build_save_items(
+                terrain, slope_lefts, slope_rights, track_meshes, track_names)
             MeshPlotter.plot_multiple_meshes(save_items)
 
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
-    def _build_slopes_for_track(self, idx, label, stations, seg_coords, slope_manager):
-        """
-        단일 트랙의 토공 구간별 사면을 생성하고 반환.
-        지형 생성/클리핑은 하지 않음 (process_segment에서 통합 처리).
-        반환: (track_mesh, slope_lefts, slope_rights)
-        """
+    # ── 지형/사면 빌드 ────────────────────────────────────────────
+    def _build_meshes(self, idx, seg):
+        """지형 1회 생성 + 전체 트랙 사면 누적 → (terrain, slope_lefts, slope_rights, track_meshes, track_names)"""
+        terrain_mesh  = TerrainBuilder(self.dem_processor, seg).build(idx)
+        slope_manager = SlopeManager(self.dem_processor, terrain_mesh)
 
-        logging.info(f"Segment {idx} [{label}] 사면 생성 시작")
+        all_slope_lefts, all_slope_rights, track_meshes, track_names = [], [], [], []
 
-        # 트랙 빌더
-        track_manager = TrackProcessor(seg_coords, track_width=self.track_width)
-        track_mesh, track_edges = track_manager.build_track()
+        for alignment in (self.tracks or []):
+            track_name  = alignment.name
+            track_rails = [(r.station, r.coord.x, r.coord.y, r.coord.z) for r in alignment.raildata]
+            seg_coords  = CoordinateProcessor.filter_coords_by_segment(track_rails, seg)
+            track_names.append(track_name)
 
-        earth_list = get_earthwork_sections(seg_coords, stations, self.structure_list)
-
-        seg_start_sta = stations[0]
-        seg_end_sta = stations[-1]
-        logging.info(f"Segment {idx} [{label}] 범위: {seg_start_sta} ~ {seg_end_sta}, 토공 구간: {len(earth_list)}개")
-
-        # 토공 구간별 사면 생성
-        slope_lefts = []
-        slope_rights = []
-        for corridor_idx, corridor in enumerate(earth_list, start=1):
-            logging.info(f"Segment {idx} [{label}] Corridor {corridor_idx} 사면 생성")
-            earth_left_side = [track_edges[0][i] for i in corridor["indices"]]
-            earth_right_side = [track_edges[1][i] for i in corridor["indices"]]
-            if len(earth_left_side) < 4 or len(earth_right_side) < 4:
-                logging.warning(f"Segment {idx} Corridor {corridor_idx}: 좌표 부족 → 스킵")
+            if len(seg_coords) < 2:
                 continue
 
-            slope_left, slope_right = slope_manager.build_slopes(
-                (earth_left_side, earth_right_side), slope_ratio=self.slope_ratio
-            )
-            slope_lefts.append(slope_left)
-            slope_rights.append(slope_right)
+            coords   = [(x, y, z) for (_, x, y, z) in seg_coords]
+            stations = [sta        for (sta, _, _, _) in seg_coords]
+            logging.info(f"트랙 [{track_name}] 작업 시작")
+
+            track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
+                idx, track_name, stations, coords, slope_manager)
+
+            if track_mesh:
+                track_meshes.append(track_mesh)
+            all_slope_lefts.extend(slope_lefts)
+            all_slope_rights.extend(slope_rights)
+
+        if not all_slope_lefts:
+            logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
+            return terrain_mesh, [], [], track_meshes, track_names
+
+        terrain, fixed_lefts, fixed_rights = TerrainAssembler(
+            self.dem_processor, slope_manager
+        ).build(idx, all_slope_lefts, all_slope_rights, terrain_mesh)
+
+        return terrain, fixed_lefts, fixed_rights, track_meshes, track_names
+
+    def _build_slopes_for_track(self, idx, label, stations, seg_coords, slope_manager):
+        """단일 트랙의 토공 구간별 사면 생성. 반환: (track_mesh, slope_lefts, slope_rights)"""
+        logging.info(f"Segment {idx} [{label}] 사면 생성 시작")
+
+        track_manager = TrackProcessor(seg_coords, track_width=self.track_width)
+        track_mesh, track_edges = track_manager.build_track()
+        earth_list = get_earthwork_sections(seg_coords, stations, self.structure_list)
+
+        slope_lefts, slope_rights = [], []
+        for corridor_idx, corridor in enumerate(earth_list, start=1):
+            earth_left  = [track_edges[0][i] for i in corridor["indices"]]
+            earth_right = [track_edges[1][i] for i in corridor["indices"]]
+            if len(earth_left) < 4 or len(earth_right) < 4:
+                logging.warning(f"Segment {idx} Corridor {corridor_idx}: 좌표 부족 → 스킵")
+                continue
+            sl, sr = slope_manager.build_slopes(
+                (earth_left, earth_right), slope_ratio=self.slope_ratio)
+            slope_lefts.append(sl)
+            slope_rights.append(sr)
 
         return track_mesh, slope_lefts, slope_rights
