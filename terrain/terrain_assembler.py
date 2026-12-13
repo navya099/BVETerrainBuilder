@@ -1,6 +1,4 @@
 import logging
-import numpy as np
-import meshio
 from shapely.validation import explain_validity
 from terrain.terrain_modifyer import TerrainModifier
 

@@ -1,9 +1,6 @@
 import meshio
 import numpy as np
 
-from util.coordinate_utils import convert_coordinates
-from util.srtm30 import SrtmDEM30
-
 from shapely import Polygon
 
 class SlopeBuilder:
@@ -37,15 +34,16 @@ class SlopeBuilder:
             dy = ny * (slope_ratio / hypotenuse)
 
             # 지형과 만나는 진짜 3D 교점 찾기 (성토 방향, 절토 방향 둘 다 탐색)
-            ray_origin = np.array([x, y, z], dtype=np.float32)
+            # TM 좌표(수십만 m)는 float32로 표현하면 수 cm 오차가 생기므로 float64 사용
+            ray_origin = np.array([x, y, z], dtype=np.float64)
 
             # 1. 위쪽(절토) 방향 레이 검사
-            ray_dir_cut = np.array([dx, dy, 1.0 / hypotenuse], dtype=np.float32)
+            ray_dir_cut = np.array([dx, dy, 1.0 / hypotenuse], dtype=np.float64)
             found, hit_point = self._ray_mesh_intersect(ray_origin, ray_dir_cut)
 
             # 2. 아래쪽(성토) 방향 레이 검사 (위쪽에서 못 찾았을 경우)
             if not found:
-                ray_dir_fill = np.array([dx, dy, -1.0 / hypotenuse], dtype=np.float32)
+                ray_dir_fill = np.array([dx, dy, -1.0 / hypotenuse], dtype=np.float64)
                 found, hit_point = self._ray_mesh_intersect(ray_origin, ray_dir_fill)
 
             if found:
@@ -59,8 +57,6 @@ class SlopeBuilder:
     def _ray_mesh_intersect(self, orig, direction):
         """ 모든 지형 삼각형과 직선의 교점을 조사하여 가장 가까운 교점을 반환 (O(N) 최적화 루프) """
         EPSILON = 1e-7
-        closest_t = float('inf')
-        closest_hit = None
 
         # 벡터화 연산을 위해 정점 분리
         p0 = self.triangles[:, 0, :]
@@ -82,7 +78,8 @@ class SlopeBuilder:
             return False, None
 
         # 역행렬식 계산
-        inv_det = 1.0 / det
+        with np.errstate(divide='ignore', invalid='ignore'):
+            inv_det = np.where(parallel_mask, 1.0 / np.where(parallel_mask, det, 1.0), 0.0)
         s = orig - p0
 
         # u = inv_det * (s . h)
@@ -124,7 +121,7 @@ class SlopeBuilder:
 
     def _build_mesh(self, track_edges, slope_side):
         n = len(track_edges)
-        vertices = np.array(track_edges + slope_side)
+        vertices = np.array([tuple(p) for p in track_edges] + [tuple(p) for p in slope_side], dtype=np.float64)
         faces = []
         for i in range(n - 1):
             ti, ti_next = i, i + 1

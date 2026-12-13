@@ -1,5 +1,8 @@
+import os
+
 import numpy as np
 
+import config
 from coord.coord_sampler import CoordinateProcessor
 import logging
 
@@ -7,7 +10,6 @@ from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
-from plot.plot import MeshPlotter
 from slope.slope_manager import SlopeManager
 from terrain.terrain_assembler import TerrainAssembler
 from track.processor import TrackProcessor
@@ -61,9 +63,12 @@ class SegmentProcessor:
                         idx, track_name, track_stations, track_coords, slope_manager)
                     if track_mesh:
                         track_meshes.append(track_mesh)
+                        # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
+                        track_names.append(track_name)
                         all_slope_lefts.extend(slope_lefts)
                         all_slope_rights.extend(slope_rights)
-                track_names.append(track_name)
+                else:
+                    logging.info(f'트랙: {track_name} - Segment {idx} 범위 내 좌표 부족 → 스킵')
         if not all_slope_lefts:
             logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
             clipped_terrain = terrain_mesh
@@ -145,7 +150,6 @@ class SegmentProcessor:
             # 2. 현재 세그먼트 중심점(current_center)과 가장 가까운 원본 트랙 점의 인덱스 찾기
             distances = np.linalg.norm(raw_pts - current_center[:2], axis=1)
             closest_idx = np.argmin(distances)
-            logging.debug(f"[디버깅] 원본 다음 선로 중심좌표: {raw_pts[closest_idx + 1]}")
             # 3. 곡선 구간의 정밀 접선을 위해 바로 다음 샘플링 점과의 벡터 계산
             if closest_idx < len(raw_pts) - 1:
                 p1 = raw_pts[closest_idx]
@@ -158,11 +162,14 @@ class SegmentProcessor:
                 rot_direction = p2 - p1
 
             current_angle = np.arctan2(rot_direction[1], rot_direction[0])
+            logging.debug(f"[디버깅] 접선 계산 점: {p1} -> {p2}")
             logging.info(f"Segment {idx}: self.read_coords 매칭 기반 정밀 접선 각도 추출 완료")
         else:
             # 백업용 데이터 처리
-            p1 = self.xyz_list[idx - 1]
-            p2 = self.xyz_list[idx]
+            # 마지막 세그먼트는 다음 점이 없으므로 직전 점과의 벡터 사용
+            i1, i2 = (idx - 1, idx) if idx < len(self.xyz_list) else (idx - 2, idx - 1)
+            p1 = np.asarray(self.xyz_list[i1], dtype=np.float64)
+            p2 = np.asarray(self.xyz_list[i2], dtype=np.float64)
             rot_direction = p2 - p1
             current_angle = np.arctan2(rot_direction[1], rot_direction[0])
             logging.warning(f"Segment {idx}: self.read_coords를 찾을 수 없어 거시 선형으로 대체합니다.")
@@ -235,11 +242,11 @@ class SegmentProcessor:
             save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
-        satellite_img = f"c:/temp/obj/segment_{idx}.png"  # 실제 클립된 위성이미지 경로
-        obj_file = f"c:/temp/obj/segment_{idx}.obj"
-        csv_file = f"c:/temp/csv/segment_{idx}.csv"
-        grass_img = f"c:/temp/obj/Grass2.bmp"
-        track_img = f"c:/temp/obj/Polished.jpg"
+        satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로
+        obj_file = os.path.join(config.OBJ_DIR, f"segment_{idx}.obj")
+        csv_file = os.path.join(config.CSV_DIR, f"segment_{idx}.csv")
+        grass_img = os.path.join(config.OBJ_DIR, "Grass2.bmp")
+        track_img = os.path.join(config.OBJ_DIR, "Polished.jpg")
         # ── 🛠️ [수정 후: 모든 텍스처를 익스포터에 배달] ──────────────
         OutputExporter.save_obj_with_groups(
             obj_file,
@@ -259,6 +266,7 @@ class SegmentProcessor:
         # ── 6. 시각화 ─────────────────────────────────────────────
         if is_visible:
             logging.info(f"Segment {idx} 시각화 중...")
+            from plot.plot import MeshPlotter  # pyvista는 시각화할 때만 import
             MeshPlotter.plot_multiple_meshes(save_items)
 
         logging.info(f"Segment {idx} 모든 작업 완료!")

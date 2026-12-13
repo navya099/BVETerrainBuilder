@@ -2,11 +2,13 @@ import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import threading
+import queue
 import logging
 
 from alignment.calculoatr import AlignmentCalculator
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
+import config
 from log.tklogging import TkinterLogHandler
 
 
@@ -26,8 +28,12 @@ class MainGUI:
             "struct": tk.StringVar(),
             "rail": tk.StringVar()
         }
-        # 파일 경로가 바뀌면 자동으로 km 정보를 업데이트하도록 추적(Trace) 등록
-        self.paths["rail"].trace_add("write", lambda *args: self._update_km_info())
+        # 좌표 파일 경로가 바뀌면 자동으로 km 정보를 업데이트하도록 추적(Trace) 등록
+        # (km 계산은 좌표 파일만 사용하므로 coord 경로를 추적해야 함. 기존: rail 경로 추적)
+        self.paths["coord"].trace_add("write", lambda *args: self._update_km_info())
+        # 좌표 파일 파싱 결과 캐시: (경로, 수정시각) -> (track_rails, segments)
+        self._km_cache_key = None
+        self._km_cache = None
 
         self._setup_ui()
         self._setup_logging()  # 2. 로깅 연동 설정 함수 호출
@@ -52,7 +58,7 @@ class MainGUI:
         ttk.Entry(opt_frame, textvariable=self.seg_input, width=15).pack(side="left", padx=5)
         self.seg_input.trace_add("write", lambda *args: self._update_km_info())
         # ── 🌟 [추가] 예상 km 구간 표시 라벨 ──
-        self.lbl_km_info = ttk.Label(self.root, text="선로 정보 파일을 선택하면 예상 km 구간이 표시됩니다.", font=("맑은 고딕", 10, "bold"),
+        self.lbl_km_info = ttk.Label(self.root, text="좌표 파일을 선택하면 예상 km 구간이 표시됩니다.", font=("맑은 고딕", 10, "bold"),
                                      foreground="blue")
         self.lbl_km_info.pack(anchor="w", padx=15, pady=2)
 
@@ -165,14 +171,8 @@ class MainGUI:
                 self.lbl_km_info.config(text="올바른 세그먼트 번호를 입력해주세요.", foreground="red")
                 return
 
-            # 2. 백엔드 핵심 파이프라인 연산 구동
-            # 💡 (참고) 파일이 매우 크다면 이 3줄을 파일 로드 시점에 딱 한 번만 캐싱해두면 훨씬 빨라집니다.
-            read_coords = CoordinateLoader().load(coord_path)
-            alignment = AlignmentCalculator().create_mainline(read_coords)
-            track_rails = [(rail.station, rail.coord.x, rail.coord.y, rail.coord.z) for rail in alignment.raildata]
-
-            xy_list, _ = CoordinateProcessor().sample(read_coords)
-            segments = CoordinateProcessor().create_segments(xy_list, 1000)
+            # 2. 좌표 파일 파싱 (파일 경로/수정시각이 같으면 캐시 재사용 → 키 입력마다 재계산 방지)
+            track_rails, segments = self._load_km_source(coord_path)
 
             # 3. 각 세그먼트별로 순회하며 정확한 범위 문자열 리스트 구축
             km_ranges_list = []
@@ -211,57 +211,112 @@ class MainGUI:
             logging.debug(f"km 예측 라벨 업데이트 중 오류: {e}")
             self.lbl_km_info.config(text="구간 연장 계산 중 오류 발생", foreground="red")
 
+    def _load_km_source(self, coord_path):
+        """좌표 파일을 읽어 (track_rails, segments)를 반환. 파일이 바뀌지 않았으면 캐시 사용."""
+        cache_key = (os.path.abspath(coord_path), os.path.getmtime(coord_path))
+        if self._km_cache_key == cache_key:
+            return self._km_cache
+
+        read_coords = CoordinateLoader().load(coord_path)
+        alignment = AlignmentCalculator().create_mainline(read_coords)
+        track_rails = [(rail.station, rail.coord.x, rail.coord.y, rail.coord.z) for rail in alignment.raildata]
+
+        processor = CoordinateProcessor()
+        xy_list, _ = processor.sample(read_coords)
+        segments = processor.create_segments(xy_list, config.SEGMENT_BUFFER_M)
+
+        self._km_cache_key = cache_key
+        self._km_cache = (track_rails, segments)
+        return self._km_cache
+
     def _setup_logging(self):
         # 3. 루트 로거(Root Logger)에 커스텀 핸들러 등록
+        # (로그 레벨과 파일 핸들러는 MainAPP.setup_logging에서 설정 → 중복 기록 방지)
         logger = logging.getLogger()
-        logger.setLevel(logging.INFO)  # 원하는 로그 레벨 설정
 
         # UI 핸들러 생성 및 포맷 설정
         ui_handler = TkinterLogHandler(self.log_text)
         formatter = logging.Formatter('[%(asctime)s] [%(levelname)s] %(message)s', '%H:%M:%S')
         ui_handler.setFormatter(formatter)
 
+        ui_handler.setLevel(logging.INFO)  # 화면에는 INFO 이상만 표시
         logger.addHandler(ui_handler)
-
-        # 6. 【핸들러 2】 실제 텍스트 파일 저장용 핸들러 등록 ★ (이 부분이 빠져있었음)
-        # 'railway_builder.log' 대신 원하시는 파일 경로/이름을 적으시면 됩니다.
-        file_handler = logging.FileHandler('c:/temp/bve_terrain_builder.log', encoding='utf-8')
-        file_handler.setFormatter(formatter)
-        logger.addHandler(file_handler)
 
     def _browse(self, key):
         path = filedialog.askopenfilename()
         if path: self.paths[key].set(path)
 
-    def _start_thread(self):
-        # GUI가 얼지 않도록 별도 쓰레드에서 실행
-        thread = threading.Thread(target=self._execute_process, daemon=True)
-        thread.start()
-        self.btn_run.config(state="disabled")
+    def _collect_inputdata(self):
+        """UI 입력값을 검증하고 inputdata dict로 반환. 오류 시 ValueError."""
+        coord_path = self.paths["coord"].get().strip()
+        struct_path = self.paths["struct"].get().strip()
+        rail_path = self.paths["rail"].get().strip()
 
-    def _execute_process(self):
+        if not coord_path or not os.path.isfile(coord_path):
+            raise ValueError("좌표 파일을 선택해주세요.")
+        if not struct_path or not os.path.isfile(struct_path):
+            raise ValueError("구조물 파일(엑셀)을 선택해주세요.")
+        if rail_path and not os.path.isfile(rail_path):
+            raise ValueError(f"선로 정보 파일이 존재하지 않습니다: {rail_path}")
+
         try:
-            # 입력값 정리
             segs = [int(s.strip()) for s in self.seg_input.get().split(",") if s.strip()]
-            inputdata = {
-                'coord_path': self.paths["coord"].get(), #선형좌표파일
-                'rail':self.paths["rail"].get(), #정거장 배선 파일
-                'struct' : self.paths["struct"].get(), #구조물 파일
-                'segs': segs, # 세그먼트 번호 리스트
-                'is_visible': self.is_visible.get(), # pyvista 시각화 여부
-                'track_width': self.track_width, #선로폭
-                'slope_ratio': self.slope_ratio, #사면 기울기
-                'track_type': self.track_type, # 선로 타입 구분(단선,복선-하선,복선-상선)
-                'track_distance': self.track_distance # 선로중심간격
-            }
+        except ValueError:
+            raise ValueError("세그먼트 번호는 쉼표로 구분된 정수로 입력해주세요. (예: 1,2,16)")
 
+        return {
+            'coord_path': coord_path,  # 선형좌표파일
+            'rail': rail_path,  # 정거장 배선 파일
+            'struct': struct_path,  # 구조물 파일
+            'segs': segs,  # 세그먼트 번호 리스트 (빈 리스트면 전체 구간)
+            'is_visible': self.is_visible.get(),  # pyvista 시각화 여부
+            'track_width': self.track_width,  # 선로폭
+            'slope_ratio': self.slope_ratio,  # 사면 기울기
+            'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
+            'track_distance': self.track_distance  # 선로중심간격
+        }
+
+    def _start_thread(self):
+        # tkinter 변수 읽기/검증은 메인 스레드에서 수행
+        try:
+            inputdata = self._collect_inputdata()
+        except ValueError as e:
+            messagebox.showerror("입력 오류", str(e))
+            return
+
+        if not inputdata['segs'] and not messagebox.askyesno(
+                "전체 구간 실행", "세그먼트 번호가 비어 있습니다. 전체 구간을 처리할까요?"):
+            return
+
+        self.btn_run.config(state="disabled")
+        # GUI가 얼지 않도록 별도 쓰레드에서 실행
+        self._result_queue = queue.Queue()
+        thread = threading.Thread(target=self._execute_process, args=(inputdata,), daemon=True)
+        thread.start()
+        self.root.after(200, self._poll_result)
+
+    def _execute_process(self, inputdata):
+        # 작업 스레드: tkinter 위젯을 직접 건드리지 않고 결과만 큐로 전달
+        # (tkinter는 스레드 안전하지 않아 다른 스레드에서 messagebox 호출 시 멈춤/크래시 가능)
+        try:
             self.process_callback(inputdata)
-
-            messagebox.showinfo("완료", "모든 작업이 성공적으로 끝났습니다.")
+            self._result_queue.put((True, None))
         except Exception as e:
-            messagebox.showerror("오류", f"작업 중 에러 발생: {e}")
-        finally:
-            self.btn_run.config(state="normal")
+            self._result_queue.put((False, e))
+
+    def _poll_result(self):
+        """메인 스레드에서 작업 결과를 확인하고 UI를 갱신"""
+        try:
+            ok, error = self._result_queue.get_nowait()
+        except queue.Empty:
+            self.root.after(200, self._poll_result)
+            return
+
+        self.btn_run.config(state="normal")
+        if ok:
+            messagebox.showinfo("완료", "모든 작업이 성공적으로 끝났습니다.")
+        else:
+            messagebox.showerror("오류", f"작업 중 에러 발생: {error}")
 
     def run(self):
         self.root.mainloop()

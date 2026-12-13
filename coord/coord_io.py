@@ -1,26 +1,44 @@
 import logging
 
+from file_manager.file_controller import FileController
+
+
 class CoordinateLoader:
-    """좌표 로더"""
+    """좌표 로더
+
+    지원 형식 (쉼표 구분, 한 줄에 한 점):
+        x, y, z
+        sta, x, y, z
+    빈 줄, 주석(#, ;), 헤더 등 숫자로 해석할 수 없는 줄은 건너뜁니다.
+    """
     def load(self, coord_file):
         logging.debug("좌표 파일 읽기")
         return self.read_coordinates(coord_file)
 
     def read_coordinates(self, file_path):
-        with open(file_path, 'r') as file:
-            lines = file.readlines()
+        # UTF-8 / CP949(EUC-KR) 자동 대응
+        lines = FileController().read_file(file_path)
         coordinates = []
-        for line in lines:
-            parts = line.strip().split(',')
-            if len(parts) == 3:
-                x = float(parts[0].strip())
-                y = float(parts[1].strip())
-                z = float(parts[2].strip())
-                coordinates.append((x,y,z))
-            elif len(parts) == 4:
-                sta = float(parts[0].strip())
-                x = float(parts[1].strip())
-                y = float(parts[2].strip())
-                z = float(parts[3].strip())
-                coordinates.append((sta, x,y,z))
+        skipped = 0
+        for line_no, line in enumerate(lines, start=1):
+            line = line.strip()
+            if not line or line.startswith(('#', ';')):
+                continue
+            parts = [p.strip() for p in line.split(',')]
+            if len(parts) not in (3, 4):
+                skipped += 1
+                continue
+            try:
+                values = tuple(float(p) for p in parts)
+            except ValueError:
+                skipped += 1
+                logging.debug(f"좌표 파일 {line_no}행 숫자 변환 실패 → 건너뜀: {line}")
+                continue
+            coordinates.append(values)
+
+        if skipped:
+            logging.warning(f"좌표 파일에서 해석할 수 없는 {skipped}개 행을 건너뛰었습니다.")
+        if coordinates and len({len(c) for c in coordinates}) > 1:
+            logging.warning("좌표 파일에 3열/4열 형식이 섞여 있습니다. 측점 계산이 부정확할 수 있습니다.")
+        logging.info(f"좌표 {len(coordinates)}개 로드 완료")
         return coordinates

@@ -1,18 +1,28 @@
-import rasterio
 import glob
+import logging
+import os
+
+import rasterio
 from rasterio.windows import Window
 
+import config
+
 class SrtmDEM30:
-    def __init__(self, coords: list):
+    def __init__(self, coords: list, dem_folder: str = None):
         self.selected_files = []
         self.selected_datasets = []  # ✅ dataset 객체를 직접 저장
         self.max_lat = 0.0
         self.min_lat = 0.0
         self.max_lon = 0.0
         self.min_lon = 0.0
-        self.dem_folder = r"D:\도면\DEM\stm30m"
-        self.dem_files = glob.glob(self.dem_folder + r"\n*_e*_1arc_v3*.tif")
-        self.datasets = [rasterio.open(f) for f in self.dem_files]
+        self.dem_folder = dem_folder or config.DEM_FOLDER
+        # os.path.join으로 OS 독립적인 경로 사용 (기존: 백슬래시 하드코딩)
+        self.dem_files = sorted(glob.glob(os.path.join(self.dem_folder, "n*_e*_1arc_v3*.tif")))
+        if not self.dem_files:
+            raise FileNotFoundError(
+                f"DEM 폴더에서 SRTM 타일(n*_e*_1arc_v3*.tif)을 찾을 수 없습니다: {self.dem_folder}\n"
+                f"환경변수 BVE_DEM_DIR로 DEM 폴더를 지정할 수 있습니다.")
+        self.datasets = []
         self.coords = coords
         self._init()
 
@@ -21,7 +31,10 @@ class SrtmDEM30:
         """초기화 메소드"""
         self._find_boundary()
         self._set_selected_files()
+        # 범위 내 타일만 열어서 파일 핸들/메모리 사용 최소화 (기존: 폴더 내 전체 타일 오픈)
+        self.datasets = [rasterio.open(f) for f in self.selected_files]
         self._set_selected_datases()
+        logging.info(f"DEM 타일 {len(self.selected_datasets)}개 선택 (폴더 내 전체 {len(self.dem_files)}개)")
 
     def _find_boundary(self):
         """최소 최대 범위선택"""
@@ -64,7 +77,7 @@ class SrtmDEM30:
         selected_files = []
 
         for f in self.dem_files:
-            name = f.split("\\")[-1]
+            name = os.path.basename(f)
             try:
                 lat_tile = int(name[1:3])
                 lon_tile = int(name[5:8])
@@ -93,3 +106,5 @@ class SrtmDEM30:
     def close(self):
         for ds in self.datasets:
             ds.close()
+        self.datasets = []
+        self.selected_datasets = []

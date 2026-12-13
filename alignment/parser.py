@@ -1,4 +1,5 @@
 #라인파서
+import logging
 import math
 
 from util.util import try_parse_float, try_parse_int
@@ -18,18 +19,18 @@ class AlignmentParser:
         """공통 파싱: station과 components 리스트 추출"""
         parts = self.line.split(',', 1)
         if len(parts) < 2:
-            print(f"형식 오류: 줄 {self.linenumber}: {self.line}")
+            logging.warning(f"형식 오류: 줄 {self.linenumber}: {self.line}")
             return 0.0, []
 
         try:
             station = float(parts[0])
         except ValueError:
-            print(f"ValueError: 줄 {self.linenumber} station parsing 실패")
+            logging.warning(f"ValueError: 줄 {self.linenumber} station parsing 실패")
             station = 0.0
 
         info = parts[1].strip().split(' ', 1)
         if len(info) < 2:
-            print(f"형식 오류: 줄 {self.linenumber}: {self.line}")
+            logging.warning(f"형식 오류: 줄 {self.linenumber}: {self.line}")
             return station, []
 
         components = info[1].split(';')
@@ -51,7 +52,7 @@ class AlignmentParser:
         try:
             parsed_values = parse_func(components)
         except Exception as e:
-            print(f"{cls.__name__} 파싱 실패: {e}")
+            logging.warning(f"{cls.__name__} 파싱 실패: {e}")
             # 안전값 반환
             if cls.__name__ == "Rail":
                 parsed_values = (0, 0.0, 0.0, 0)
@@ -80,7 +81,7 @@ class AlignmentParser:
                 elif i == 3:
                     obj_index = try_parse_int(val)
             except ValueError:
-                print(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
+                logging.warning(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
         return rail_index, x, y, obj_index
 
     def parse_form_components(self, components):
@@ -98,7 +99,7 @@ class AlignmentParser:
                 elif i == 3:
                     d = try_parse_int(val)
             except ValueError:
-                print(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
+                logging.warning(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
         return a, b, c, d
 
     def parse_curve_components(self, components):
@@ -110,7 +111,7 @@ class AlignmentParser:
                 elif i == 1:
                     b = try_parse_float(val)
             except ValueError:
-                print(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
+                logging.warning(f"ValueError: 줄 {self.linenumber} 열 {i} 파싱 실패: {val}")
         return a, b
     #통합 처리 메소드
     def process_lines_to_alginment_data(self, lines):
