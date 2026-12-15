@@ -1,5 +1,6 @@
 import os
 
+import meshio
 import numpy as np
 
 import config
@@ -11,6 +12,7 @@ from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
+from structure.bridge import embankment_end_caps
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from terrain.terrain_builder import TerrainBuilder
@@ -18,7 +20,7 @@ from terrain.terrain_builder import TerrainBuilder
 
 class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -29,6 +31,8 @@ class SegmentProcessor:
         self.track_type = track_type
         self.track_distance = track_distance
         self.elevation_offset = elevation_offset
+        self.bridge_builder = bridge_builder
+        self.bridge_pieces = bridge_pieces or []
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -96,6 +100,19 @@ class SegmentProcessor:
                 idx, all_slope_lefts, all_slope_rights, terrain_mesh
             )
 
+        # ── 3-1. 교량 (지형은 깎지 않음, 자체 UV/재질 유지) ───────
+        bridge_meshes, bridge_parts = [], []
+        if self.bridge_builder is not None and self.bridge_pieces:
+            for kind, part in self.bridge_builder.build(self.bridge_pieces):
+                bridge_meshes.append(meshio.Mesh(part.vertices.copy(), [("triangle", part.faces)]))
+                bridge_parts.append((kind, part))
+            logging.info(f"Segment {idx} 교량 부재 {len(self.bridge_pieces)}개 배치")
+        end_caps = []
+        if self.bridge_builder is not None and fixed_slope_lefts:
+            for v, f in embankment_end_caps(fixed_slope_lefts, fixed_slope_rights,
+                                            self.bridge_builder.abutment_xy()):
+                end_caps.append(meshio.Mesh(v, [("triangle", f)]))
+
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
         # 🌟 [지형 UV 전개 및 원본 BBox 획득]
@@ -118,6 +135,9 @@ class SegmentProcessor:
             fixed_slope_rights = [MeshUVMapper(sr).generate_tiling_uv(tile_size_meters=1) for sr in
                                   fixed_slope_rights]
             track_meshes = [MeshUVMapper(tm).generate_tiling_uv(tile_size_meters=1) for tm in track_meshes]
+        for c in end_caps:  # 수직면이므로 (수평 거리, 높이)로 1 m 타일링
+            p = np.asarray(c.points)
+            c.point_data["uv"] = np.column_stack([np.hypot(*(p[:, :2] - p[0, :2]).T), p[:, 2] - p[:, 2].min()])
 
         # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
         current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
@@ -127,6 +147,8 @@ class SegmentProcessor:
         track_meshes = [MeshModifier(tm).translate(current_center) for tm in track_meshes]
         fixed_slope_lefts = [MeshModifier(sl).translate(current_center) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
+        bridge_meshes = [MeshModifier(bm).translate(current_center) for bm in bridge_meshes]
+        end_caps = [MeshModifier(c).translate(current_center) for c in end_caps]
 
         logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -194,6 +216,8 @@ class SegmentProcessor:
         track_meshes = [MeshModifier(tm).rotate_z(rotation_angle) for tm in track_meshes]
         fixed_slope_lefts = [MeshModifier(sl).rotate_z(rotation_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
+        bridge_meshes = [MeshModifier(bm).rotate_z(rotation_angle) for bm in bridge_meshes]
+        end_caps = [MeshModifier(c).rotate_z(rotation_angle) for c in end_caps]
 
         logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -231,6 +255,8 @@ class SegmentProcessor:
         track_meshes = [MeshModifier(tm).rotate_x(pitch_angle) for tm in track_meshes]
         fixed_slope_lefts = [MeshModifier(sl).rotate_x(pitch_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
+        bridge_meshes = [MeshModifier(bm).rotate_x(pitch_angle) for bm in bridge_meshes]
+        end_caps = [MeshModifier(c).rotate_x(pitch_angle) for c in end_caps]
 
         logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -248,6 +274,11 @@ class SegmentProcessor:
             save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
         for i, sr in enumerate(fixed_slope_rights, start=1):
             save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
+        for i, c in enumerate(end_caps, start=1):
+            save_items.append((c.points, c.cells[0].data, "green", f"Slope Cap {i}", c.point_data.get("uv", None)))
+        for i, (bm, (kind, part)) in enumerate(zip(bridge_meshes, bridge_parts), start=1):
+            material = {"color": part.color, "texture": part.texture, "face2": part.face2}
+            save_items.append((bm.points, part.faces, "gray", f"Bridge {kind} {i}", part.uv, material))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로
