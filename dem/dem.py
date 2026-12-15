@@ -11,6 +11,10 @@ class DEMProcessor:
         """DEM 닫기"""
         self.strm.close()
 
+    def sample_elevations(self, lonlat_list):
+        """(경도, 위도) 목록의 DEM 지반고 반환. DEM 밖이거나 빈 값이면 None."""
+        return self.strm.sample_elevations(lonlat_list)
+
     def extract_by_segments(self, segments):
         """전체 세그먼트 처리"""
         results = []

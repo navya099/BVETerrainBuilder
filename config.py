@@ -21,6 +21,12 @@ LOG_FILE = os.path.join(OUTPUT_ROOT, "bve_terrain_builder.log")
 SRC_EPSG = 5186     # 입력 좌표 (Korea 2000 / Central Belt 2010)
 DEM_EPSG = 4326     # DEM 좌표 (WGS84)
 
+# 지형 표고 보정 (m): DEM 지반고에 더해 선로 표고 기준에 맞춤.
+# 노선 표고를 실제 해발보다 높게(예: +100m) 설계한 경우 그 차이를 입력합니다.
+DEFAULT_ELEVATION_OFFSET = 100.0
+# 선로표고-DEM 차이의 추정값이 설정값과 이 이상 다르면 경고
+ELEVATION_OFFSET_WARN_M = 30.0
+
 # 샘플링 / 세그먼트 설정
 BASE_INTERVAL_M = 25      # 원본 좌표 간격
 SEGMENT_SPACING_M = 2000  # 세그먼트 중심점 간격

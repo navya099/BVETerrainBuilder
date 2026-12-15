@@ -18,6 +18,7 @@ class MainGUI:
         self.slope_ratio = 1.5
         self.track_width = 8.0
         self.track_type = '단선'
+        self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
         self.process_callback = process_callback
         self.root = tk.Tk()
         self.root.title("Railway Terrain Builder v2.0")
@@ -81,7 +82,7 @@ class MainGUI:
         """트랙 폭, 사면 기울기, 선로 종류(콤보박스) 및 중심간격을 설정하는 팝업 창"""
         option_win = tk.Toplevel(self.root)
         option_win.title("설정 옵션")
-        option_win.geometry("320x350")  # 컴포넌트 추가에 따라 세로폭 살짝 확장
+        option_win.geometry("320x420")  # 컴포넌트 추가에 따라 세로폭 확장
         option_win.resizable(False, False)
         option_win.grab_set()
 
@@ -90,6 +91,7 @@ class MainGUI:
         current_ratio = getattr(self, 'slope_ratio', 1.5)
         current_track_distance = getattr(self, 'track_distance', 4.3)
         current_track_type = getattr(self, 'track_type', '단선')
+        current_offset = getattr(self, 'elevation_offset', config.DEFAULT_ELEVATION_OFFSET)
 
         # 1. 트랙 폭 입력창
         tk.Label(option_win, text="트랙 폭 (m):", font=("맑은 고딕", 9, "bold")).pack(pady=(15, 0))
@@ -117,6 +119,12 @@ class MainGUI:
         ent_track_distance.insert(0, str(current_track_distance))
         ent_track_distance.pack(pady=3)
 
+        # 5. 지형 표고 보정 입력창 (DEM 지반고에 더해 노선 표고 기준에 맞춤)
+        tk.Label(option_win, text="지형 표고 보정 (m):", font=("맑은 고딕", 9, "bold")).pack(pady=(10, 0))
+        ent_offset = ttk.Entry(option_win, width=20)
+        ent_offset.insert(0, str(current_offset))
+        ent_offset.pack(pady=3)
+
         # 💡 [UI 인터랙션 가드] 단선일 때는 중심간격 입력창을 막고, 복선일 때만 풀어주는 함수
         def toggle_distance_entry(event=None):
             if combo_track_type.get() == "단선":
@@ -130,27 +138,31 @@ class MainGUI:
         # 팝업창이 처음 켜질 때도 현재 상태에 맞춰 초기 상태 세팅 (단선이면 처음부터 disabled)
         toggle_distance_entry()
 
-        # 5. 저장 및 캐시 갱신 로직
+        # 6. 저장 및 캐시 갱신 로직
         def save_and_close():
+            # 모든 값을 먼저 검증한 뒤 한꺼번에 반영 (일부만 바뀌는 것 방지)
             try:
-                self.track_width = float(ent_width.get())
-                self.slope_ratio = float(ent_ratio.get())
-                self.track_type = combo_track_type.get()
-
-                # 복선 계열일 때만 입력된 중심간격을 파싱, 단선이면 기존값 유지 혹은 0.0 처리
-                if self.track_type != "단선":
-                    self.track_distance = float(ent_track_distance.get())
-                else:
-                    self.track_distance = 0.0
-
-                logging.info(
-                    f"옵션 변경 완료: 폭 {self.track_width}m, 기울기 1:{self.slope_ratio}, "
-                    f"종류: {self.track_type}, 중심간격: {self.track_distance}m"
-                )
-                option_win.destroy()
-
+                track_width = float(ent_width.get())
+                slope_ratio = float(ent_ratio.get())
+                elevation_offset = float(ent_offset.get())
+                track_type = combo_track_type.get()
+                # 복선 계열일 때만 입력된 중심간격을 파싱, 단선이면 0.0
+                track_distance = float(ent_track_distance.get()) if track_type != "단선" else 0.0
             except ValueError:
                 messagebox.showerror("입력 오류", "숫자 형식을 정확하게 입력해주세요.")
+                return
+            if track_width <= 0 or slope_ratio <= 0 or (track_type != "단선" and track_distance <= 0):
+                messagebox.showerror("입력 오류", "트랙 폭, 사면 기울기, 선로중심간격은 0보다 커야 합니다.")
+                return
+
+            self.track_width, self.slope_ratio = track_width, slope_ratio
+            self.track_type, self.track_distance = track_type, track_distance
+            self.elevation_offset = elevation_offset
+            logging.info(
+                f"옵션 변경 완료: 폭 {self.track_width}m, 기울기 1:{self.slope_ratio}, "
+                f"종류: {self.track_type}, 중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m"
+            )
+            option_win.destroy()
 
         # 적용 버튼 배치
         ttk.Button(option_win, text="적용", command=save_and_close).pack(pady=18)
@@ -273,7 +285,8 @@ class MainGUI:
             'track_width': self.track_width,  # 선로폭
             'slope_ratio': self.slope_ratio,  # 사면 기울기
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
-            'track_distance': self.track_distance  # 선로중심간격
+            'track_distance': self.track_distance,  # 선로중심간격
+            'elevation_offset': self.elevation_offset  # 지형 표고 보정
         }
 
     def _start_thread(self):

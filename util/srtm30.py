@@ -72,6 +72,21 @@ class SrtmDEM30:
                 break
         return ele
 
+    def sample_elevations(self, lonlat_list):
+        """여러 (경도, 위도) 지점의 표고를 한 번에 조회. DEM 밖이거나 빈 값이면 None."""
+        result = [None] * len(lonlat_list)
+        for ds in self.selected_datasets:
+            b = ds.bounds
+            idx = [i for i, (lon, lat) in enumerate(lonlat_list)
+                   if result[i] is None and b.left <= lon < b.right and b.bottom <= lat < b.top]
+            if not idx:
+                continue
+            for i, value in zip(idx, ds.sample([lonlat_list[i] for i in idx], indexes=1)):
+                v = float(value[0])
+                if ds.nodata is None or v != ds.nodata:
+                    result[i] = v
+        return result
+
     def _set_selected_files(self):
         """범위내 dem파일 선택"""
         selected_files = []

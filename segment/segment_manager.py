@@ -18,7 +18,8 @@ from util.util import get_earthwork_sections
 
 
 class SegmentProcessor:
-    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, slope_ratio, track_type, track_distance):
+    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, slope_ratio, track_type, track_distance,
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -28,13 +29,14 @@ class SegmentProcessor:
         self.slope_ratio = slope_ratio
         self.track_type = track_type
         self.track_distance = track_distance
+        self.elevation_offset = elevation_offset
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True):
         """세그먼트 처리 메서드 - 1개 지형에 모든 트랙 사면 반영"""
 
         # ── 1. 지형 1회 생성 ──────────────────────────────────────
-        terrain_builder = TerrainBuilder(self.dem_processor, seg)
+        terrain_builder = TerrainBuilder(self.dem_processor, seg, self.elevation_offset)
         terrain_mesh = terrain_builder.build(idx)
         slope_manager = SlopeManager(self.dem_processor, terrain_mesh)
 

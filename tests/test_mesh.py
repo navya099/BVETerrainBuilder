@@ -69,3 +69,21 @@ def test_clip_fully_covered_returns_empty_mesh():
     mesh, extent = _grid_mesh(rows=3, cols=3)
     out = TerrainModifier(mesh).clip(extent.buffer(10))
     assert len(out.cells[0].data) == 0
+
+
+@pytest.mark.parametrize("offset", [0.0, 100.0, -12.5])
+def test_terrain_builder_applies_elevation_offset(offset, tmp_path, monkeypatch):
+    pytest.importorskip("rasterio")
+    from rasterio.transform import from_origin
+    import config
+    from terrain.terrain_builder import TerrainBuilder
+
+    monkeypatch.setattr(config, "DEM_DIR", str(tmp_path))
+    band = np.array([[[10, 20, 30], [40, 50, -5]]], dtype=np.int16)
+
+    class FakeDEM:
+        def extract_segment(self, seg):
+            return band, from_origin(127.0, 37.5, 0.0003, 0.0003)
+
+    mesh = TerrainBuilder(FakeDEM(), (0, 0, 1, 1), elevation_offset=offset).build(1)
+    np.testing.assert_allclose(mesh.points[:, 2], band[0].ravel() + offset)
