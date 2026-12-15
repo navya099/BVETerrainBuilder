@@ -304,6 +304,10 @@ class MainGUI:
         self.btn_run.config(state="disabled")
         # GUI가 얼지 않도록 별도 쓰레드에서 실행
         self._result_queue = queue.Queue()
+        if inputdata['is_visible']:
+            # PyVista 창은 작업 스레드에서 열면 Windows에서 멈추거나 종료될 수 있어
+            # 메시가 준비되면 큐로 넘겨 메인 스레드에서 띄움
+            inputdata['on_visualize'] = lambda idx, items: self._result_queue.put(("plot", (idx, items)))
         thread = threading.Thread(target=self._execute_process, args=(inputdata,), daemon=True)
         thread.start()
         self.root.after(200, self._poll_result)
@@ -313,23 +317,39 @@ class MainGUI:
         # (tkinter는 스레드 안전하지 않아 다른 스레드에서 messagebox 호출 시 멈춤/크래시 가능)
         try:
             self.process_callback(inputdata)
-            self._result_queue.put((True, None))
+            self._result_queue.put(("done", (True, None)))
         except Exception as e:
-            self._result_queue.put((False, e))
+            self._result_queue.put(("done", (False, e)))
 
     def _poll_result(self):
-        """메인 스레드에서 작업 결과를 확인하고 UI를 갱신"""
+        """메인 스레드에서 작업 결과/시각화 요청을 확인하고 UI를 갱신"""
         try:
-            ok, error = self._result_queue.get_nowait()
+            kind, payload = self._result_queue.get_nowait()
         except queue.Empty:
             self.root.after(200, self._poll_result)
             return
+
+        if kind == "plot":
+            self._show_plot(*payload)
+            self.root.after(10, self._poll_result)
+            return
+
+        ok, error = payload
 
         self.btn_run.config(state="normal")
         if ok:
             messagebox.showinfo("완료", "모든 작업이 성공적으로 끝났습니다.")
         else:
             messagebox.showerror("오류", f"작업 중 에러 발생: {error}")
+
+    @staticmethod
+    def _show_plot(idx, items):
+        """세그먼트 메쉬를 PyVista 창으로 표시 (메인 스레드). 실패해도 작업 결과에는 영향 없음"""
+        try:
+            from plot.plot import MeshPlotter  # pyvista는 시각화할 때만 import
+            MeshPlotter.plot_multiple_meshes(items, title=f"Segment {idx}")
+        except Exception as e:
+            logging.exception(f"Segment {idx} 시각화 실패: {e}")
 
     def run(self):
         self.root.mainloop()

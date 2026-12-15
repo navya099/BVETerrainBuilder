@@ -168,6 +168,7 @@ class AlignmentParser:
                     if obj:
 
                         if isinstance(obj, Rail):
+                            obj.is_end = '.railend' in line_lower
                             station_list.append(obj.station)
                             if alignment:
                                 alignment.raildata.append(obj)
@@ -183,4 +184,28 @@ class AlignmentParser:
         if formdata and formdata.formdata:
             forms.append(formdata)
 
-        return alignments
+        return self._split_by_railindex(alignments)
+
+    @staticmethod
+    def _split_by_railindex(alignments):
+        """한 배선 블록(,;이름)에 선로번호가 여러 개 섞여 있으면 번호별로 나눔
+
+        기존에는 같은 블록의 .rail 37 / .rail 38 이 한 선형으로 합쳐져,
+        같은 측점에서 두 선로 위치를 번갈아 지나는 지그재그 트랙이 만들어졌습니다.
+        (충남선: 호남하선 블록에 37·38번, 경부상선 블록에 41·1번)
+        """
+        result = []
+        for al in alignments:
+            groups = {}
+            for rail in al.raildata:
+                groups.setdefault(rail.railindex, []).append(rail)
+            if len(groups) == 1:
+                result.append(al)
+                continue
+            logging.info(f"배선 '{al.name}'에 선로번호 {list(groups)}가 섞여 있어 번호별로 나눕니다.")
+            for railindex, rails in groups.items():
+                part = Alignment(f"{al.name}({railindex})")
+                part.raildata = sorted(rails, key=lambda r: r.station)
+                part.curvedata = al.curvedata
+                result.append(part)
+        return result

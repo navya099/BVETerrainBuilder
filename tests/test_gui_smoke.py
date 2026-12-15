@@ -425,3 +425,58 @@ def test_gui_runs_full_pipeline(make_gui, dialogs, pipeline_workspace):
     assert not (out / "obj" / "segment_2.obj").exists()  # 선택하지 않은 구간은 건너뜀
     assert pump(gui, lambda: "전체 작업 완료" in _log_text(gui), timeout=5)
     assert "Segment 1 모든 작업 완료" in _log_text(gui)
+
+
+def test_visualization_runs_on_main_thread(make_gui, dialogs, pipeline_workspace, monkeypatch):
+    """시각화를 켜면 PyVista 창이 작업 스레드가 아닌 메인 스레드에서 세그먼트별로 열려야 함"""
+    import sys
+    import types
+    from app import MainAPP
+
+    shown = []
+
+    class FakePlotter:
+        @staticmethod
+        def plot_multiple_meshes(items, title=None):
+            shown.append((title, threading.current_thread() is threading.main_thread(),
+                          [item[3] for item in items]))
+
+    monkeypatch.setitem(sys.modules, "plot.plot", types.SimpleNamespace(MeshPlotter=FakePlotter))
+
+    ws = pipeline_workspace
+    app = MainAPP()
+    gui = make_gui(app._process_callback)
+    gui.paths["coord"].set(str(ws["coord"]))
+    gui.paths["struct"].set(str(ws["struct"]))
+    gui.seg_input.set("1, 2")
+    gui.is_visible.set(True)
+
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: dialogs.calls, timeout=120), "파이프라인이 시간 안에 끝나지 않음"
+    assert dialogs.kinds() == ["info"], dialogs.calls
+    assert [(t, main) for t, main, _ in shown] == [("Segment 1", True), ("Segment 2", True)]
+    assert "Clipped Terrain" in shown[0][2]
+
+
+def test_visualization_failure_does_not_break_run(make_gui, dialogs, monkeypatch):
+    """시각화 창 오류는 로그만 남기고 작업 완료 처리는 계속"""
+    import sys
+    import types
+
+    class BrokenPlotter:
+        @staticmethod
+        def plot_multiple_meshes(items, title=None):
+            raise RuntimeError("no OpenGL")
+
+    monkeypatch.setitem(sys.modules, "plot.plot", types.SimpleNamespace(MeshPlotter=BrokenPlotter))
+
+    def fake_process(inputdata):
+        inputdata['on_visualize'](1, [])
+
+    gui = make_gui(fake_process)
+    gui.is_visible.set(True)
+    monkeypatch.setattr(gui, "_collect_inputdata", lambda: {'segs': [1], 'is_visible': True})
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: dialogs.calls, timeout=10)
+    assert dialogs.kinds() == ["info"]
+    assert pump(gui, lambda: "Segment 1 시각화 실패" in _log_text(gui), timeout=5)
