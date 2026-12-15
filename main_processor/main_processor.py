@@ -127,7 +127,8 @@ class MainProcessor:
         """본선 교량 배치를 만들고 배치 단위를 세그먼트에 배분, 템플릿 텍스처 복사"""
         self.bridge_builder = create_bridge_builder(self.bridge, main_al, self.structure_list,
                                                     ground_fn=self._ground_at,
-                                                    formation_half_width=self.track_width / 2)
+                                                    formation_half_width=self.track_width / 2,
+                                                    fill_ratio=self.section.fill_ratio)
         if self.bridge_builder is None:
             return
         self.bridge_owners = self.bridge_builder.assign_segments(segments, self.xyz_list)
@@ -152,5 +153,7 @@ class MainProcessor:
             elevation_offset=self.elevation_offset,
             bridge_builder=self.bridge_builder,
             bridge_pieces=self.bridge_owners.get(idx, []),
+            main_structure_list=(self.bridge_builder.corridor_structures(self.structure_list)
+                                 if self.bridge_builder is not None else None),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)

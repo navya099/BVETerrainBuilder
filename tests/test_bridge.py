@@ -5,7 +5,9 @@ import numpy as np
 import pytest
 
 from structure.bridge import (BridgeBuilder, BridgeSpec, BridgeTemplate, TrackPath, _stretch,
-                              embankment_end_caps, layout_bridge)
+                              layout_bridge)
+from corridor.abutment_cone import abutment_cone, cone_rays, cones_at_abutments
+from corridor.cross_section import CrossSectionSpec
 from structure.csv_object import load_csv_object
 
 # 상판: 폭 6 m, 두께 1 m, z 0~25 (양면/단면 섞음, 텍스처 + UV)
@@ -139,8 +141,23 @@ def test_builder_places_deck_pier_and_abutments(template_file):
     abut = meshes["abutment"]
     assert abut.face2.all() and abut.vertices[:, 2].min() == pytest.approx(19.0)
     assert np.abs(abut.vertices[:, 1]).max() == pytest.approx(3)  # max(상판 반폭 3, 노반 반폭 2)
-    # 종점 교대는 반대 방향: 흉벽·날개벽이 교량 뒤쪽(+x)으로
-    assert abut.vertices[:, 0].min() == pytest.approx(95.5) and abut.vertices[:, 0].max() == pytest.approx(204.5)
+    # 날개벽은 원추형 사면 꼭대기 선까지 (최소 3 m). 종점 교대는 반대 방향(+x)으로
+    assert b.setback == pytest.approx(2.0)  # 얕은 템플릿 → 최소 2 m
+    assert abut.vertices[:, 0].min() == pytest.approx(97) and abut.vertices[:, 0].max() == pytest.approx(203)
+
+
+def test_setback_moves_earthwork_end_behind_abutment(template_file):
+    t = BridgeTemplate.load(str(template_file))
+    t.deck_bottom = -3.5  # 실제 PSC 템플릿 받침 하단
+    b = BridgeBuilder(t, BridgeSpec(), straight_path(), {"bridge": [("A", 100, 200)]}, fill_ratio=1.8)
+    # 교대 앞면(+1 m)에서 사면이 받침면보다 0.5 m 낮게: (3.5 + 0.5 - 0.68) * 1.8 - 1
+    assert b.setback == pytest.approx(3.32 * 1.8 - 1)
+    assert b.corridor_structures({"bridge": [("A", 100, 200)], "tunnel": []})["bridge"] == [
+        ("A", 100 - b.setback, 200 + b.setback)]
+    (s0, xy0, f0), (s1, xy1, f1) = b.abutment_crests()
+    assert s0 == pytest.approx(100 - b.setback) and np.allclose(f0, [1, 0])
+    assert s1 == pytest.approx(200 + b.setback) and np.allclose(f1, [-1, 0])
+    assert BridgeBuilder(t, BridgeSpec(abutment=False), straight_path(), {"bridge": []}).setback == 0
 
 
 def test_pier_foot_never_rises_above_cap(template_file):
@@ -161,21 +178,43 @@ def test_segment_assignment_is_unique(template_file):
 
 
 def _slope(section_points):
-    """측점 2개, 열 k 개의 사면 격자 메쉬 (slope_col)"""
+    """측점별 단면 점열 → 사면 격자 메쉬 (slope_col)"""
     from corridor.track_corridor import slope_grid_mesh
     return slope_grid_mesh(section_points)
 
 
-def test_embankment_end_cap_only_for_fill_at_abutment():
+def test_cone_rays_sweep_outside_to_forward_for_both_ends():
+    for forward in ((1.0, 0.0), (-1.0, 0.0)):
+        rays = cone_rays((0, 2, 10), (0, -2, 10), forward, arc_steps=2, strip_step=2.0)
+        dirs = np.array([r[1] for r in rays])
+        assert np.allclose(dirs[0], [0, 1]) and np.allclose(dirs[-1], [0, -1])  # 양 끝 = 바깥 옆
+        assert np.allclose(dirs[2], forward) and np.allclose(dirs[3], forward)  # 가운데 = 교량 쪽
+        assert [tuple(np.round(r[0], 6)) for r in rays[2:5]] == [(0, 2), (0, 0), (0, -2)]
+
+
+def test_abutment_cone_on_flat_ground_is_fill_cone():
+    spec = CrossSectionSpec(bench_width=0.0, fill_ratio=2.0)
+    flat = lambda xy: np.zeros(len(xy))
+    mesh, poly = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), flat, arc_steps=4)
+    pts = mesh.points
+    col = mesh.point_data["slope_col"]
+    day = pts[col == col.max()]
+    assert np.allclose(day[:, 2], 0)
+    # 높이 10, 1:2 → 꼭대기에서 수평 20 m: 옆은 y = ±22, 교량 쪽은 x = 20
+    assert day[:, 1].max() == pytest.approx(22) and day[:, 0].max() == pytest.approx(20)
+    assert poly.is_valid and poly.area == pytest.approx(4 * 20 + np.pi * 20 ** 2 / 2, rel=0.05)
+
+
+def test_cones_only_at_slope_ends_touching_abutment_crest():
     left = _slope([[(0, 2, 10), (0, 12, 0)], [(10, 2, 10), (10, 12, 0)]])
     right = _slope([[(0, -2, 10), (0, -12, 0)], [(10, -2, 10), (10, -12, 0)]])
-    caps = embankment_end_caps([left], [right], [(10.0, 0.0)])
-    assert len(caps) == 1
-    v, f = caps[0]
-    assert np.allclose(v[0], [10, 0, 0]) and len(f) == 3 and v[:, 0].tolist() == [10] * 5
-    assert embankment_end_caps([left], [right], [(50.0, 0.0)]) == []  # 교대가 멀면 없음
-    cut = _slope([[(0, 2, 10), (0, 12, 20)], [(10, 2, 10), (10, 12, 20)]])
-    assert embankment_end_caps([cut], [right], [(10.0, 0.0)]) == []  # 절토 쪽이 있으면 막지 않음
+    flat = lambda xy: np.zeros(len(xy))
+    spec = CrossSectionSpec(bench_width=0.0)
+    cones = cones_at_abutments(spec, [left], [right], [(10.0, np.array([10.0, 0.0]), np.array([1.0, 0.0]))], flat)
+    assert len(cones) == 1
+    assert cones[0][0].points[:, 0].min() == pytest.approx(10)  # 사면 끝(x=10)에서 앞으로
+    assert cones_at_abutments(spec, [left], [right], [(50.0, np.array([50.0, 0.0]), np.array([1.0, 0.0]))],
+                              flat) == []
 
 
 def test_bridge_spec_validation(tmp_path):
@@ -216,6 +255,7 @@ def test_pipeline_generates_bridge(pipeline_workspace, template_file):
     })
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
     assert "Bridge deck" in text and "Bridge pier" in text and "Bridge abutment" in text
+    assert "Slope Cone" in text  # 합성 노선 교량(500~700)은 성토 → 양쪽 교대에 원추형 사면
     assert "LoadTexture, deck.png" in text
     assert (ws["out"] / "csv" / "deck.png").exists() and (ws["out"] / "obj" / "deck.png").exists()
     obj = (ws["out"] / "obj" / "segment_1.obj").read_text(encoding="utf-8")
