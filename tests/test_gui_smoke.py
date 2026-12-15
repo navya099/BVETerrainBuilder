@@ -18,6 +18,7 @@ tk = pytest.importorskip("tkinter")
 
 from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from structure.bridge import BridgeSpec  # noqa: E402
+import config  # noqa: E402
 from ui import main_ui  # noqa: E402
 
 
@@ -155,7 +156,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'coord_path': str(coord_file), 'rail': '', 'struct': str(struct_file),
         'segs': [1, 3], 'is_visible': False,
         'track_width': 8.0, 'section': CrossSectionSpec(), 'track_type': '단선', 'track_distance': 4.3,
-        'elevation_offset': 100.0, 'bridge': BridgeSpec(),
+        'elevation_offset': 100.0, 'bridge': BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE),
     }
 
 
@@ -325,7 +326,9 @@ def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):
 def test_option_dialog_bridge_settings(make_gui, dialogs, tmp_path):
     gui = make_gui()
     win, e, combo, apply_btn = _open_option_window(gui)
-    assert win.bridge_path.get() == "" and e["bridge_span"].get() == "25.0" and win.abutment_var.get()
+    # 기본값: 저장소에 포함된 PSC 거더교 템플릿
+    assert win.bridge_path.get() == config.DEFAULT_BRIDGE_TEMPLATE
+    assert e["bridge_span"].get() == "25.0" and win.abutment_var.get()
     win.bridge_path.set(str(tmp_path / "없는파일.csv"))
     apply_btn.invoke()
     assert dialogs.kinds() == ["error"] and win.winfo_exists()

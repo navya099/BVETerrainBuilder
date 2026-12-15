@@ -53,3 +53,6 @@ RAIL_TO_FORMATION_M = 0.68
 # 교량: 기본 표준 경간 (m), 교각·교대 기초를 지반 아래로 묻는 깊이 (m)
 BRIDGE_DEFAULT_SPAN_M = 25.0
 BRIDGE_FOOTING_EMBED_M = 1.0
+# 기본 교량 템플릿 (저장소에 포함된 OpenBVE PSC 거더교 단선 CSV 객체, 텍스처는 같은 폴더)
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+DEFAULT_BRIDGE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_single.csv")
