@@ -49,6 +49,17 @@ class CoordinateProcessor:
         return segments
 
     @staticmethod
+    def split_by_station_gap(coords, max_gap):
+        """(sta, x, y, z) 목록을 측점 간격이 max_gap보다 큰 곳에서 끊어 연속 구간 리스트로 반환"""
+        runs = []
+        for item in coords:
+            if runs and item[0] - runs[-1][-1][0] <= max_gap:
+                runs[-1].append(item)
+            else:
+                runs.append([item])
+        return runs
+
+    @staticmethod
     def filter_coords_by_segment(coords, segment_bounds):
         """구간 bounding box 안에 포함되는 좌표만 추출"""
         if not coords:

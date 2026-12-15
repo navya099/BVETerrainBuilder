@@ -2,7 +2,6 @@ import logging
 
 import meshio
 import numpy as np
-import pytest
 
 from dem.dem_exporter import DEMExporter
 from slope.slope_creator import SlopeBuilder

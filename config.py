@@ -31,6 +31,9 @@ ELEVATION_OFFSET_WARN_M = 30.0
 BASE_INTERVAL_M = 25      # 원본 좌표 간격
 SEGMENT_SPACING_M = 2000  # 세그먼트 중심점 간격
 SEGMENT_BUFFER_M = 1000   # 세그먼트 중심점 기준 반경
+# 세그먼트 안 트랙 점들의 측점 간격이 이보다 크면 서로 다른 구간으로 보고 끊어서 생성
+# (곡선 노선이 세그먼트 범위를 나갔다 다시 들어오거나, 배선 선로가 끊겼다 다시 시작하는 경우)
+MAX_TRACK_STATION_GAP_M = 100.0
 
 
 def ensure_output_dirs():

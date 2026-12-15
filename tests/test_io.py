@@ -30,3 +30,10 @@ def test_bve_csv_exporter_writes_valid_commands(tmp_path):
     assert "AddVertex, 1.000000, 1.000000, 1.000000" in text  # Y/Z 스왑
     assert "AddFace2, 0, 2, 1" in text
     assert "LoadTexture, segment_1.png" in text
+
+
+def test_split_by_station_gap():
+    pts = [(s, 0, 0, 0) for s in (0, 25, 50, 100, 400, 425, 900)]
+    runs = CoordinateProcessor.split_by_station_gap(pts, 100)
+    assert [[p[0] for p in r] for r in runs] == [[0, 25, 50, 100], [400, 425], [900]]
+    assert CoordinateProcessor.split_by_station_gap([], 100) == []

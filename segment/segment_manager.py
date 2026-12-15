@@ -54,23 +54,29 @@ class SegmentProcessor:
                 track_rails = [(rail.station, rail.coord.x,rail.coord.y, rail.coord.z) for rail in alignment.raildata] #vector3객체를 x,y,z튜플로 변환
                 seg_coords = CoordinateProcessor.filter_coords_by_segment(track_rails, seg) #전체 트랙에서 구간 분리
 
-                # (x, y, z)만 추출
-                track_coords = [(x, y, z) for (station, x, y, z) in seg_coords]
-                track_stations = [station for (station, x, y, z) in seg_coords]
-
                 logging.info(f'트랙: {track_name}, 선로번호: {track_no} 번 작업 시작')
 
-                if len(seg_coords) >= 2:
-                    track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, track_name, track_stations, track_coords, slope_manager)
-                    if track_mesh:
-                        track_meshes.append(track_mesh)
-                        # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
-                        track_names.append(track_name)
-                        all_slope_lefts.extend(slope_lefts)
-                        all_slope_rights.extend(slope_rights)
-                else:
+                # 측점이 크게 건너뛴 곳에서 끊어 연속 구간별로 생성
+                # (기존: 범위 밖으로 나갔다 들어온 두 구간을 범위 밖을 가로지르는 면으로 이어 붙임)
+                runs = [r for r in CoordinateProcessor.split_by_station_gap(
+                    seg_coords, config.MAX_TRACK_STATION_GAP_M) if len(r) >= 2]
+                if not runs:
                     logging.info(f'트랙: {track_name} - Segment {idx} 범위 내 좌표 부족 → 스킵')
+                    continue
+                if len(runs) > 1:
+                    logging.info(f'트랙: {track_name} - Segment {idx} 범위 안에서 {len(runs)}개 구간으로 끊어 생성')
+
+                for run_no, run in enumerate(runs, start=1):
+                    label = track_name if len(runs) == 1 else f"{track_name} #{run_no}"
+                    track_coords = [(x, y, z) for (station, x, y, z) in run]
+                    track_stations = [station for (station, x, y, z) in run]
+                    track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
+                        idx, label, track_stations, track_coords, slope_manager)
+                    track_meshes.append(track_mesh)
+                    # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
+                    track_names.append(label)
+                    all_slope_lefts.extend(slope_lefts)
+                    all_slope_rights.extend(slope_rights)
         if not all_slope_lefts:
             logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
             clipped_terrain = terrain_mesh

@@ -38,3 +38,48 @@ def test_elevation_offset_mismatch_is_warned(pipeline_workspace, caplog):
     MainAPP()._process(base)  # elevation_offset 생략 시 기본값 100
     assert not any("표고 보정값" in r.message for r in caplog.records)
     assert any(r.message.startswith("표고 보정: 설정 100.0m") for r in caplog.records)
+
+
+def _hairpin_coords(path, x0, y0):
+    """동쪽 1500m 직진 → 반경 400m 180° 회전 → 서쪽으로 복귀.
+    세그먼트 1(시점 ±1000m) 범위를 x=+1000에서 나갔다가 북쪽 800m 위치로 다시 들어옴."""
+    import math
+    pts, s = [], 0.0
+    while s <= 1500:
+        pts.append((s, x0 + s, y0)); s += 25
+    arc_len = math.pi * 400
+    while s <= 1500 + arc_len:
+        a = (s - 1500) / 400  # 0 → π
+        pts.append((s, x0 + 1500 + 400 * math.sin(a), y0 + 400 - 400 * math.cos(a))); s += 25
+    while s <= 1500 + arc_len + 2500:
+        pts.append((s, x0 + 1500 - (s - 1500 - arc_len), y0 + 800)); s += 25
+    path.write_text("".join(f"{s},{x:.4f},{y:.4f},{155.0:.4f}\n" for s, x, y in pts), encoding="utf-8")
+
+
+def test_track_reentering_segment_is_split(pipeline_workspace, tmp_path):
+    import re
+    import numpy as np
+    from util.coordinate_utils import convert_coordinates
+
+    ws = pipeline_workspace
+    x0, y0 = convert_coordinates((127.5, 37.5), 4326, 5186)
+    coord = tmp_path / "hairpin.txt"
+    _hairpin_coords(coord, x0, y0)
+    MainAPP()._process({
+        'coord_path': str(coord), 'rail': '', 'struct': str(ws["struct"]),
+        'segs': [1], 'is_visible': False,
+        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+    })
+
+    text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
+    groups = re.split(r"; ─── GROUP: (.*) ───\n", text)[1:]
+    tracks = {name: body for name, body in zip(groups[::2], groups[1::2]) if name.startswith("Track")}
+    assert set(tracks) == {"Track 자선 #1", "Track 자선 #2"}
+
+    # 트랙 면이 범위 밖 구간을 가로지르면 변 길이가 수백 m가 됨 → 모든 변이 블록 길이 수준이어야 함
+    for name, body in tracks.items():
+        verts = np.array([[float(v) for v in line.split(",")[1:4]]
+                          for line in body.splitlines() if line.startswith("AddVertex")])
+        faces = [[int(v) for v in line.split(",")[1:4]] for line in body.splitlines() if line.startswith("AddFace2")]
+        longest = max(np.linalg.norm(verts[a] - verts[b]) for f in faces for a, b in ((f[0], f[1]), (f[1], f[2]), (f[0], f[2])))
+        assert longest < 40, f"{name}: 가장 긴 변 {longest:.0f}m"
