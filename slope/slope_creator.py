@@ -1,3 +1,5 @@
+import logging
+
 import meshio
 import numpy as np
 
@@ -46,13 +48,43 @@ class SlopeBuilder:
                 ray_dir_fill = np.array([dx, dy, -1.0 / hypotenuse], dtype=np.float64)
                 found, hit_point = self._ray_mesh_intersect(ray_origin, ray_dir_fill)
 
-            if found:
-                slope_side.append(hit_point)
-            else:
-                # 메쉬 범위를 벗어나는 예외 상황 시 기존 이진 탐색 백업용 평사선 연산 적용
-                slope_side.append((x + nx * 50, y + ny * 50, z))
+            slope_side.append(hit_point if found else None)
 
+        slope_side = self._fill_missed_points(track_edges, slope_side, side)
         return self._build_mesh(track_edges, slope_side)
+
+    @staticmethod
+    def _fill_missed_points(track_edges, slope_side, side):
+        """지형과 만나지 못한 사면 끝점을 채움
+
+        세그먼트 끝에서는 선로 점이 지형 메쉬 가장자리 바로 바깥에 놓여 레이가 지형을 못 만납니다.
+        (충남선 전 구간 실측: 미교차 0.7%, 모두 지형 메쉬 가장자리에서 발생)
+        이때 같은 쪽에서 가장 가까운 정상 사면 점의 오프셋(폭/높이)을 그대로 적용해
+        사면이 자연스럽게 이어지도록 합니다. (기존: 선로 높이 그대로 수평 50m 평판이 생김)
+        """
+        hit_idx = [i for i, p in enumerate(slope_side) if p is not None]
+        missed = len(slope_side) - len(hit_idx)
+        if missed == 0:
+            return slope_side
+        if not hit_idx:
+            # 한 점도 지형과 만나지 않으면 기존처럼 수평 50m (지형 메쉬 범위를 완전히 벗어난 경우)
+            logging.warning(f"사면({side}) {missed}개 점이 모두 지형과 만나지 않아 수평 50m로 대체합니다.")
+            result = []
+            for i, (x, y, z) in enumerate(track_edges):
+                nx, ny = SlopeBuilder._compute_normal_vector(track_edges, i, side)
+                result.append((x + nx * 50, y + ny * 50, z))
+            return result
+
+        logging.debug(f"사면({side}) {missed}개 점이 지형 밖이라 이웃 사면 점으로 보간")
+        hits = np.array(hit_idx)
+        result = list(slope_side)
+        for i, p in enumerate(slope_side):
+            if p is not None:
+                continue
+            j = int(hits[np.argmin(np.abs(hits - i))])  # 가장 가까운 정상 사면 점
+            offset = np.asarray(slope_side[j], dtype=np.float64) - np.asarray(track_edges[j], dtype=np.float64)
+            result[i] = np.asarray(track_edges[i], dtype=np.float64) + offset
+        return result
 
     def _ray_mesh_intersect(self, orig, direction):
         """ 모든 지형 삼각형과 직선의 교점을 조사하여 가장 가까운 교점을 반환 (O(N) 최적화 루프) """
@@ -107,7 +139,8 @@ class SlopeBuilder:
 
         return False, None
 
-    def _compute_normal_vector(self, track_edges, i, side):
+    @staticmethod
+    def _compute_normal_vector(track_edges, i, side):
         x, y = track_edges[i][:2]
         if i < len(track_edges) - 1:
             dx = track_edges[i + 1][0] - x
