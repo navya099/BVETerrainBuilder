@@ -9,7 +9,7 @@ from corridor.cross_section import CrossSectionSpec, benched_profile  # noqa: E4
 from corridor.track_corridor import (BRIDGE, EARTHWORK, TUNNEL, TrackCorridor, classify_ranges,  # noqa: E402
                                      slope_edge_and_daylight, slope_grid_mesh, track_columns)
 
-PLAIN = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0)  # 소단 없는 1:1.5 단일 사면
+PLAIN = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0, formation_slope=0.0)  # 수평 노반, 소단 없는 1:1.5
 
 
 def _ranges(start, end, bridges=(), tunnels=()):
@@ -150,11 +150,21 @@ def test_benched_profile_detail_a_ditch():
     assert pts[5:7] == [(1.3, 0.685), (1.6, 0.685)]
 
 
-def test_benched_profile_ditch_wall_above_ground_goes_down():
-    # 지반(0.3)이 바깥 벽 윗면(0.7)보다 낮으면 벽 윗면에서 성토 기울기로 내려가 만남
+def test_benched_profile_ditch_outer_wall_lowered_to_ground():
+    # 지반(0.3)이 바깥 벽 윗면(0.7)보다 낮으면 바깥 벽을 지반 높이까지 낮추고 거기서 끝남
     pts, hit, cut = _profile(CrossSectionSpec(ditch=True), 0.3)
     assert hit and cut
-    assert pts[-2:] == [(1.1, 0.7), (1.82, 0.3)]
+    assert pts[-3:] == [(0.8, -0.5), (0.8, 0.3), (1.1, 0.3)]
+
+
+def test_benched_profile_ditch_ground_below_inner_top_goes_down():
+    # 노반 끝은 절토(지반 0.2)지만 측구 바깥에서 지반이 노반보다 낮아짐(-0.2)
+    # → 바깥 벽은 안쪽 벽 높이(0)까지만 낮추고, 거기서 성토 기울기로 내려감
+    ground = [((-10.0, 0.2), (0.5, 0.2)), ((0.5, 0.2), (1.1, -0.2)), ((1.1, -0.2), (50.0, -0.2))]
+    pts, hit, cut = benched_profile(CrossSectionSpec(ditch=True), ground)
+    pts = [(round(d, 6), round(z, 6)) for d, z, _ in pts]
+    assert hit and cut
+    assert pts[-3:] == [(0.8, 0.0), (1.1, 0.0), (1.46, -0.2)]
 
 
 def test_benched_profile_without_ground_is_marked_missed():
@@ -165,8 +175,8 @@ def test_benched_profile_without_ground_is_marked_missed():
 
 def test_corridor_builds_benched_slope_grid():
     stations, coords = _straight(12.0)  # 성토 12 m
-    _, lefts, rights = TrackCorridor("T", stations, coords, {}, 4.0, CrossSectionSpec(), flat_terrain(),
-                                     tin_radius=150).build()
+    _, lefts, rights = TrackCorridor("T", stations, coords, {}, 4.0, CrossSectionSpec(formation_slope=0.0),
+                                     flat_terrain(), tin_radius=150).build()
     col = lefts[0].point_data["slope_col"]
     assert col.max() == 5  # 노반 끝 + 꺾은점 5개
     n = len(stations)

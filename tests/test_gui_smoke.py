@@ -259,6 +259,7 @@ def test_option_dialog_updates_settings(make_gui):
     gui = make_gui()
     win, e, combo, apply_btn = _open_option_window(gui)
     assert e["elevation_offset"].get() == "100.0"
+    assert e["formation_slope"].get() == "-3.0"
     assert (e["cut_ratio"].get(), e["fill_ratio"].get(), e["bench_width"].get(), e["bench_height"].get()) == (
         "1.5", "1.8", "1.0", "5.0")
 

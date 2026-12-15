@@ -5,7 +5,8 @@ BenchedSlope 는 MyAlignment 서브어셈블리로, 노반 끝(힌지)에서 지
 - 힌지 위치의 지반이 노반보다 높으면 절토(위로), 낮으면 성토(아래로)
 - 절토 구간에서 측구를 켜면 노반 끝 바깥에 U형 측구를 두고, 바깥 벽 윗면에서 절토 사면을 시작
   (표준횡단도 상세 "A": 노반 끝–측구 어깨, 안쪽 벽, 수로, 바깥 벽. 안쪽/바깥 벽 높이가 다를 수 있음)
-  측구 바깥 벽 윗면이 지반보다 높으면 그 점에서 성토 기울기로 내려가 지반과 만남
+  측구 바깥 벽이 원지반선을 넘으면 바깥 벽을 원지반 높이까지 낮춤 (안쪽 벽 윗면보다 낮게는 안 함)
+  그래도 지반보다 높으면(지반이 안쪽 벽 윗면보다 낮음) 그 점에서 성토 기울기로 내려가 지반과 만남
 - 지형과 만나지 못하면(지형 밖) 소단 설치 높이 한 단만큼의 사면을 두고 is_parametric=False 로 표시
 - 지형 메쉬에는 보이는 윗면만 필요하므로 측구 콘크리트 기초·뒤채움은 그리지 않음
 """
@@ -31,7 +32,7 @@ class CrossSectionSpec:
     fill_ratio: float = 1.8  # 성토 사면 기울기 1:n
     bench_width: float = 1.0  # 소단 폭, 0이면 소단 없음
     bench_height: float = 5.0  # 소단 설치 높이 간격
-    formation_slope: float = 0.0  # 노반 횡단 기울기 (%), 중심에서 바깥쪽. 예: -3 = 바깥쪽 3% 내리막
+    formation_slope: float = -3.0  # 노반 횡단 기울기 (%), 중심에서 바깥쪽. 예: -3 = 바깥쪽 3% 내리막
     ditch: bool = False  # 절토 구간 측구 생성
     ditch_offset: float = 0.0  # 노반 끝 ~ 측구 안쪽 벽 거리 (어깨)
     ditch_offset_slope: float = -3.0  # 어깨 기울기 (%)
@@ -120,8 +121,11 @@ def benched_profile(spec: CrossSectionSpec, ground, max_height=_MAX_HEIGHT_M):
     return result
 
 
-def ditch_points(spec):
-    """측구 윗면 꺾은점 (힌지 (0,0) 다음부터, 마지막 = 바깥 벽 윗면 바깥 끝)"""
+def ditch_points(spec, ground=None):
+    """측구 윗면 꺾은점 (힌지 (0,0) 다음부터, 마지막 = 바깥 벽 윗면 바깥 끝)
+
+    ground 가 주어지면 바깥 벽 윗면이 원지반선(벽 바깥 끝 위치)을 넘지 않도록 바깥 벽을 낮춥니다.
+    """
     pts, d, z = [], 0.0, 0.0
 
     def add(nd, nz, code):
@@ -135,20 +139,25 @@ def ditch_points(spec):
     add(d + spec.ditch_inner_wall, top, PointCode.HINGE_POINT)  # 안쪽 벽 윗면
     add(d, top - spec.ditch_depth, PointCode.DITCH_INNER)
     add(d + spec.ditch_width, top - spec.ditch_depth, PointCode.DITCH_BOTTOM)
-    add(d, top + spec.ditch_outer_rise, PointCode.DITCH_OUTER)
+    rise = spec.ditch_outer_rise
+    if ground:
+        g = _ground_at(ground, d + spec.ditch_outer_wall)
+        if g is not None:
+            rise = min(rise, max(0.0, g - top))
+    add(d, top + rise, PointCode.DITCH_OUTER)
     add(d + spec.ditch_outer_wall, z, PointCode.DITCH_OUTER)  # 바깥 벽 윗면
     return pts
 
 
-def _start_points(spec, cut):
+def _start_points(spec, cut, ground=None):
     points = [(0.0, 0.0, PointCode.HINGE_POINT)]
     if cut and spec.ditch:
-        points += ditch_points(spec)
+        points += ditch_points(spec, ground)
     return points
 
 
 def _walk(spec, ground, cut, max_height):
-    points = _start_points(spec, cut)
+    points = _start_points(spec, cut, ground)
     d, z = points[-1][0], points[-1][1]
     ratio, up = (spec.cut_ratio, 1.0) if cut else (spec.fill_ratio, -1.0)
     if cut and spec.ditch:
@@ -164,14 +173,17 @@ def _walk(spec, ground, cut, max_height):
         for nd, nz in pieces:
             t = _first_hit((d, z), (nd, nz), ground)
             if t is not None:
-                points.append((d + (nd - d) * t, z + (nz - z) * t, PointCode.CATCH_POINT))
+                if t <= 1e-9:  # 시작점이 곧 지반 (낮춘 측구 바깥 벽 윗면 등)
+                    points[-1] = (*points[-1][:2], PointCode.CATCH_POINT)
+                else:
+                    points.append((d + (nd - d) * t, z + (nz - z) * t, PointCode.CATCH_POINT))
                 return points, True, cut
             d, z = nd, nz
             if spec.bench_width > 0:  # 소단이 없으면 같은 기울기로 이어지므로 꺾은점 불필요
                 points.append((d, z, PointCode.HINGE_POINT))
         climbed += h
     # 미교차: 소단 설치 높이 한 단만큼의 사면 (코리더에서 이웃 측점 단면으로 대체)
-    points = _start_points(spec, cut)
+    points = _start_points(spec, cut, ground)
     points.append((start[0] + ratio * spec.bench_height, start[1] + up * spec.bench_height, PointCode.CATCH_POINT))
     return points, False, cut
 
