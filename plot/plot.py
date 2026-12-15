@@ -4,12 +4,12 @@ import pyvista as pv
 
 class MeshPlotter:
     @staticmethod
-    def plot_multiple_meshes(meshes_with_colors):
+    def plot_multiple_meshes(meshes_with_colors, title=None):
         """
         meshes_with_colors: [(vertices, faces, color, name, *uv), ...]
         이제 튜플 뒤에 UV 데이터가 있든 없든(4개든 5개든) 터지지 않습니다.
         """
-        plotter = pv.Plotter()
+        plotter = pv.Plotter(title=title) if title else pv.Plotter()
 
         for item in meshes_with_colors:
             # 튜플의 길이에 상관없이 앞의 4개 핵심 인자만 쏙 뽑아옵니다.
@@ -19,6 +19,8 @@ class MeshPlotter:
             name = item[3]
 
             # PyVista faces 형식으로 변환
+            if len(faces) == 0:
+                continue  # 옆 트랙에 맞춰 모두 줄어든 사면 등
             faces_pv = np.hstack([[3, *f] for f in faces])
             pv_mesh = pv.PolyData(vertices, faces_pv)
 

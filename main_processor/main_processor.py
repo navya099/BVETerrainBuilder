@@ -29,7 +29,7 @@ class MainProcessor:
         self.track_distance = track_distance
         self.elevation_offset = elevation_offset
 
-    def execute(self, selected_segments=None, is_visible=False):
+    def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
         logging.debug("MainProcessor 실행 시작")
         if not self.read_coords:
             raise ValueError("좌표 파일에서 읽은 좌표가 없습니다.")
@@ -66,7 +66,7 @@ class MainProcessor:
                 if selected_segments and idx not in selected_segments:
                     logging.debug(f"Segment {idx} 건너뜀 (선택 구간 아님)")
                     continue
-                self._process_segment(idx, seg, is_visible)
+                self._process_segment(idx, seg, is_visible, on_visualize)
         except Exception as e:
             logging.error('작업 도중 실패')
             logging.critical(e)
@@ -109,7 +109,7 @@ class MainProcessor:
                             f"({estimated:.1f}m)와 크게 다릅니다. 옵션에서 표고 보정을 확인하세요.")
         return estimated
 
-    def _process_segment(self, idx, seg, is_visible=False):
+    def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
             xyz_list=self.xyz_list,
@@ -122,4 +122,4 @@ class MainProcessor:
             track_distance=self.track_distance,
             elevation_offset=self.elevation_offset
         )
-        processor.process_segment(idx, seg, is_visible=is_visible)
+        processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)

@@ -33,7 +33,7 @@ class SegmentProcessor:
         self.elevation_offset = elevation_offset
 
 
-    def process_segment(self, idx, seg, is_visible=False, is_new_track=True):
+    def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
         """세그먼트 처리 메서드 - 1개 지형에 모든 트랙 사면 반영"""
 
         # ── 1. 지형 1회 생성 ──────────────────────────────────────
@@ -276,9 +276,13 @@ class SegmentProcessor:
 
         # ── 6. 시각화 ─────────────────────────────────────────────
         if is_visible:
-            logging.info(f"Segment {idx} 시각화 중...")
-            from plot.plot import MeshPlotter  # pyvista는 시각화할 때만 import
-            MeshPlotter.plot_multiple_meshes(save_items)
+            if on_visualize is not None:
+                # GUI: 메인 스레드에서 창을 띄우도록 메쉬만 넘김
+                on_visualize(idx, save_items)
+            else:
+                logging.info(f"Segment {idx} 시각화 중...")
+                from plot.plot import MeshPlotter  # pyvista는 시각화할 때만 import
+                MeshPlotter.plot_multiple_meshes(save_items, title=f"Segment {idx}")
 
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
