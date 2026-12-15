@@ -6,8 +6,8 @@ BenchedSlope 는 MyAlignment 서브어셈블리로, 노반 끝(힌지)에서 지
 - 절토 구간에서 측구를 켜면 노반 끝 바깥에 U형 측구를 두고, 바깥 벽 윗면에서 절토 사면을 시작
   (표준횡단도 상세 "A": 노반 끝–측구 어깨, 안쪽 벽, 수로, 바깥 벽. 안쪽/바깥 벽 높이가 다를 수 있음)
   바깥 벽과 절토 사면 사이에는 측구 쪽으로 기운 평탄부(표준횡단도: 1.0 m, -5%)를 둘 수 있음
-  측구 바깥 벽이 원지반선을 넘으면 바깥 벽을 원지반 높이까지 낮춤 (안쪽 벽 윗면보다 낮게는 안 함)
-  그래도 지반보다 높으면(지반이 안쪽 벽 윗면보다 낮음) 그 점에서 성토 기울기로 내려가 지반과 만남
+  측구 바깥 벽이 원지반선을 넘으면 바깥 벽을 원지반 높이까지 낮춤
+  원지반이 안쪽(노반 쪽) 벽 윗면보다도 낮으면 그 측점은 측구를 생략하고 노반 끝에서 바로 사면
 - 지형과 만나지 못하면(지형 밖) 소단 설치 높이 한 단만큼의 사면을 두고 is_parametric=False 로 표시
 - 지형 메쉬에는 보이는 윗면만 필요하므로 측구 콘크리트 기초·뒤채움은 그리지 않음
 """
@@ -131,7 +131,7 @@ def ditch_points(spec, ground=None):
     """측구 윗면 꺾은점 (힌지 (0,0) 다음부터, 마지막 = 바깥 벽 윗면 바깥 끝)
 
     ground 가 주어지면 바깥 벽 윗면이 원지반선(벽 바깥 끝 위치)을 넘지 않도록 바깥 벽을 낮춥니다.
-    반환: (꺾은점 목록, 바깥 벽을 낮췄는지)
+    반환: (꺾은점 목록, 바깥 벽을 낮췄는지). 원지반이 안쪽 벽 윗면보다 낮아 측구를 생략하면 (None, True)
     """
     pts, d, z = [], 0.0, 0.0
 
@@ -150,8 +150,10 @@ def ditch_points(spec, ground=None):
     if ground:
         g = _ground_at(ground, d + spec.ditch_outer_wall)
         if g is not None:
+            if g < top - _EPS:
+                return None, True  # 원지반이 노반 쪽 벽 윗면보다 낮음 → 측구 생략
             lowered = g < top + rise - _EPS
-            rise = min(rise, max(0.0, g - top))
+            rise = min(rise, g - top)
     add(d, top + rise, PointCode.DITCH_OUTER)
     add(d + spec.ditch_outer_wall, z, PointCode.DITCH_OUTER)  # 바깥 벽 윗면
     return pts, lowered
@@ -163,6 +165,8 @@ def _start_points(spec, cut, ground=None):
     berm = None
     if cut and spec.ditch:
         pts, lowered = ditch_points(spec, ground)
+        if pts is None:
+            return points, None
         points += pts
         # 바깥 벽을 원지반까지 낮췄으면 거기가 지반이므로 평탄부 없음
         if not lowered and spec.ditch_berm_width > 0:
@@ -186,10 +190,6 @@ def _walk(spec, ground, cut, max_height):
         points.append((*berm[1], PointCode.HINGE_POINT))
     d, z = points[-1][0], points[-1][1]
     ratio, up = (spec.cut_ratio, 1.0) if cut else (spec.fill_ratio, -1.0)
-    if cut and spec.ditch:
-        ground_here = _ground_at(ground, d)
-        if ground_here is not None and ground_here < z - _EPS:
-            ratio, up = spec.fill_ratio, -1.0  # 측구 바깥 벽이 지반보다 높음 → 내려가서 만남
     start, climbed = (d, z), 0.0
     while climbed < max_height - _EPS:
         h = min(spec.bench_height, max_height - climbed)

@@ -168,14 +168,14 @@ def test_benched_profile_ditch_outer_wall_lowered_to_ground():
     assert pts[-3:] == [(0.8, -0.5), (0.8, 0.3), (1.1, 0.3)]
 
 
-def test_benched_profile_ditch_ground_below_inner_top_goes_down():
-    # 노반 끝은 절토(지반 0.2)지만 측구 바깥에서 지반이 노반보다 낮아짐(-0.2)
-    # → 바깥 벽은 안쪽 벽 높이(0)까지만 낮추고, 거기서 성토 기울기로 내려감
+def test_benched_profile_ditch_omitted_when_ground_below_inner_top():
+    # 노반 끝은 절토(지반 0.2)지만 측구 바깥 벽 위치에서 지반이 안쪽 벽 윗면보다 낮음(-0.2)
+    # → 그 측점은 측구를 생략하고 노반 끝에서 바로 절토 사면
     ground = [((-10.0, 0.2), (0.5, 0.2)), ((0.5, 0.2), (1.1, -0.2)), ((1.1, -0.2), (50.0, -0.2))]
     pts, hit, cut = benched_profile(CrossSectionSpec(ditch=True), ground)
     pts = [(round(d, 6), round(z, 6)) for d, z, _ in pts]
     assert hit and cut
-    assert pts[-3:] == [(0.8, 0.0), (1.1, 0.0), (1.46, -0.2)]
+    assert pts == [(0, 0), (0.3, 0.2)]  # 1:1.5 로 0.2 m 올라가 지반(0.2)과 만남
 
 
 def test_benched_profile_without_ground_is_marked_missed():
