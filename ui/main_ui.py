@@ -8,6 +8,7 @@ import logging
 from alignment.calculoatr import AlignmentCalculator
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
+from corridor.cross_section import CrossSectionSpec
 import config
 from log.tklogging import TkinterLogHandler
 
@@ -15,7 +16,7 @@ from log.tklogging import TkinterLogHandler
 class MainGUI:
     def __init__(self, process_callback):
         self.track_distance = 4.3
-        self.slope_ratio = 1.5
+        self.section = CrossSectionSpec()  # 토공 표준횡단 (절/성토 사면, 소단, 측구)
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
@@ -80,93 +81,102 @@ class MainGUI:
         ttk.Button(self.root, text='종료', command=self.root.destroy).pack()
 
     def show_option(self):
-        """트랙 폭, 사면 기울기, 선로 종류(콤보박스) 및 중심간격을 설정하는 팝업 창"""
+        """선로(트랙 폭, 선로 타입, 중심간격, 표고 보정)와 토공 표준횡단을 설정하는 팝업 창"""
         option_win = tk.Toplevel(self.root)
         option_win.title("설정 옵션")
-        option_win.geometry("320x420")  # 컴포넌트 추가에 따라 세로폭 확장
         option_win.resizable(False, False)
         option_win.grab_set()
+        option_win.entries = {}  # 이름 → 입력 위젯 (테스트/외부 접근용)
 
-        # 현재 클래스에 저장된 기존 설정값 로드
-        current_width = getattr(self, 'track_width', 8.0)
-        current_ratio = getattr(self, 'slope_ratio', 1.5)
-        current_track_distance = getattr(self, 'track_distance', 4.3)
-        current_track_type = getattr(self, 'track_type', '단선')
-        current_offset = getattr(self, 'elevation_offset', config.DEFAULT_ELEVATION_OFFSET)
+        sec = self.section
+        track_frame = ttk.LabelFrame(option_win, text="선로", padding=8)
+        track_frame.pack(fill="x", padx=10, pady=(10, 4))
+        section_frame = ttk.LabelFrame(option_win, text="토공 표준횡단", padding=8)
+        section_frame.pack(fill="x", padx=10, pady=4)
 
-        # 1. 트랙 폭 입력창
-        tk.Label(option_win, text="트랙 폭 (m):", font=("맑은 고딕", 9, "bold")).pack(pady=(15, 0))
-        ent_width = ttk.Entry(option_win, width=20)
-        ent_width.insert(0, str(current_width))
-        ent_width.pack(pady=3)
+        def add_entry(frame, key, label, value):
+            row = len(frame.grid_slaves(column=0))
+            ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            entry = ttk.Entry(frame, width=12)
+            entry.insert(0, str(value))
+            entry.grid(row=row, column=1, sticky="e", padx=(8, 0), pady=2)
+            option_win.entries[key] = entry
+            return entry
 
-        # 2. 사면 기울기 입력창
-        tk.Label(option_win, text="사면 기울기 (1:n):", font=("맑은 고딕", 9, "bold")).pack(pady=(10, 0))
-        ent_ratio = ttk.Entry(option_win, width=20)
-        ent_ratio.insert(0, str(current_ratio))
-        ent_ratio.pack(pady=3)
+        # ── 선로 ──
+        add_entry(track_frame, "track_width", "트랙 폭 (m)", self.track_width)
+        ttk.Label(track_frame, text="선로 타입").grid(row=1, column=0, sticky="w", pady=2)
+        # 사용자가 임의 타이핑 못 하도록 readonly
+        combo_track_type = ttk.Combobox(track_frame, values=['단선', '복선-하선', '복선-상선'], width=10,
+                                        state='readonly')
+        combo_track_type.set(self.track_type)
+        combo_track_type.grid(row=1, column=1, sticky="e", padx=(8, 0), pady=2)
+        option_win.combo_track_type = combo_track_type
+        ent_track_distance = add_entry(track_frame, "track_distance", "선로중심간격 D (m)", self.track_distance)
+        # DEM 지반고에 더해 노선 표고 기준에 맞춤
+        add_entry(track_frame, "elevation_offset", "지형 표고 보정 (m)", self.elevation_offset)
 
-        # 3. 선로타입 콤보박스 선택창
-        tk.Label(option_win, text="선로 타입 T:", font=("맑은 고딕", 9, "bold")).pack(pady=(10, 0))
+        # ── 토공 표준횡단 ──
+        add_entry(section_frame, "cut_ratio", "절토 사면 기울기 (1:n)", sec.cut_ratio)
+        add_entry(section_frame, "fill_ratio", "성토 사면 기울기 (1:n)", sec.fill_ratio)
+        add_entry(section_frame, "bench_width", "소단 폭 (m, 0=없음)", sec.bench_width)
+        add_entry(section_frame, "bench_height", "소단 설치 높이 (m)", sec.bench_height)
+        ditch_var = tk.BooleanVar(value=sec.ditch)
+        option_win.ditch_var = ditch_var
+        ttk.Checkbutton(section_frame, text="절토 구간 측구 생성", variable=ditch_var).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        ent_ditch_w = add_entry(section_frame, "ditch_width", "측구 폭 (m)", sec.ditch_width)
+        ent_ditch_d = add_entry(section_frame, "ditch_depth", "측구 깊이 (m)", sec.ditch_depth)
 
-        # ttk.Combobox 배치 (사용자가 임의 타이핑 못 하도록 state='readonly' 강제)
-        combo_track_type = ttk.Combobox(option_win, values=['단선', '복선-하선', '복선-상선'], width=18, state='readonly')
-        combo_track_type.set(current_track_type)
-        combo_track_type.pack(pady=3)
+        # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
+        def refresh_states(*_):
+            ent_track_distance.config(state='disabled' if combo_track_type.get() == "단선" else 'normal')
+            for e in (ent_ditch_w, ent_ditch_d):
+                e.config(state='normal' if ditch_var.get() else 'disabled')
 
-        # 4. 선로중심간격 입력창
-        tk.Label(option_win, text="선로중심간격 D (m):", font=("맑은 고딕", 9, "bold")).pack(pady=(10, 0))
-        ent_track_distance = ttk.Entry(option_win, width=20)
-        ent_track_distance.insert(0, str(current_track_distance))
-        ent_track_distance.pack(pady=3)
+        combo_track_type.bind("<<ComboboxSelected>>", refresh_states)
+        ditch_var.trace_add("write", refresh_states)
+        refresh_states()
 
-        # 5. 지형 표고 보정 입력창 (DEM 지반고에 더해 노선 표고 기준에 맞춤)
-        tk.Label(option_win, text="지형 표고 보정 (m):", font=("맑은 고딕", 9, "bold")).pack(pady=(10, 0))
-        ent_offset = ttk.Entry(option_win, width=20)
-        ent_offset.insert(0, str(current_offset))
-        ent_offset.pack(pady=3)
-
-        # 💡 [UI 인터랙션 가드] 단선일 때는 중심간격 입력창을 막고, 복선일 때만 풀어주는 함수
-        def toggle_distance_entry(event=None):
-            if combo_track_type.get() == "단선":
-                ent_track_distance.config(state='disabled')
-            else:
-                ent_track_distance.config(state='normal')
-
-        # 콤보박스 선택이 바뀔 때마다 위 토글 함수가 실행되도록 이벤트 바인딩
-        combo_track_type.bind("<<ComboboxSelected>>", toggle_distance_entry)
-
-        # 팝업창이 처음 켜질 때도 현재 상태에 맞춰 초기 상태 세팅 (단선이면 처음부터 disabled)
-        toggle_distance_entry()
-
-        # 6. 저장 및 캐시 갱신 로직
+        # 모든 값을 먼저 검증한 뒤 한꺼번에 반영 (일부만 바뀌는 것 방지)
         def save_and_close():
-            # 모든 값을 먼저 검증한 뒤 한꺼번에 반영 (일부만 바뀌는 것 방지)
+            e = option_win.entries
             try:
-                track_width = float(ent_width.get())
-                slope_ratio = float(ent_ratio.get())
-                elevation_offset = float(ent_offset.get())
+                values = {k: float(e[k].get()) for k in e
+                          if k not in ("track_distance", "ditch_width", "ditch_depth")}
                 track_type = combo_track_type.get()
                 # 복선 계열일 때만 입력된 중심간격을 파싱, 단선이면 0.0
-                track_distance = float(ent_track_distance.get()) if track_type != "단선" else 0.0
+                track_distance = float(e["track_distance"].get()) if track_type != "단선" else 0.0
+                ditch = ditch_var.get()
+                ditch_w = float(e["ditch_width"].get()) if ditch else sec.ditch_width
+                ditch_d = float(e["ditch_depth"].get()) if ditch else sec.ditch_depth
             except ValueError:
                 messagebox.showerror("입력 오류", "숫자 형식을 정확하게 입력해주세요.")
                 return
-            if track_width <= 0 or slope_ratio <= 0 or (track_type != "단선" and track_distance <= 0):
-                messagebox.showerror("입력 오류", "트랙 폭, 사면 기울기, 선로중심간격은 0보다 커야 합니다.")
+            if values["track_width"] <= 0 or (track_type != "단선" and track_distance <= 0):
+                messagebox.showerror("입력 오류", "트랙 폭, 선로중심간격은 0보다 커야 합니다.")
+                return
+            try:
+                section = CrossSectionSpec(
+                    cut_ratio=values["cut_ratio"], fill_ratio=values["fill_ratio"],
+                    bench_width=values["bench_width"], bench_height=values["bench_height"],
+                    ditch=ditch, ditch_width=ditch_w, ditch_depth=ditch_d).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
                 return
 
-            self.track_width, self.slope_ratio = track_width, slope_ratio
+            self.track_width, self.section = values["track_width"], section
             self.track_type, self.track_distance = track_type, track_distance
-            self.elevation_offset = elevation_offset
+            self.elevation_offset = values["elevation_offset"]
             logging.info(
-                f"옵션 변경 완료: 폭 {self.track_width}m, 기울기 1:{self.slope_ratio}, "
-                f"종류: {self.track_type}, 중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m"
+                f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
+                f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
+                f"표준횡단: {self.section.describe()}"
             )
             option_win.destroy()
 
-        # 적용 버튼 배치
-        ttk.Button(option_win, text="적용", command=save_and_close).pack(pady=18)
+        option_win.apply_button = ttk.Button(option_win, text="적용", command=save_and_close)
+        option_win.apply_button.pack(pady=10)
 
     def _update_km_info(self):
         """🌟 사용자가 입력한 세그먼트 번호의 실제 정밀 m(Station) 범위를 계산해서 라벨에 표시"""
@@ -291,7 +301,7 @@ class MainGUI:
             'segs': segs,  # 세그먼트 번호 리스트 (빈 리스트면 전체 구간)
             'is_visible': self.is_visible.get(),  # pyvista 시각화 여부
             'track_width': self.track_width,  # 선로폭
-            'slope_ratio': self.slope_ratio,  # 사면 기울기
+            'section': self.section,  # 토공 표준횡단
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정

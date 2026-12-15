@@ -17,7 +17,7 @@ from terrain.terrain_builder import TerrainBuilder
 
 
 class SegmentProcessor:
-    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, slope_ratio, track_type, track_distance,
+    def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
@@ -25,7 +25,7 @@ class SegmentProcessor:
         self.tracks = tracks
         self.read_coords = read_coords
         self.track_width = track_width
-        self.slope_ratio = slope_ratio
+        self.section = section
         self.track_type = track_type
         self.track_distance = track_distance
         self.elevation_offset = elevation_offset
@@ -290,7 +290,7 @@ class SegmentProcessor:
         반환: (track_mesh, slope_lefts, slope_rights)
         """
         corridor = TrackCorridor(label, stations, seg_coords, self.structure_list,
-                                 self.track_width, self.slope_ratio, terrain_mesh)
+                                 self.track_width, self.section, terrain_mesh)
         kinds = ", ".join(f"{r.kind} {r.start:.0f}~{r.end:.0f}" for r in corridor.ranges)
         logging.info(f"Segment {idx} [{label}] 코리더 구간: {kinds}")
         track_mesh, slope_lefts, slope_rights = corridor.build()

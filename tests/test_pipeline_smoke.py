@@ -10,7 +10,7 @@ def test_full_pipeline_runs_and_writes_outputs(pipeline_workspace):
     MainAPP()._process({
         'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
         'segs': [1, 2], 'is_visible': False,
-        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '복선-하선', 'track_distance': 4.3,
+        'track_width': 8.0, 'track_type': '복선-하선', 'track_distance': 4.3,
     })
 
     for idx in (1, 2):
@@ -28,7 +28,7 @@ def test_elevation_offset_mismatch_is_warned(pipeline_workspace, caplog):
     ws = pipeline_workspace
     base = {'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
             'segs': [1], 'is_visible': False,
-            'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0}
+            'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0}
 
     caplog.set_level(logging.INFO)
     MainAPP()._process({**base, 'elevation_offset': 0.0})
@@ -68,7 +68,7 @@ def test_track_reentering_segment_is_split(pipeline_workspace, tmp_path):
     MainAPP()._process({
         'coord_path': str(coord), 'rail': '', 'struct': str(ws["struct"]),
         'segs': [1], 'is_visible': False,
-        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+        'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0,
     })
 
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
@@ -99,7 +99,7 @@ def test_short_earthwork_between_structures_gets_slopes(pipeline_workspace, tmp_
     MainAPP()._process({
         'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(struct),
         'segs': [1], 'is_visible': False,
-        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+        'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0,
     })
     assert not any("좌표 부족" in r.message for r in caplog.records)
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
@@ -134,7 +134,7 @@ def test_pipeline_with_bveparser_outputs(pipeline_workspace, tmp_path):
     MainAPP()._process({
         'coord_path': str(align), 'rail': str(rail), 'struct': str(ws["struct"]),
         'segs': [1], 'is_visible': False,
-        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+        'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0,
     })
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
     groups = re.split(r"; ─── GROUP: (.*) ───\n", text)[1:]

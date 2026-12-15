@@ -3,7 +3,7 @@ import meshio
 import numpy as np
 
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
-from corridor.track_corridor import _strip_mesh
+from corridor.track_corridor import _strip_mesh, slope_edge_and_daylight, slope_grid_mesh
 
 
 def _track(y, z, width=8.0, length=100.0):
@@ -63,3 +63,20 @@ def test_slope_away_from_other_track_is_untouched():
     left = _slope(main_l, 15.0, 10.0)  # 반대쪽(+y)
     (out,), trimmed = trim_slopes_against_tracks([left], [0], [track_footprint(main_mesh), track_footprint(side_mesh)])
     assert trimmed == 0 and out is left
+
+
+def test_benched_slope_trimmed_section_becomes_flat():
+    # 소단·측구가 있는 다열 사면도 줄인 측점은 단면 전체가 옆 트랙 가장자리까지의 수평선이 됨
+    main_mesh, (_, main_r) = _track(0.0, 100.0)
+    side_mesh, _ = _track(-12.0, 100.0)
+    shape = np.array([[0, 0, 0], [0, 0, -0.5], [0, -0.6, -0.5], [0, -0.6, 0], [0, -8.1, 5], [0, -9.1, 5],
+                      [0, -13.6, 8]], dtype=np.float64)
+    right = slope_grid_mesh([[np.asarray(e) + d for d in shape] for e in main_r])
+    (out,), trimmed = trim_slopes_against_tracks([right], [0], [track_footprint(main_mesh), track_footprint(side_mesh)])
+    n = len(main_r)
+    assert trimmed == n
+    edge, day = slope_edge_and_daylight(out)
+    np.testing.assert_allclose(day[:, 1], -8.0)
+    np.testing.assert_allclose(day[:, 2], 100.0)
+    np.testing.assert_allclose(edge, np.asarray(main_r))
+    np.testing.assert_allclose(out.points[:, 2], 100.0)  # 측구·소단 점도 모두 노반 높이
