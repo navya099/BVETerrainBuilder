@@ -53,8 +53,8 @@ class AlignmentCalculator:
             return alignments
 
         for al in alignments:
-            if al.name == '자선':
-                continue  # 자선 스킵
+            if al.name == '자선' or getattr(al, 'has_world_coords', False):
+                continue  # 자선, 좌표가 이미 있는 선로(rail_info.txt) 스킵
             al.raildata = self.densify_rails(al.raildata)
             for rail in al.raildata:
                 mainrail = self._find_nearest_rail(main_rails, main_stations, rail.station)

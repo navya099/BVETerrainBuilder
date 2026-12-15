@@ -43,7 +43,8 @@ class MainGUI:
         frame = ttk.LabelFrame(self.root, text="파일 경로 설정", padding=10)
         frame.pack(fill="x", padx=10, pady=5)
 
-        for i, (key, label) in enumerate([("coord", "좌표 파일"), ("struct", "구조물 파일"), ("rail", "선로 정보")]):
+        for i, (key, label) in enumerate([("coord", "좌표 파일 (bve_alignment)"), ("struct", "구조물 파일"),
+                                          ("rail", "선로 정보 (rail_info)")]):
             ttk.Label(frame, text=label).grid(row=i, column=0, sticky="w")
             ttk.Entry(frame, textvariable=self.paths[key]).grid(row=i, column=1, sticky="ew", padx=5)
             ttk.Button(frame, text="찾기", command=lambda k=key: self._browse(k)).grid(row=i, column=2)
@@ -254,8 +255,15 @@ class MainGUI:
         ui_handler.setLevel(logging.INFO)  # 화면에는 INFO 이상만 표시
         logger.addHandler(ui_handler)
 
+    # 찾기 대화상자 파일 형식: BVEParser 산출물(bve_alignment.txt, rail_info.txt) 우선
+    _FILETYPES = {
+        "coord": [("BVEParser 선형/좌표", "*.txt"), ("모든 파일", "*.*")],
+        "struct": [("엑셀", "*.xlsx *.xls"), ("모든 파일", "*.*")],
+        "rail": [("BVEParser rail_info 또는 배선 스크립트", "*.txt *.csv"), ("모든 파일", "*.*")],
+    }
+
     def _browse(self, key):
-        path = filedialog.askopenfilename()
+        path = filedialog.askopenfilename(filetypes=self._FILETYPES.get(key, [("모든 파일", "*.*")]))
         if path: self.paths[key].set(path)
 
     def _collect_inputdata(self):

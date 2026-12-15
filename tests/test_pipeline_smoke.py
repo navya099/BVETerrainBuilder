@@ -106,3 +106,47 @@ def test_short_earthwork_between_structures_gets_slopes(pipeline_workspace, tmp_
     names = re.findall(r"; ─── GROUP: (.*) ───", text)
     # 0~500, 700~740, 900~ 세 토공 구간
     assert sum(n.startswith("Slope Left") for n in names) == 3
+
+
+def test_pipeline_with_bveparser_outputs(pipeline_workspace, tmp_path):
+    """BVEParser 산출물(bve_alignment.txt + rail_info.txt)로 전체 파이프라인 실행"""
+    import math
+    import re
+    import numpy as np
+
+    ws = pipeline_workspace
+    coords = [tuple(map(float, l.split(","))) for l in ws["coord"].read_text(encoding="utf-8").splitlines()]
+    align = tmp_path / "bve_alignment.txt"
+    align.write_text("측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height\n" + "".join(
+        f"{s},{x},{y},{z},0,0,0,0,0\n" for s, x, y, z in coords), encoding="utf-8")
+
+    # 우측 4.3m 병행 선로(1번): 0~1000 m 그려지고 1025가 끝점
+    lines = []
+    for i, (s, x, y, z) in enumerate(coords):
+        j = min(i, len(coords) - 2)
+        dx, dy = coords[j + 1][1] - coords[j][1], coords[j + 1][2] - coords[j][2]
+        n = math.hypot(dx, dy)
+        lines.append(f"{s},0,{x},{y},{z},1,1")
+        lines.append(f"{s},1,{x + dy / n * 4.3},{y - dx / n * 4.3},{z},{1 if s <= 1000 else 0},1")
+    rail = tmp_path / "rail_info.txt"
+    rail.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    MainAPP()._process({
+        'coord_path': str(align), 'rail': str(rail), 'struct': str(ws["struct"]),
+        'segs': [1], 'is_visible': False,
+        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+    })
+    text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
+    groups = re.split(r"; ─── GROUP: (.*) ───\n", text)[1:]
+    tracks = {name: body for name, body in zip(groups[::2], groups[1::2]) if name.startswith("Track")}
+    assert set(tracks) == {"Track 자선", "Track 선로1"}
+
+    def centers(body):
+        v = np.array([[float(t) for t in l.split(",")[1:4]] for l in body.splitlines() if l.startswith("AddVertex")])
+        n = len(v) // 2
+        return (v[:n] + v[n:]) / 2
+
+    main_c, side_c = centers(tracks["Track 자선"]), centers(tracks["Track 선로1"])
+    # 병행 선로는 자선에서 4.3 m 떨어져 있어야 함 (좌표를 그대로 사용)
+    d = [np.min(np.linalg.norm(main_c[:, [0, 2]] - p[[0, 2]], axis=1)) for p in side_c]
+    assert np.allclose(d, 4.3, atol=0.3)
