@@ -70,11 +70,12 @@ def pipeline_workspace(tmp_path, monkeypatch):
 
     # 좌표 파일: 약 4.5km 완만한 곡선 노선 (EPSG:5186)
     x0, y0 = convert_coordinates((127.5, 37.5), 4326, 5186)
-    lines = []
+    lines, pts = [], []
     for i in range(181):
         s = i * 25.0
         ang = math.radians(30 + s / 150)
-        lines.append(f"{s},{x0 + s * math.cos(ang):.4f},{y0 + s * math.sin(ang):.4f},{155 + 0.002 * s:.4f}\n")
+        pts.append((s, x0 + s * math.cos(ang), y0 + s * math.sin(ang), 155 + 0.002 * s))
+        lines.append(f"{s},{pts[-1][1]:.4f},{pts[-1][2]:.4f},{pts[-1][3]:.4f}\n")
     coord_path = tmp_path / "coords.txt"
     coord_path.write_text("".join(lines), encoding="utf-8")
 
@@ -84,8 +85,14 @@ def pipeline_workspace(tmp_path, monkeypatch):
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
 
-    # 배선 파일: 우측 4.3m 병행 선로
-    rail_path = tmp_path / "rail.txt"
-    rail_path.write_text(",;선로1\n" + "".join(f"{s},.rail 1;4.3;0;0\n" for s in range(0, 4501, 25)),
-                         encoding="utf-8")
+    # 선로 정보(BVEParser rail_info.txt 형식): 우측 4.3m 병행 선로 1번
+    rail_lines = []
+    for i, (s, x, y, z) in enumerate(pts):
+        j = min(i, len(pts) - 2)
+        dx, dy = pts[j + 1][1] - pts[j][1], pts[j + 1][2] - pts[j][2]
+        n = math.hypot(dx, dy)
+        rail_lines.append(f"{s},0,{x:.4f},{y:.4f},{z:.4f},1,1")
+        rail_lines.append(f"{s},1,{x + dy / n * 4.3:.4f},{y - dx / n * 4.3:.4f},{z:.4f},1,1")
+    rail_path = tmp_path / "rail_info.txt"
+    rail_path.write_text("\n".join(rail_lines) + "\n", encoding="utf-8")
     return {"out": out, "coord": coord_path, "struct": struct_path, "rail": rail_path}

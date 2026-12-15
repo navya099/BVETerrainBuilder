@@ -5,8 +5,8 @@
 - visible: 이 블록에서 레일이 그려지는지 (.rail 시작 ~ .railend 전)
 - drawn: 레일 오브젝트가 실제로 무언가를 그리는지 (빈 오브젝트면 0)
 
-BVEParser가 선로 위치를 이미 절대좌표로 계산해 두었으므로
-배선 스크립트를 다시 해석하거나 자선 기준으로 오프셋을 계산할 필요가 없습니다.
+BVEParser가 선로 위치를 이미 절대좌표로 계산해 두었으므로 그대로 사용합니다.
+OpenBVE와 같이 선로는 번호로만 구분합니다 (이름 없음).
 """
 import logging
 from collections import defaultdict
@@ -16,22 +16,9 @@ from .alignment import Alignment
 from .rail import Rail
 
 
-def is_rail_info(lines):
-    """배선 파일이 rail_info.txt 형식인지 판별 (아니면 기존 BVE 배선 스크립트)"""
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith(('#', ';')):
-            continue
-        if line.startswith(',;') or '.rail' in line.lower():
-            return False
-        parts = line.split(',')
-        if len(parts) >= 5:
-            try:
-                [float(p) for p in parts[:5]]
-                return True
-            except ValueError:
-                return False
-    return False
+def _is_route_script(line):
+    """OpenBVE 배선 스크립트 행인지 (더 이상 지원하지 않음)"""
+    return line.startswith(',;') or '.rail' in line.lower()
 
 
 class RailInfoLoader:
@@ -52,6 +39,9 @@ class RailInfoLoader:
             line = line.strip()
             if not line or line.startswith(('#', ';')):
                 continue
+            if _is_route_script(line):
+                raise ValueError("선로 정보 파일이 rail_info.txt 형식이 아닙니다. "
+                                 "배선 스크립트 대신 BVEParser가 만든 rail_info.txt를 지정하세요.")
             parts = [p.strip() for p in line.split(',')]
             try:
                 station, rail_no = float(parts[0]), int(float(parts[1]))
@@ -125,9 +115,5 @@ class RailInfoLoader:
     def _make_alignment(name, rail_no, run):
         raildata = []
         for station, x, y, z in run:
-            rail = Rail(station=station, railindex=rail_no, rail_x=0.0, rail_y=0.0, object_index=0)
-            rail.coord = Vector3(x, y, z)
-            raildata.append(rail)
-        al = Alignment.from_raildata(name, raildata)
-        al.has_world_coords = True
-        return al
+            raildata.append(Rail(station=station, railindex=rail_no, coord=Vector3(x, y, z)))
+        return Alignment.from_raildata(name, raildata)

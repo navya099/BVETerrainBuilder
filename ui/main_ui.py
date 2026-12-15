@@ -255,11 +255,11 @@ class MainGUI:
         ui_handler.setLevel(logging.INFO)  # 화면에는 INFO 이상만 표시
         logger.addHandler(ui_handler)
 
-    # 찾기 대화상자 파일 형식: BVEParser 산출물(bve_alignment.txt, rail_info.txt) 우선
+    # 찾기 대화상자 파일 형식: BVEParser 산출물(bve_alignment.txt, rail_info.txt)
     _FILETYPES = {
         "coord": [("BVEParser 선형/좌표", "*.txt"), ("모든 파일", "*.*")],
         "struct": [("엑셀", "*.xlsx *.xls"), ("모든 파일", "*.*")],
-        "rail": [("BVEParser rail_info 또는 배선 스크립트", "*.txt *.csv"), ("모든 파일", "*.*")],
+        "rail": [("BVEParser rail_info", "*.txt"), ("모든 파일", "*.*")],
     }
 
     def _browse(self, key):
