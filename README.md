@@ -38,3 +38,12 @@ GUI에서 다음 파일을 지정합니다.
 pip install pytest
 python -m pytest tests
 ```
+
+- `tests/test_pipeline_smoke.py`: 임의로 만든 DEM·좌표·구조물·배선 파일로 전체 파이프라인을 실행합니다.
+- `tests/test_gui_smoke.py`: 실제 GUI를 띄워 버튼, 옵션 창, km 표시, 작업 스레드, 로그 창을 확인합니다.
+  Windows에서는 그대로 실행됩니다. 화면이 없는 리눅스(CI 등)에서는 tkinter(`python3-tk`)를 설치하고
+  가상 디스플레이로 실행합니다. 디스플레이나 tkinter가 없으면 GUI 테스트는 자동으로 건너뜁니다.
+
+  ```bash
+  xvfb-run -a python -m pytest tests
+  ```

@@ -1,0 +1,392 @@
+"""tkinter GUI 스모크 테스트
+
+실제 MainGUI를 띄워 버튼을 누르고 이벤트 루프를 돌려가며 동작을 확인합니다.
+messagebox는 대화상자가 테스트를 멈추지 않도록 기록용 함수로 바꿔 둡니다.
+
+화면(DISPLAY)이 없는 리눅스에서는 가상 디스플레이로 실행하세요.
+    xvfb-run -a python -m pytest tests/test_gui_smoke.py
+디스플레이가 없거나 tkinter가 설치되지 않았으면 자동으로 skip 됩니다.
+"""
+import logging
+import os
+import threading
+import time
+
+import pytest
+
+tk = pytest.importorskip("tkinter")
+from tkinter import ttk  # noqa: E402
+
+from ui import main_ui  # noqa: E402
+
+
+# ──────────────────────────────────────────────────────────────
+# 헬퍼 / 픽스처
+# ──────────────────────────────────────────────────────────────
+
+def pump(gui, until, timeout=30.0):
+    """조건이 참이 될 때까지 Tk 이벤트 루프를 돌림. 시간 초과 시 False."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        gui.root.update()
+        if until():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class DialogRecorder:
+    """messagebox 호출 기록 + askyesno 응답 지정"""
+    def __init__(self):
+        self.calls = []
+        self.askyesno_answer = True
+
+    def kinds(self):
+        return [kind for kind, _ in self.calls]
+
+    def last(self, kind):
+        return next(msg for k, msg in reversed(self.calls) if k == kind)
+
+
+@pytest.fixture
+def dialogs(monkeypatch):
+    rec = DialogRecorder()
+    monkeypatch.setattr(main_ui.messagebox, "showinfo", lambda title, msg, **k: rec.calls.append(("info", msg)))
+    monkeypatch.setattr(main_ui.messagebox, "showerror", lambda title, msg, **k: rec.calls.append(("error", msg)))
+
+    def askyesno(title, msg, **k):
+        rec.calls.append(("ask", msg))
+        return rec.askyesno_answer
+    monkeypatch.setattr(main_ui.messagebox, "askyesno", askyesno)
+    return rec
+
+
+@pytest.fixture
+def make_gui(dialogs):
+    created = []
+
+    def factory(callback=lambda inputdata: None):
+        try:
+            gui = main_ui.MainGUI(callback)
+        except tk.TclError as e:
+            pytest.skip(f"GUI를 띄울 디스플레이가 없습니다: {e}")
+        gui.root.withdraw()  # 개발 PC에서 창이 깜빡이지 않도록 숨김
+        gui.is_visible.set(False)  # PyVista 창을 띄우지 않음
+        created.append(gui)
+        return gui
+
+    yield factory
+    for gui in created:
+        try:
+            gui.root.destroy()
+        except tk.TclError:
+            pass
+
+
+@pytest.fixture
+def coord_file(tmp_path):
+    """DEM 없이 km 표시만 확인할 수 있는 직선 노선 좌표 (25m 간격, 4.5km)"""
+    path = tmp_path / "coords.txt"
+    path.write_text("".join(f"{i * 25.0},{200000 + i * 25.0},{500000.0},{100.0}\n" for i in range(181)),
+                    encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def struct_file(tmp_path):
+    path = tmp_path / "structure.xlsx"
+    path.write_bytes(b"")  # 입력 검증은 파일 존재 여부만 확인
+    return path
+
+
+def _fill_valid_paths(gui, coord_file, struct_file, segs="1"):
+    gui.seg_input.set(segs)
+    gui.paths["coord"].set(str(coord_file))
+    gui.paths["struct"].set(str(struct_file))
+
+
+# ──────────────────────────────────────────────────────────────
+# 화면 구성
+# ──────────────────────────────────────────────────────────────
+
+def test_main_window_builds(make_gui):
+    gui = make_gui()
+    assert gui.root.title() == "Railway Terrain Builder v2.0"
+    assert str(gui.btn_run.cget("state")) == "normal"
+    assert gui.seg_input.get() == "16"
+    assert "좌표 파일을 선택하면" in gui.lbl_km_info.cget("text")
+    assert (gui.track_width, gui.slope_ratio, gui.track_type) == (8.0, 1.5, "단선")
+
+
+# ──────────────────────────────────────────────────────────────
+# 입력 검증
+# ──────────────────────────────────────────────────────────────
+
+def test_collect_inputdata_validates_required_files(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    with pytest.raises(ValueError, match="좌표 파일"):
+        gui._collect_inputdata()
+
+    gui.paths["coord"].set(str(coord_file))
+    with pytest.raises(ValueError, match="구조물 파일"):
+        gui._collect_inputdata()
+
+    gui.paths["struct"].set(str(struct_file))
+    gui.paths["rail"].set(str(coord_file.parent / "없는파일.txt"))
+    with pytest.raises(ValueError, match="선로 정보 파일"):
+        gui._collect_inputdata()
+
+
+def test_collect_inputdata_rejects_bad_segment_numbers(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file, segs="1, a")
+    with pytest.raises(ValueError, match="세그먼트 번호"):
+        gui._collect_inputdata()
+
+
+def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file, segs=" 1, 3 ,")
+    data = gui._collect_inputdata()
+    assert data == {
+        'coord_path': str(coord_file), 'rail': '', 'struct': str(struct_file),
+        'segs': [1, 3], 'is_visible': False,
+        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 4.3,
+    }
+
+
+def test_run_with_invalid_input_shows_error_and_does_not_start(make_gui, dialogs):
+    called = []
+    gui = make_gui(called.append)
+    gui.btn_run.invoke()
+    gui.root.update()
+    assert dialogs.kinds() == ["error"]
+    assert "좌표 파일" in dialogs.last("error")
+    assert called == []
+    assert str(gui.btn_run.cget("state")) == "normal"
+
+
+def test_empty_segments_requires_confirmation(make_gui, dialogs, coord_file, struct_file):
+    called = []
+    gui = make_gui(called.append)
+    _fill_valid_paths(gui, coord_file, struct_file, segs="")
+
+    dialogs.askyesno_answer = False
+    gui.btn_run.invoke()
+    gui.root.update()
+    assert dialogs.kinds() == ["ask"]
+    assert called == []
+    assert str(gui.btn_run.cget("state")) == "normal"
+
+    dialogs.askyesno_answer = True
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: "info" in dialogs.kinds())
+    assert called and called[0]["segs"] == []
+
+
+# ──────────────────────────────────────────────────────────────
+# 예상 km 구간 표시
+# ──────────────────────────────────────────────────────────────
+
+def test_km_info_shows_segment_range(make_gui, coord_file):
+    gui = make_gui()
+    gui.seg_input.set("1")
+    gui.paths["coord"].set(str(coord_file))  # trace로 자동 갱신
+    text = gui.lbl_km_info.cget("text")
+    # 세그먼트 1 = 시점 좌표 중심 ±1000m → 0.000k ~ 1.000k
+    assert text == "▶ 선택 구간 위치: Seg 1 (0.000k ~ 1.000k)"
+    assert str(gui.lbl_km_info.cget("foreground")) == "green"
+
+    gui.seg_input.set("1,2")
+    assert "Seg 2 (1.000k ~ 3.000k)" in gui.lbl_km_info.cget("text")
+
+
+def test_km_info_reports_invalid_input(make_gui, coord_file):
+    gui = make_gui()
+    gui.paths["coord"].set(str(coord_file))
+
+    gui.seg_input.set("abc")
+    assert gui.lbl_km_info.cget("text") == "올바른 세그먼트 번호를 입력해주세요."
+    assert str(gui.lbl_km_info.cget("foreground")) == "red"
+
+    gui.seg_input.set("99")
+    assert gui.lbl_km_info.cget("text") == "해당 세그먼트의 선로 범위를 찾을 수 없습니다."
+
+
+def test_km_info_caches_coordinate_file(make_gui, coord_file, monkeypatch):
+    loads = []
+    original_load = main_ui.CoordinateLoader.load
+
+    def counting_load(self, path):
+        loads.append(path)
+        return original_load(self, path)
+    monkeypatch.setattr(main_ui.CoordinateLoader, "load", counting_load)
+
+    gui = make_gui()
+    gui.seg_input.set("1")
+    gui.paths["coord"].set(str(coord_file))
+    for segs in ("1,", "1,2", "2"):  # 키 입력마다 파일을 다시 읽지 않아야 함
+        gui.seg_input.set(segs)
+    assert len(loads) == 1
+
+    # 파일이 수정되면(수정시각 변경) 다시 읽음
+    st = os.stat(coord_file)
+    os.utime(coord_file, (st.st_atime, st.st_mtime + 10))
+    gui.seg_input.set("1")
+    assert len(loads) == 2
+
+
+# ──────────────────────────────────────────────────────────────
+# 옵션 창
+# ──────────────────────────────────────────────────────────────
+
+def _open_option_window(gui):
+    gui.show_option()
+    gui.root.update()
+    win = next(w for w in gui.root.winfo_children() if isinstance(w, tk.Toplevel))
+    children = win.winfo_children()
+    entries = [w for w in children if type(w) is ttk.Entry]  # 폭, 기울기, 중심간격 순
+    combo = next(w for w in children if type(w) is ttk.Combobox)
+    apply_btn = next(w for w in children if type(w) is ttk.Button and w.cget("text") == "적용")
+    return win, entries, combo, apply_btn
+
+
+def _set_entry(entry, value):
+    entry.delete(0, "end")
+    entry.insert(0, value)
+
+
+def test_option_dialog_updates_settings(make_gui):
+    gui = make_gui()
+    win, (ent_width, ent_ratio, ent_distance), combo, apply_btn = _open_option_window(gui)
+
+    # 단선이면 중심간격 입력 비활성
+    assert ent_distance.instate(["disabled"])
+    combo.set("복선-상선")
+    combo.event_generate("<<ComboboxSelected>>")
+    gui.root.update()
+    assert not ent_distance.instate(["disabled"])
+
+    _set_entry(ent_width, "10.5")
+    _set_entry(ent_ratio, "1.8")
+    _set_entry(ent_distance, "5.0")
+    apply_btn.invoke()
+
+    assert (gui.track_width, gui.slope_ratio, gui.track_type, gui.track_distance) == (10.5, 1.8, "복선-상선", 5.0)
+    assert not win.winfo_exists()
+
+
+def test_option_dialog_single_track_resets_distance(make_gui):
+    gui = make_gui()
+    gui.track_type, gui.track_distance = "복선-하선", 4.3
+    win, entries, combo, apply_btn = _open_option_window(gui)
+    combo.set("단선")
+    combo.event_generate("<<ComboboxSelected>>")
+    apply_btn.invoke()
+    assert (gui.track_type, gui.track_distance) == ("단선", 0.0)
+
+
+def test_option_dialog_rejects_non_numeric(make_gui, dialogs):
+    gui = make_gui()
+    win, (ent_width, *_), combo, apply_btn = _open_option_window(gui)
+    _set_entry(ent_width, "넓게")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"]
+    assert win.winfo_exists()  # 잘못된 입력이면 창이 닫히지 않음
+    assert gui.track_width == 8.0
+
+
+# ──────────────────────────────────────────────────────────────
+# 실행 버튼 / 작업 스레드
+# ──────────────────────────────────────────────────────────────
+
+def test_run_success_runs_in_worker_thread(make_gui, dialogs, coord_file, struct_file):
+    release = threading.Event()
+    seen = {}
+
+    def callback(inputdata):
+        seen["thread"] = threading.current_thread()
+        seen["data"] = inputdata
+        release.wait(10)
+
+    gui = make_gui(callback)
+    _fill_valid_paths(gui, coord_file, struct_file, segs="2")
+    gui.btn_run.invoke()
+
+    # 작업 중에는 버튼 비활성 + UI는 계속 응답
+    assert pump(gui, lambda: "thread" in seen)
+    assert str(gui.btn_run.cget("state")) == "disabled"
+    assert seen["thread"] is not threading.main_thread()
+
+    release.set()
+    assert pump(gui, lambda: "info" in dialogs.kinds())
+    assert dialogs.last("info") == "모든 작업이 성공적으로 끝났습니다."
+    assert str(gui.btn_run.cget("state")) == "normal"
+    assert seen["data"]["segs"] == [2]
+
+
+def test_run_failure_shows_error_and_reenables_button(make_gui, dialogs, coord_file, struct_file):
+    def callback(inputdata):
+        raise RuntimeError("DEM 파일 없음")
+
+    gui = make_gui(callback)
+    _fill_valid_paths(gui, coord_file, struct_file)
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: "error" in dialogs.kinds())
+    assert dialogs.last("error") == "작업 중 에러 발생: DEM 파일 없음"
+    assert str(gui.btn_run.cget("state")) == "normal"
+
+
+# ──────────────────────────────────────────────────────────────
+# 로그 창
+# ──────────────────────────────────────────────────────────────
+
+def _log_text(gui):
+    return gui.log_text.get("1.0", "end")
+
+
+def test_log_window_shows_messages_from_worker_thread(make_gui):
+    gui = make_gui()
+    logging.getLogger().setLevel(logging.DEBUG)
+
+    t = threading.Thread(target=lambda: logging.info("작업 스레드 로그"))
+    t.start()
+    t.join()
+    logging.getLogger("rasterio.env").info("라이브러리 로그")  # 필터로 제외되어야 함
+    logging.debug("디버그 로그")  # 화면에는 INFO 이상만
+
+    assert pump(gui, lambda: "작업 스레드 로그" in _log_text(gui), timeout=5)
+    text = _log_text(gui)
+    assert "라이브러리 로그" not in text
+    assert "디버그 로그" not in text
+    assert str(gui.log_text.cget("state")) == "disabled"  # 사용자가 편집할 수 없음
+
+
+# ──────────────────────────────────────────────────────────────
+# 전체 흐름: GUI → MainAPP → 파이프라인 → 결과 파일
+# ──────────────────────────────────────────────────────────────
+
+def test_gui_runs_full_pipeline(make_gui, dialogs, pipeline_workspace):
+    from app import MainAPP
+
+    ws = pipeline_workspace
+    app = MainAPP()
+    gui = make_gui(app._process_callback)
+    app.gui = gui
+
+    gui.paths["coord"].set(str(ws["coord"]))
+    gui.paths["struct"].set(str(ws["struct"]))
+    gui.paths["rail"].set(str(ws["rail"]))
+    gui.seg_input.set("1")
+    assert gui.lbl_km_info.cget("text").startswith("▶ 선택 구간 위치: Seg 1 (0.000k ~")
+
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: dialogs.calls, timeout=120), "파이프라인이 시간 안에 끝나지 않음"
+    assert dialogs.kinds() == ["info"], dialogs.calls
+
+    out = ws["out"]
+    assert (out / "obj" / "segment_1.obj").stat().st_size > 0
+    assert (out / "csv" / "segment_1.csv").stat().st_size > 0
+    assert not (out / "obj" / "segment_2.obj").exists()  # 선택하지 않은 구간은 건너뜀
+    assert pump(gui, lambda: "전체 작업 완료" in _log_text(gui), timeout=5)
+    assert "Segment 1 모든 작업 완료" in _log_text(gui)
