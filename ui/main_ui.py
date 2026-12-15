@@ -89,6 +89,8 @@ class MainGUI:
         ("ditch_outer_wall", "바깥(사면 쪽) 벽 두께 (m)"),
         ("ditch_depth", "수로 깊이 H3 (m)"),
         ("ditch_outer_rise", "바깥 벽 추가 높이 H1-H2 (m)"),
+        ("ditch_berm_width", "측구–사면 시작점 거리 (m)"),
+        ("ditch_berm_slope", "  그 사이 기울기 (%, 측구 쪽 -)"),
     ]
     _SECTION_FIELDS = [
         ("cut_ratio", "절토 사면 기울기 (1:n)"),

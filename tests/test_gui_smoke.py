@@ -289,20 +289,21 @@ def test_option_dialog_ditch_toggle(make_gui):
     gui = make_gui()
     win, e, combo, apply_btn = _open_option_window(gui)
     ditch_keys = ["ditch_offset", "ditch_offset_slope", "ditch_inner_wall", "ditch_width", "ditch_outer_wall",
-                  "ditch_depth", "ditch_outer_rise"]
+                  "ditch_depth", "ditch_outer_rise", "ditch_berm_width", "ditch_berm_slope"]
     # 기본값: 측구 미생성 → 치수 입력 비활성, 상세 "A" 기본 치수 표시
     assert all(e[k].instate(["disabled"]) for k in ditch_keys)
-    assert [e[k].get() for k in ditch_keys] == ["0.0", "-3.0", "0.2", "0.6", "0.3", "0.5", "0.7"]
+    assert [e[k].get() for k in ditch_keys] == ["0.0", "-3.0", "0.2", "0.6", "0.3", "0.5", "0.7", "1.0", "-5.0"]
     win.ditch_var.set(True)
     gui.root.update()
     assert not any(e[k].instate(["disabled"]) for k in ditch_keys)
-    for k, v in zip(ditch_keys, ["0.5", "-4", "0.25", "0.8", "0.35", "0.4", "1.0"]):
+    for k, v in zip(ditch_keys, ["0.5", "-4", "0.25", "0.8", "0.35", "0.4", "1.0", "1.5", "-4"]):
         _set_entry(e[k], v)
     _set_entry(e["formation_slope"], "-3")
     apply_btn.invoke()
     assert gui.section == CrossSectionSpec(
         formation_slope=-3.0, ditch=True, ditch_offset=0.5, ditch_offset_slope=-4.0, ditch_inner_wall=0.25,
-        ditch_width=0.8, ditch_outer_wall=0.35, ditch_depth=0.4, ditch_outer_rise=1.0)
+        ditch_width=0.8, ditch_outer_wall=0.35, ditch_depth=0.4, ditch_outer_rise=1.0,
+        ditch_berm_width=1.5, ditch_berm_slope=-4.0)
 
 
 def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):

@@ -5,6 +5,7 @@ BenchedSlope 는 MyAlignment 서브어셈블리로, 노반 끝(힌지)에서 지
 - 힌지 위치의 지반이 노반보다 높으면 절토(위로), 낮으면 성토(아래로)
 - 절토 구간에서 측구를 켜면 노반 끝 바깥에 U형 측구를 두고, 바깥 벽 윗면에서 절토 사면을 시작
   (표준횡단도 상세 "A": 노반 끝–측구 어깨, 안쪽 벽, 수로, 바깥 벽. 안쪽/바깥 벽 높이가 다를 수 있음)
+  바깥 벽과 절토 사면 사이에는 측구 쪽으로 기운 평탄부(표준횡단도: 1.0 m, -5%)를 둘 수 있음
   측구 바깥 벽이 원지반선을 넘으면 바깥 벽을 원지반 높이까지 낮춤 (안쪽 벽 윗면보다 낮게는 안 함)
   그래도 지반보다 높으면(지반이 안쪽 벽 윗면보다 낮음) 그 점에서 성토 기울기로 내려가 지반과 만남
 - 지형과 만나지 못하면(지형 밖) 소단 설치 높이 한 단만큼의 사면을 두고 is_parametric=False 로 표시
@@ -41,6 +42,8 @@ class CrossSectionSpec:
     ditch_outer_wall: float = 0.3  # 바깥(사면 쪽) 벽 두께
     ditch_depth: float = 0.5  # 수로 깊이: 안쪽 벽 윗면 ~ 수로 바닥 (상세 "A"의 H3)
     ditch_outer_rise: float = 0.7  # 바깥 벽 윗면이 안쪽 벽 윗면보다 높은 값 (H1 - H2)
+    ditch_berm_width: float = 1.0  # 측구 바깥 벽 ~ 절토 사면 시작점 거리
+    ditch_berm_slope: float = -5.0  # 그 사이 기울기 (%), 도면 표기대로 측구 쪽으로 내리막이 음수
 
     def validate(self):
         values = [getattr(self, f) for f in self.__dataclass_fields__ if f != "ditch"]
@@ -59,8 +62,10 @@ class CrossSectionSpec:
                 raise ValueError("측구 수로 폭과 깊이는 0보다 커야 합니다.")
             if min(self.ditch_offset, self.ditch_inner_wall, self.ditch_outer_wall, self.ditch_outer_rise) < 0:
                 raise ValueError("측구 어깨 거리, 벽 두께, 바깥 벽 추가 높이는 0 이상이어야 합니다.")
-            if abs(self.ditch_offset_slope) > 20:
-                raise ValueError("측구 어깨 기울기는 -20% ~ 20% 범위여야 합니다.")
+            if self.ditch_berm_width < 0:
+                raise ValueError("측구–사면 시작점 거리는 0 이상이어야 합니다.")
+            if abs(self.ditch_offset_slope) > 20 or abs(self.ditch_berm_slope) > 20:
+                raise ValueError("측구 앞뒤 기울기는 -20% ~ 20% 범위여야 합니다.")
         return self
 
     def describe(self):
@@ -70,7 +75,8 @@ class CrossSectionSpec:
             return text + ", 측구 없음"
         return text + (f", 측구 어깨 {self.ditch_offset}m({self.ditch_offset_slope:+g}%) "
                        f"벽 {self.ditch_inner_wall}/{self.ditch_outer_wall}m 수로 {self.ditch_width}×{self.ditch_depth}m "
-                       f"바깥 벽 +{self.ditch_outer_rise}m")
+                       f"바깥 벽 +{self.ditch_outer_rise}m, 사면까지 {self.ditch_berm_width}m"
+                       f"({self.ditch_berm_slope:+g}%)")
 
 
 def _cross(ax, az, bx, bz):
@@ -125,6 +131,7 @@ def ditch_points(spec, ground=None):
     """측구 윗면 꺾은점 (힌지 (0,0) 다음부터, 마지막 = 바깥 벽 윗면 바깥 끝)
 
     ground 가 주어지면 바깥 벽 윗면이 원지반선(벽 바깥 끝 위치)을 넘지 않도록 바깥 벽을 낮춥니다.
+    반환: (꺾은점 목록, 바깥 벽을 낮췄는지)
     """
     pts, d, z = [], 0.0, 0.0
 
@@ -139,25 +146,44 @@ def ditch_points(spec, ground=None):
     add(d + spec.ditch_inner_wall, top, PointCode.HINGE_POINT)  # 안쪽 벽 윗면
     add(d, top - spec.ditch_depth, PointCode.DITCH_INNER)
     add(d + spec.ditch_width, top - spec.ditch_depth, PointCode.DITCH_BOTTOM)
-    rise = spec.ditch_outer_rise
+    rise, lowered = spec.ditch_outer_rise, False
     if ground:
         g = _ground_at(ground, d + spec.ditch_outer_wall)
         if g is not None:
+            lowered = g < top + rise - _EPS
             rise = min(rise, max(0.0, g - top))
     add(d, top + rise, PointCode.DITCH_OUTER)
     add(d + spec.ditch_outer_wall, z, PointCode.DITCH_OUTER)  # 바깥 벽 윗면
-    return pts
+    return pts, lowered
 
 
 def _start_points(spec, cut, ground=None):
+    """반환: (힌지 ~ 사면 시작 직전 꺾은점, 측구 바깥 평탄부 (시작, 끝) 또는 None)"""
     points = [(0.0, 0.0, PointCode.HINGE_POINT)]
+    berm = None
     if cut and spec.ditch:
-        points += ditch_points(spec, ground)
-    return points
+        pts, lowered = ditch_points(spec, ground)
+        points += pts
+        # 바깥 벽을 원지반까지 낮췄으면 거기가 지반이므로 평탄부 없음
+        if not lowered and spec.ditch_berm_width > 0:
+            d, z = points[-1][:2]
+            w = spec.ditch_berm_width
+            berm = ((d, z), (d + w, z - w * spec.ditch_berm_slope / 100))  # 측구 쪽 내리막(-) → 바깥으로 오르막
+    return points, berm
 
 
 def _walk(spec, ground, cut, max_height):
-    points = _start_points(spec, cut, ground)
+    points, berm = _start_points(spec, cut, ground)
+    if berm is not None:  # 측구 바깥 평탄부: 도중에 지반과 만나면 거기서 끝
+        t = _first_hit(*berm, ground)
+        if t is not None:
+            (d0, z0), (d1, z1) = berm
+            if t <= 1e-9:
+                points[-1] = (*points[-1][:2], PointCode.CATCH_POINT)
+            else:
+                points.append((d0 + (d1 - d0) * t, z0 + (z1 - z0) * t, PointCode.CATCH_POINT))
+            return points, True, cut
+        points.append((*berm[1], PointCode.HINGE_POINT))
     d, z = points[-1][0], points[-1][1]
     ratio, up = (spec.cut_ratio, 1.0) if cut else (spec.fill_ratio, -1.0)
     if cut and spec.ditch:
@@ -183,7 +209,9 @@ def _walk(spec, ground, cut, max_height):
                 points.append((d, z, PointCode.HINGE_POINT))
         climbed += h
     # 미교차: 소단 설치 높이 한 단만큼의 사면 (코리더에서 이웃 측점 단면으로 대체)
-    points = _start_points(spec, cut, ground)
+    points, berm = _start_points(spec, cut, ground)
+    if berm is not None:
+        points.append((*berm[1], PointCode.HINGE_POINT))
     points.append((start[0] + ratio * spec.bench_height, start[1] + up * spec.bench_height, PointCode.CATCH_POINT))
     return points, False, cut
 

@@ -130,7 +130,8 @@ def test_benched_profile_daylight_on_bench():
     assert _profile(CrossSectionSpec(), 5.0) == ([(0, 0), (7.5, 5)], True, True)
 
 
-SIMPLE_DITCH = CrossSectionSpec(ditch=True, ditch_inner_wall=0, ditch_outer_wall=0, ditch_outer_rise=0)
+SIMPLE_DITCH = CrossSectionSpec(ditch=True, ditch_inner_wall=0, ditch_outer_wall=0, ditch_outer_rise=0,
+                                ditch_berm_width=0)
 
 
 def test_benched_profile_simple_ditch_only_in_cut():
@@ -140,10 +141,20 @@ def test_benched_profile_simple_ditch_only_in_cut():
 
 def test_benched_profile_detail_a_ditch():
     # 표준횡단도 상세 "A": 안쪽 벽 0.2, 수로 0.6×0.5, 바깥 벽 0.3 이고 노반보다 0.7 높음
-    spec = CrossSectionSpec(ditch=True)
+    spec = CrossSectionSpec(ditch=True, ditch_berm_width=0.0)
     pts, hit, cut = _profile(spec, 3.0)
     assert hit and cut
     assert pts == [(0, 0), (0.2, 0), (0.2, -0.5), (0.8, -0.5), (0.8, 0.7), (1.1, 0.7), (4.55, 3)]
+
+
+def test_benched_profile_ditch_berm_before_cut_slope():
+    # 표준횡단도: 바깥 벽 윗면 ~ 절토 사면 시작 1.0 m, 측구 쪽으로 -5% (바깥으로 0.05 m 오르막)
+    pts, hit, cut = _profile(CrossSectionSpec(ditch=True), 3.0)
+    assert hit and cut
+    assert pts[5:] == [(1.1, 0.7), (2.1, 0.75), (5.475, 3)]
+    # 평탄부 도중에 지반(0.72)과 만나면 거기서 끝
+    pts, _, _ = _profile(CrossSectionSpec(ditch=True), 0.72)
+    assert pts[5:] == [(1.1, 0.7), (1.5, 0.72)]
     # 어깨 0.5 m (-3%) 뒤에 측구
     pts, _, _ = _profile(CrossSectionSpec(ditch=True, ditch_offset=0.5), 3.0)
     assert pts[:3] == [(0, 0), (0.5, -0.015), (0.7, -0.015)]
