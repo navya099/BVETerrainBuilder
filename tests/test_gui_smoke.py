@@ -15,8 +15,8 @@ import time
 import pytest
 
 tk = pytest.importorskip("tkinter")
-from tkinter import ttk  # noqa: E402
 
+from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from ui import main_ui  # noqa: E402
 
 
@@ -115,7 +115,9 @@ def test_main_window_builds(make_gui):
     assert str(gui.btn_run.cget("state")) == "normal"
     assert gui.seg_input.get() == "16"
     assert "좌표 파일을 선택하면" in gui.lbl_km_info.cget("text")
-    assert (gui.track_width, gui.slope_ratio, gui.track_type) == (8.0, 1.5, "단선")
+    assert (gui.track_width, gui.track_type) == (8.0, "단선")
+    assert gui.section == CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.8, bench_width=1.0, bench_height=5.0,
+                                           ditch=False)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -151,7 +153,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
     assert data == {
         'coord_path': str(coord_file), 'rail': '', 'struct': str(struct_file),
         'segs': [1, 3], 'is_visible': False,
-        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 4.3,
+        'track_width': 8.0, 'section': CrossSectionSpec(), 'track_type': '단선', 'track_distance': 4.3,
         'elevation_offset': 100.0,
     }
 
@@ -245,11 +247,7 @@ def _open_option_window(gui):
     gui.show_option()
     gui.root.update()
     win = next(w for w in gui.root.winfo_children() if isinstance(w, tk.Toplevel))
-    children = win.winfo_children()
-    entries = [w for w in children if type(w) is ttk.Entry]  # 폭, 기울기, 중심간격, 표고 보정 순
-    combo = next(w for w in children if type(w) is ttk.Combobox)
-    apply_btn = next(w for w in children if type(w) is ttk.Button and w.cget("text") == "적용")
-    return win, entries, combo, apply_btn
+    return win, win.entries, win.combo_track_type, win.apply_button
 
 
 def _set_entry(entry, value):
@@ -259,31 +257,74 @@ def _set_entry(entry, value):
 
 def test_option_dialog_updates_settings(make_gui):
     gui = make_gui()
-    win, (ent_width, ent_ratio, ent_distance, ent_offset), combo, apply_btn = _open_option_window(gui)
-    assert ent_offset.get() == "100.0"
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert e["elevation_offset"].get() == "100.0"
+    assert e["formation_slope"].get() == "-3.0"
+    assert (e["cut_ratio"].get(), e["fill_ratio"].get(), e["bench_width"].get(), e["bench_height"].get()) == (
+        "1.5", "1.8", "1.0", "5.0")
 
     # 단선이면 중심간격 입력 비활성
-    assert ent_distance.instate(["disabled"])
+    assert e["track_distance"].instate(["disabled"])
     combo.set("복선-상선")
     combo.event_generate("<<ComboboxSelected>>")
     gui.root.update()
-    assert not ent_distance.instate(["disabled"])
+    assert not e["track_distance"].instate(["disabled"])
 
-    _set_entry(ent_width, "10.5")
-    _set_entry(ent_ratio, "1.8")
-    _set_entry(ent_distance, "5.0")
-    _set_entry(ent_offset, "95.5")
+    _set_entry(e["track_width"], "10.5")
+    _set_entry(e["track_distance"], "5.0")
+    _set_entry(e["elevation_offset"], "95.5")
+    _set_entry(e["cut_ratio"], "1.2")
+    _set_entry(e["fill_ratio"], "2.0")
+    _set_entry(e["bench_width"], "0")
+    _set_entry(e["bench_height"], "6")
     apply_btn.invoke()
 
-    assert (gui.track_width, gui.slope_ratio, gui.track_type, gui.track_distance) == (10.5, 1.8, "복선-상선", 5.0)
+    assert (gui.track_width, gui.track_type, gui.track_distance) == (10.5, "복선-상선", 5.0)
     assert gui.elevation_offset == 95.5
+    assert gui.section == CrossSectionSpec(cut_ratio=1.2, fill_ratio=2.0, bench_width=0.0, bench_height=6.0)
     assert not win.winfo_exists()
+
+
+def test_option_dialog_ditch_toggle(make_gui):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    ditch_keys = ["ditch_offset", "ditch_offset_slope", "ditch_inner_wall", "ditch_width", "ditch_outer_wall",
+                  "ditch_depth", "ditch_outer_rise", "ditch_berm_width", "ditch_berm_slope"]
+    # 기본값: 측구 미생성 → 치수 입력 비활성, 상세 "A" 기본 치수 표시
+    assert all(e[k].instate(["disabled"]) for k in ditch_keys)
+    assert [e[k].get() for k in ditch_keys] == ["0.0", "-3.0", "0.2", "0.6", "0.3", "0.5", "0.7", "1.0", "-5.0"]
+    win.ditch_var.set(True)
+    gui.root.update()
+    assert not any(e[k].instate(["disabled"]) for k in ditch_keys)
+    for k, v in zip(ditch_keys, ["0.5", "-4", "0.25", "0.8", "0.35", "0.4", "1.0", "1.5", "-4"]):
+        _set_entry(e[k], v)
+    _set_entry(e["formation_slope"], "-3")
+    apply_btn.invoke()
+    assert gui.section == CrossSectionSpec(
+        formation_slope=-3.0, ditch=True, ditch_offset=0.5, ditch_offset_slope=-4.0, ditch_inner_wall=0.25,
+        ditch_width=0.8, ditch_outer_wall=0.35, ditch_depth=0.4, ditch_outer_rise=1.0,
+        ditch_berm_width=1.5, ditch_berm_slope=-4.0)
+
+
+def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    win.ditch_var.set(True)
+    gui.root.update()
+    _set_entry(e["ditch_outer_wall"], "-0.3")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+    win.ditch_var.set(False)  # 측구를 끄면 측구 칸은 검사하지 않고 이전 값 유지
+    gui.root.update()
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.section == CrossSectionSpec()
 
 
 def test_option_dialog_single_track_resets_distance(make_gui):
     gui = make_gui()
     gui.track_type, gui.track_distance = "복선-하선", 4.3
-    win, entries, combo, apply_btn = _open_option_window(gui)
+    win, e, combo, apply_btn = _open_option_window(gui)
     combo.set("단선")
     combo.event_generate("<<ComboboxSelected>>")
     apply_btn.invoke()
@@ -292,8 +333,8 @@ def test_option_dialog_single_track_resets_distance(make_gui):
 
 def test_option_dialog_rejects_non_numeric(make_gui, dialogs):
     gui = make_gui()
-    win, (ent_width, *_), combo, apply_btn = _open_option_window(gui)
-    _set_entry(ent_width, "넓게")
+    win, e, combo, apply_btn = _open_option_window(gui)
+    _set_entry(e["track_width"], "넓게")
     apply_btn.invoke()
     assert dialogs.kinds() == ["error"]
     assert win.winfo_exists()  # 잘못된 입력이면 창이 닫히지 않음
@@ -303,29 +344,30 @@ def test_option_dialog_rejects_non_numeric(make_gui, dialogs):
 def test_option_dialog_invalid_later_field_changes_nothing(make_gui, dialogs):
     """뒤쪽 칸이 잘못되면 앞쪽 칸 값도 반영되지 않아야 함"""
     gui = make_gui()
-    win, (ent_width, ent_ratio, ent_distance, ent_offset), combo, apply_btn = _open_option_window(gui)
-    _set_entry(ent_width, "12")
-    _set_entry(ent_offset, "높게")
+    win, e, combo, apply_btn = _open_option_window(gui)
+    _set_entry(e["track_width"], "12")
+    _set_entry(e["bench_height"], "높게")
     apply_btn.invoke()
     assert dialogs.kinds() == ["error"]
-    assert (gui.track_width, gui.elevation_offset) == (8.0, 100.0)
+    assert (gui.track_width, gui.section) == (8.0, CrossSectionSpec())
 
 
-@pytest.mark.parametrize("field, value", [(0, "0"), (1, "-1.5")])
+@pytest.mark.parametrize("field, value", [("track_width", "0"), ("cut_ratio", "-1.5"), ("fill_ratio", "0"),
+                                          ("bench_width", "-1"), ("bench_height", "0"), ("formation_slope", "30")])
 def test_option_dialog_rejects_non_positive(make_gui, dialogs, field, value):
     gui = make_gui()
-    win, entries, combo, apply_btn = _open_option_window(gui)
-    _set_entry(entries[field], value)
+    win, e, combo, apply_btn = _open_option_window(gui)
+    _set_entry(e[field], value)
     apply_btn.invoke()
     assert dialogs.kinds() == ["error"]
     assert win.winfo_exists()
-    assert (gui.track_width, gui.slope_ratio) == (8.0, 1.5)
+    assert (gui.track_width, gui.section) == (8.0, CrossSectionSpec())
 
 
 def test_option_elevation_offset_reaches_inputdata(make_gui, coord_file, struct_file):
     gui = make_gui()
-    win, (*_, ent_offset), combo, apply_btn = _open_option_window(gui)
-    _set_entry(ent_offset, "-20")  # 음수 보정도 허용
+    win, e, combo, apply_btn = _open_option_window(gui)
+    _set_entry(e["elevation_offset"], "-20")  # 음수 보정도 허용
     apply_btn.invoke()
     _fill_valid_paths(gui, coord_file, struct_file)
     assert gui._collect_inputdata()["elevation_offset"] == -20.0

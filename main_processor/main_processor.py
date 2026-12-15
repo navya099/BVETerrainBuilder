@@ -5,6 +5,7 @@ import numpy as np
 import config
 from alignment.calculoatr import AlignmentCalculator
 from coord.coord_sampler import CoordinateProcessor
+from corridor.cross_section import CrossSectionSpec
 from out.bve_exporter import BVEExporter
 from util.coordinate_utils import convert_coordinates
 from dem.dem import DEMProcessor
@@ -14,7 +15,7 @@ from util.util import is_bridge_tunnel
 
 
 class MainProcessor:
-    def __init__(self, read_coords, structure_list, tracks, track_width, slope_ratio, track_type, track_distance,
+    def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
@@ -24,7 +25,7 @@ class MainProcessor:
         self.tracks = tracks
         self.coord_processor = CoordinateProcessor()
         self.track_width = track_width
-        self.slope_ratio = slope_ratio
+        self.section = section or CrossSectionSpec()
         self.track_type = track_type
         self.track_distance = track_distance
         self.elevation_offset = elevation_offset
@@ -42,6 +43,7 @@ class MainProcessor:
         # 구간 리스트 생성
         segments = self.coord_processor.create_segments(self.xy_list, config.SEGMENT_BUFFER_M)
         logging.info(f"전체 세그먼트 수: {len(segments)}")
+        logging.info(f"토공 표준횡단: {self.section.describe()}")
 
         if selected_segments:
             invalid = [s for s in selected_segments if not 1 <= s <= len(segments)]
@@ -115,7 +117,7 @@ class MainProcessor:
             tracks=self.tracks,
             read_coords=self.read_coords,
             track_width=self.track_width,
-            slope_ratio=self.slope_ratio,
+            section=self.section,
             track_type=self.track_type,
             track_distance=self.track_distance,
             elevation_offset=self.elevation_offset

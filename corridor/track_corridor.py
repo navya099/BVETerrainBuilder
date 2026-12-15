@@ -4,9 +4,11 @@
 - 선형: 25 m 측점 좌표를 PI로 하는 평면선형 (BVE도 블록마다 현으로 연결)
 - 종단: (측점, 표고) 접선 연결
 - 구간(Region): 구조물 목록으로 토공 / 교량 / 터널을 나눔
-  - 토공: 노반 + ParametricSlope (지형 TIN과 만나는 점까지 사면)
+  - 토공: 노반 + BenchedSlope (절토/성토 판별, 소단, 측구; 지형 TIN과 만나는 점까지 사면)
   - 교량·터널: 노반만 (구조물 형상은 이후 단계에서 추가)
-- 단면 결과를 기존 출력 형식(meshio 트랙 메쉬, 좌/우 사면 메쉬)으로 변환합니다.
+- 단면 결과를 meshio 트랙 메쉬와 좌/우 사면 메쉬로 변환합니다.
+  사면 메쉬는 단면 꺾은점 열(column)마다 측점 n개씩 이어 붙인 격자이며
+  (0열 = 노반 끝, 마지막 열 = 사면 끝), 열 번호를 point_data["slope_col"]에 담습니다.
 
 지형 TIN 은 측점마다 주변 반경(config.CORRIDOR_TIN_RADIUS_M)만 잘라 넘깁니다.
 라이브러리의 TIN 탐색은 삼각형을 모두 훑기 때문에 세그먼트 전체 TIN을 넘기면 약 15배 느립니다.
@@ -20,8 +22,7 @@ import numpy as np
 import config
 from myalignment.alignment import AlignmentBuilder
 from myalignment.assembly import AssemblyBuilder
-from myalignment.assembly.codes import PointCode
-from myalignment.assembly.parameterized.parametric_slope import ParametricSlope
+from myalignment.assembly.codes import LinkCode, PointCode
 from myalignment.assembly.section_context import SectionContext
 from myalignment.assembly.subassemblies.basic_lane import BasicLane
 from myalignment.corridor import CorridorBuilder
@@ -29,6 +30,8 @@ from myalignment.profile.profile import Profile
 from myalignment.surface.tin_surface import TinSurface
 from myalignment.target.mapping import TargetMapping
 from myalignment.target.reference import TargetReference
+
+from corridor.cross_section import BenchedSlope, CrossSectionSpec
 
 EARTHWORK, BRIDGE, TUNNEL = "토공", "교량", "터널"
 _SURFACE = "EG"
@@ -76,7 +79,7 @@ def classify_ranges(start, end, structure_list):
 class TrackCorridor:
     """한 트랙 연속 구간의 코리더 (노반 + 토공 사면)"""
 
-    def __init__(self, name, stations, coords, structure_list, track_width, slope_ratio, terrain_mesh,
+    def __init__(self, name, stations, coords, structure_list, track_width, section, terrain_mesh,
                  tin_radius=None):
         stations = np.asarray(stations, dtype=np.float64)
         coords = np.asarray(coords, dtype=np.float64)
@@ -88,7 +91,7 @@ class TrackCorridor:
             raise ValueError(f"{name}: 코리더를 만들 점이 부족합니다.")
         self.structure_list = structure_list
         self.half_width = track_width / 2
-        self.slope_ratio = slope_ratio
+        self.section = (section or CrossSectionSpec()).validate()
         self.terrain_points = np.asarray(terrain_mesh.points, dtype=np.float64)
         self.tin_radius = config.CORRIDOR_TIN_RADIUS_M if tin_radius is None else tin_radius
 
@@ -113,9 +116,9 @@ class TrackCorridor:
     def _assembly(self, with_slope):
         builder = AssemblyBuilder()
         for side, add in ((-1, builder.add_left), (1, builder.add_right)):
-            add(BasicLane(width=self.half_width, slope=0.0, side=side))
+            add(BasicLane(width=self.half_width, slope=self.section.formation_slope / 100, side=side))
             if with_slope:
-                add(ParametricSlope.create(self.slope_ratio, 5.0, side=side).with_params(target_surface=_SURFACE))
+                add(BenchedSlope(side=side, spec=self.section, target=_SURFACE))
         return builder.build()
 
     def _build_corridor(self):
@@ -143,12 +146,14 @@ class TrackCorridor:
         return [region.start_station, *inside.tolist(), region.end_station]
 
     def _section(self, region, station, with_slope):
+        """반환: (좌측 노반 끝, 우측 노반 끝, 사면 {L/R: (꺾은점, 교차 여부)} 또는 None, 중심)"""
         context = None
         if with_slope:
             tin = self._local_tin(station)
             surfaces = {_SURFACE: tin} if tin is not None else None
             context = SectionContext.from_alignment(self.axis, station, profile=self.profile, surfaces=surfaces)
-        points, _ = region.cross_section_at(station, context=context) if context else region.cross_section_at(station)
+        points, links = (region.cross_section_at(station, context=context) if context
+                         else region.cross_section_at(station))
         base = self.profile.elevation_at(station)
 
         def world(p):
@@ -157,70 +162,123 @@ class TrackCorridor:
 
         lanes = [p for p in points if p.code is PointCode.LANE_EDGE]
         left_edge, right_edge = min(lanes, key=lambda p: p.x), max(lanes, key=lambda p: p.x)
-        catches = {np.sign(p.x): p for p in points if p.code is PointCode.CATCH_POINT}
         slope = None
         if with_slope:
-            slope = {side: (world(catches[s]), catches[s].is_parametric) for side, s in (("L", -1.0), ("R", 1.0))}
-        return world(left_edge), world(right_edge), slope
+            slope = {}
+            for side, sign in (("L", -1.0), ("R", 1.0)):
+                chain = [link for link in links
+                         if link.code is LinkCode.SLOPE and np.sign(link.start.x + link.end.x) == sign]
+                profile = [chain[0].start] + [link.end for link in chain]
+                slope[side] = ([world(p) for p in profile], profile[-1].is_parametric)
+        c = self.axis.point_at(station, 0.0)
+        return world(left_edge), world(right_edge), slope, np.array([c.x, c.y, base])
 
     # ── 결과 ─────────────────────────────────────────────────
     def build(self):
-        """반환: (트랙 메쉬, [좌측 사면 메쉬], [우측 사면 메쉬]) — 토공 구간마다 사면 1쌍"""
-        lefts, rights, slope_lefts, slope_rights = [], [], [], []
+        """반환: (트랙 메쉬 3열, [좌측 사면 메쉬], [우측 사면 메쉬]) — 토공 구간마다 사면 1쌍"""
+        lefts, centers, rights, slope_lefts, slope_rights = [], [], [], [], []
         last_station = None
         for region, r in zip(self.corridor.regions, self.ranges):
             with_slope = r.kind == EARTHWORK
-            sl_edge, sr_edge, sl_day, sr_day = [], [], [], []
+            sections = {"L": [], "R": []}
             for station in self._region_stations(region):
-                le, re_, slope = self._section(region, station, with_slope)
+                le, re_, slope, center = self._section(region, station, with_slope)
                 if last_station is None or station > last_station + 1e-6:
                     lefts.append(le)
+                    centers.append(center)
                     rights.append(re_)
                     last_station = station
                 if slope:
-                    sl_edge.append(le); sr_edge.append(re_)
-                    sl_day.append(slope["L"]); sr_day.append(slope["R"])
-            if with_slope and len(sl_edge) >= 2:
-                slope_lefts.append(_slope_mesh(sl_edge, _fill_missed(sl_edge, sl_day, "좌")))
-                slope_rights.append(_slope_mesh(sr_edge, _fill_missed(sr_edge, sr_day, "우")))
-        return _strip_mesh(lefts, rights), slope_lefts, slope_rights
+                    for side in sections:
+                        sections[side].append(slope[side])
+            if with_slope and len(sections["L"]) >= 2:
+                slope_lefts.append(slope_grid_mesh(_fill_missed(sections["L"], "좌")))
+                slope_rights.append(slope_grid_mesh(_fill_missed(sections["R"], "우")))
+        return track_grid_mesh(lefts, centers, rights), slope_lefts, slope_rights
 
 
-def _fill_missed(edges, daylights, side):
-    """지형과 만나지 못한 사면 끝점(지형 메쉬 가장자리 밖)은 가장 가까운 정상 점의 오프셋을 사용
+def _fill_missed(sections, side):
+    """지형과 만나지 못한 단면(지형 메쉬 가장자리 밖)은 가장 가까운 정상 단면 모양을 사용
 
-    라이브러리는 미교차 시 높이 5 m 고정 사면을 만들지만, 세그먼트 경계에서는
-    이웃 사면을 따라가는 편이 자연스럽습니다. 모두 미교차면 라이브러리 값을 그대로 씁니다.
+    sections: [(단면 꺾은점 월드좌표 목록, 지형과 만났는지)]
+    모두 미교차면 BenchedSlope 의 기본 단면(한 단 사면)을 그대로 씁니다.
+    반환: 측점별 단면 꺾은점 목록
     """
-    hits = [i for i, (_, ok) in enumerate(daylights) if ok]
-    result = [p for p, _ in daylights]
-    missed = len(daylights) - len(hits)
+    hits = [i for i, (_, ok) in enumerate(sections) if ok]
+    result = [pts for pts, _ in sections]
+    missed = len(sections) - len(hits)
     if missed == 0:
         return result
     if not hits:
-        logging.warning(f"사면({side}) {missed}개 점이 모두 지형과 만나지 않아 높이 5 m 고정 사면으로 대체합니다.")
+        logging.warning(f"사면({side}) {missed}개 단면이 모두 지형과 만나지 않아 한 단 고정 사면으로 대체합니다.")
         return result
     hits = np.array(hits)
-    for i, (_, ok) in enumerate(daylights):
+    for i, (pts, ok) in enumerate(sections):
         if not ok:
             j = int(hits[np.argmin(np.abs(hits - i))])
-            result[i] = edges[i] + (result[j] - edges[j])
-    logging.debug(f"사면({side}) {missed}개 점이 지형 밖이라 이웃 사면 점으로 보간")
+            result[i] = [pts[0] + (q - result[j][0]) for q in result[j]]
+    logging.debug(f"사면({side}) {missed}개 단면이 지형 밖이라 이웃 단면 모양으로 보간")
     return result
 
 
+def track_grid_mesh(lefts, centers, rights):
+    """트랙(노반) 메쉬: 좌측 가장자리 · 중심 · 우측 가장자리 3열 (노반 기울기가 있으면 중심이 솟음)"""
+    mesh = _grid_mesh([np.asarray(lefts), np.asarray(centers), np.asarray(rights)])
+    mesh.point_data["track_col"] = np.repeat(np.arange(3), len(lefts))
+    return mesh
+
+
+def track_columns(mesh):
+    """트랙 메쉬의 (좌측, 중심, 우측) 점열. track_col 이 없으면 좌/우 절반과 그 평균"""
+    pts = np.asarray(mesh.points, dtype=np.float64)
+    col = mesh.point_data.get("track_col") if mesh.point_data else None
+    if col is None:
+        n = len(pts) // 2
+        return pts[:n], (pts[:n] + pts[n:]) / 2, pts[n:]
+    col = np.asarray(col)
+    return pts[col == 0], pts[col == 1], pts[col == 2]
+
+
 def _strip_mesh(a, b):
-    """두 점열(a: n점, b: n점)을 잇는 띠 메쉬. 점 순서 = a + b (기존 트랙/사면 메쉬와 동일)"""
-    n = len(a)
-    vertices = np.vstack([np.asarray(a), np.asarray(b)]).astype(np.float64)
+    """두 점열(a: n점, b: n점)을 잇는 띠 메쉬. 점 순서 = a + b"""
+    return _grid_mesh([np.asarray(a), np.asarray(b)])
+
+
+def _grid_mesh(columns):
+    """열(column) k개 × 측점 n개 격자 메쉬. 점 순서 = 0열 n개, 1열 n개, …"""
+    n = len(columns[0])
+    vertices = np.vstack(columns).astype(np.float64)
     faces = []
-    for i in range(n - 1):
-        for f in ([i, i + n, i + 1], [i + n, i + 1 + n, i + 1]):
-            p, q, r = vertices[f]
-            if np.linalg.norm(np.cross(q - p, r - p)) > 1e-9:
-                faces.append(f)
+    for c in range(len(columns) - 1):
+        o = c * n
+        for i in range(n - 1):
+            for f in ([o + i, o + i + n, o + i + 1], [o + i + n, o + i + 1 + n, o + i + 1]):
+                p, q, r = vertices[f]
+                if np.linalg.norm(np.cross(q - p, r - p)) > 1e-9:
+                    faces.append(f)
     return meshio.Mesh(points=vertices, cells=[("triangle", np.array(faces, dtype=np.int64).reshape(-1, 3))])
 
 
-def _slope_mesh(edges, daylights):
-    return _strip_mesh(edges, daylights)
+def slope_grid_mesh(sections):
+    """측점별 사면 단면(꺾은점 수가 달라도 됨)을 격자 메쉬로 변환
+
+    꺾은점이 적은 단면은 마지막 점(사면 끝)을 반복해 열 수를 맞춥니다.
+    이웃 측점과 소단 단수가 다르면 그 사이는 사면 끝점을 중심으로 부채꼴로 이어집니다.
+    """
+    k = max(2, max(len(pts) for pts in sections))
+    padded = [list(pts) + [pts[-1]] * (k - len(pts)) for pts in sections]
+    columns = [np.array([pts[c] for pts in padded]) for c in range(k)]
+    mesh = _grid_mesh(columns)
+    mesh.point_data["slope_col"] = np.repeat(np.arange(k), len(sections))
+    return mesh
+
+
+def slope_edge_and_daylight(mesh):
+    """사면 메쉬의 노반 끝 점열과 사면 끝 점열 (slope_col 이 없으면 앞/뒤 절반)"""
+    pts = np.asarray(mesh.points, dtype=np.float64)
+    col = mesh.point_data.get("slope_col") if mesh.point_data else None
+    if col is None:
+        n = len(pts) // 2
+        return pts[:n], pts[n:]
+    col = np.asarray(col)
+    return pts[col == 0], pts[col == col.max()]

@@ -81,7 +81,7 @@ class MainAPP:
                 structure_list=structure_list,
                 tracks=tracks,
                 track_width=inputdata['track_width'],
-                slope_ratio=inputdata['slope_ratio'],
+                section=inputdata.get('section'),
                 track_type=inputdata['track_type'],
                 track_distance=inputdata['track_distance'],
                 elevation_offset=inputdata.get('elevation_offset', config.DEFAULT_ELEVATION_OFFSET)
