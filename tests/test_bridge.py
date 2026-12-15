@@ -100,6 +100,7 @@ def test_bundled_psc_template():
     assert t.pier_foot_y == pytest.approx(-26.871)
     names = sorted(os.path.basename(p) for p in t.texture_files())
     assert names == ["Metal_Corrogated_Shiny.jpg", "Polished Concrete New.jpg", "이미지 222.png"]
+    assert all(os.path.isfile(p) for p in t.texture_files())  # 텍스처도 저장소에 포함
 
 
 def test_layout_rounds_to_nearest_span_count():
