@@ -152,6 +152,10 @@ def test_builder_places_deck_pier_and_abutments(template_file):
 
     abut = meshes["abutment"]
     assert abut.face2.all() and abut.vertices[:, 2].min() == pytest.approx(19.0)
+    # 교대: 템플릿 콘크리트 텍스처를 같은 축척(상판 UV / m)으로, 면마다 정점을 따로
+    assert abut.texture == "deck.png" and abut.uv.shape == (len(abut.vertices), 2)
+    assert t.concrete_texture == "deck.png" and t.concrete_uv_per_m == pytest.approx((1 / 6 + 5.099 / 25.71) / 2, rel=1e-3)
+    assert len(abut.vertices) == 2 * 4 * 24
     assert np.abs(abut.vertices[:, 1]).max() == pytest.approx(3)  # max(상판 반폭 3, 노반 반폭 2)
     # 날개벽은 원추형 사면 꼭대기 선까지 (최소 3 m). 종점 교대는 반대 방향(+x)으로
     assert b.setback == pytest.approx(2.0)  # 얕은 템플릿 → 최소 2 m

@@ -122,6 +122,7 @@ class BridgeTemplate:
         if not self.deck:
             raise ValueError("교량 템플릿에서 상판 부재(z = 0 ~ 블록 길이)를 찾지 못했습니다.")
 
+        self.concrete_texture, self.concrete_uv_per_m = self._concrete()
         deck_v = np.vstack([p.vertices for p in self.deck])
         self.deck_half_width = float(np.abs(deck_v[:, 0]).max())
         self.deck_bottom = float(deck_v[:, 1].min())
@@ -131,6 +132,19 @@ class BridgeTemplate:
             self.pier_foot_y = float(ys[0])
             # 기둥 바닥을 올릴 수 있는 한계 = 바로 위 꺾은점(코핑 하단 등) 조금 아래
             self.pier_top_limit = float(ys[1] - 0.1) if len(ys) > 1 else float(ys[0])
+
+    def _concrete(self):
+        """교대에 입힐 텍스처: 면이 가장 많은 텍스처 부재의 텍스처와 그 축척(UV / m)"""
+        textured = [p for p in self.deck + self.pier if p.texture and p.uv is not None and len(p.faces)]
+        if not textured:
+            return None, 1.0
+        part = max(textured, key=lambda p: len(p.faces))
+        e = np.concatenate([part.faces[:, [0, 1]], part.faces[:, [1, 2]]])
+        d = np.linalg.norm(part.vertices[e[:, 0]] - part.vertices[e[:, 1]], axis=1)
+        du = np.linalg.norm(part.uv[e[:, 0]] - part.uv[e[:, 1]], axis=1)
+        ok = (d > 0.1) & (du > 1e-9)  # UV 가 없는 면(0,0) 제외
+        scale = float(np.median(du[ok] / d[ok])) if ok.any() else 1.0
+        return part.texture, scale if scale > 1e-6 else 1.0
 
     @classmethod
     def load(cls, path, block_length=25.0):
@@ -228,11 +242,23 @@ def _stretch(z, block, span):
     return np.where(z < k, z, np.where(z > block - k, span - (block - z), mid))
 
 
-def _box(x0, x1, y0, y1, z0, z1):
-    v = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], dtype=np.float64)
-    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
-    f = [(q[0], q[1], q[2]) for q in quads] + [(q[0], q[2], q[3]) for q in quads]
-    return v, np.array(f, dtype=np.int64)
+def _box(x0, x1, y0, y1, z0, z1, uv_per_m=1.0):
+    """직육면체: 면마다 정점을 따로 두고(각진 음영) 면 방향의 두 축으로 텍스처 좌표를 줌
+
+    반환: (정점 (24, 3), 삼각형 (12, 3), UV (24, 2))
+    """
+    c = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], dtype=np.float64)
+    # (사각형 꼭짓점, UV 로 쓸 두 축): 아래/위 = (x, z), 앞/뒤 = (x, y), 옆 = (z, y)
+    quads = [((0, 1, 3, 2), (0, 1)), ((4, 6, 7, 5), (0, 1)), ((0, 4, 5, 1), (0, 2)),
+             ((2, 3, 7, 6), (0, 2)), ((0, 2, 6, 4), (2, 1)), ((1, 5, 7, 3), (2, 1))]
+    verts, uvs, faces = [], [], []
+    for q, (a, b) in quads:
+        n = len(verts)
+        for i in q:
+            verts.append(c[i])
+            uvs.append((c[i][a] * uv_per_m, c[i][b] * uv_per_m))
+        faces += [(n, n + 1, n + 2), (n, n + 2, n + 3)]
+    return np.array(verts), np.array(faces, dtype=np.int64), np.array(uvs)
 
 
 class BridgeBuilder:
@@ -362,19 +388,25 @@ class BridgeBuilder:
         bottom = seat - 1.0
         if len(g):
             bottom = min(float(g.min()) - config.BRIDGE_FOOTING_EMBED_M - origin[0, 2] - self.height, bottom)
-        boxes = [_box(-w, w, bottom, seat, -0.5, 1.0),           # 받침부
-                 _box(-w, w, bottom, top, -1.5, -0.5),           # 흉벽
-                 _box(-w, -w + 0.5, bottom, top, back, -1.5),    # 날개벽 좌
-                 _box(w - 0.5, w, bottom, top, back, -1.5)]      # 날개벽 우
-        verts, faces, off = [], [], 0
-        for v, f in boxes:
+        k = t.concrete_uv_per_m
+        boxes = [_box(-w, w, bottom, seat, -0.5, 1.0, k),           # 받침부
+                 _box(-w, w, bottom, top, -1.5, -0.5, k),           # 흉벽
+                 _box(-w, -w + 0.5, bottom, top, back, -1.5, k),    # 날개벽 좌
+                 _box(w - 0.5, w, bottom, top, back, -1.5, k)]      # 날개벽 우
+        verts, faces, uvs, off = [], [], [], 0
+        for v, f, uv in boxes:
             verts.append(v)
             faces.append(f + off)
+            uvs.append(uv)
             off += len(v)
         local = np.vstack(verts)
         faces = np.vstack(faces)
         world = _place(local, origin[0], tangent, self.height)
-        body = MeshPart(world, faces, np.ones(len(faces), dtype=bool), None, _ABUTMENT_COLOR, None)
+        if t.concrete_texture:  # 템플릿 콘크리트 텍스처를 같은 축척으로
+            body = MeshPart(world, faces, np.ones(len(faces), dtype=bool), np.vstack(uvs),
+                            (255, 255, 255, 255), t.concrete_texture)
+        else:
+            body = MeshPart(world, faces, np.ones(len(faces), dtype=bool), None, _ABUTMENT_COLOR, None)
         return [body] + (self._bearings(piece) if piece.direction > 0 else [])
 
     def build(self, pieces):
