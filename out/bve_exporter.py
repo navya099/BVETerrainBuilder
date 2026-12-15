@@ -29,7 +29,7 @@ class BVEExporter:
 
         # 선로 타입별 횡방향 오프셋(X) 결정
         x_offset = 0
-        y_offset = -0.68  # 궤도 중심점 높이 보정값
+        y_offset = -config.RAIL_TO_FORMATION_M  # 궤도 중심점 높이 보정값
 
         if track_type == '단선':
             x_offset = 0

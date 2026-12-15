@@ -46,3 +46,10 @@ SLOPE_TRACK_LEVEL_TOL_M = 2.0
 
 # 코리더 사면 계산 시 측점마다 넘기는 지형 TIN 반경 (m). 가장 넓은 사면보다 커야 함
 CORRIDOR_TIN_RADIUS_M = 200.0
+
+# 세그먼트 객체(freeobj) 를 레일면 아래로 내리는 높이 (m). 트랙 좌표 z = 레일면, 노반면 = 레일면 - 이 값
+RAIL_TO_FORMATION_M = 0.68
+
+# 교량: 기본 표준 경간 (m), 교각·교대 기초를 지반 아래로 묻는 깊이 (m)
+BRIDGE_DEFAULT_SPAN_M = 25.0
+BRIDGE_FOOTING_EMBED_M = 1.0

@@ -44,6 +44,10 @@ class OutputExporter:
             # print("QML 저장 완료:", qml_path)
 
     @staticmethod
+    def _mat_name(item):
+        return "Mat_" + "".join(ch if ch.isalnum() else "_" for ch in item[3])
+
+    @staticmethod
     def save_obj_with_groups(filepath, save_items, texture_img_path=None, grass_img_path=None, track_img_path=None):
         base_dir = os.path.dirname(filepath)
         filename_no_ext = os.path.splitext(os.path.basename(filepath))[0]
@@ -62,6 +66,17 @@ class OutputExporter:
                 mtl_f.write("newmtl TrackTextureMat\nKa 1.0 1.0 1.0\nKd 1.0 1.0 1.0\n")
                 mtl_f.write(f"map_Kd {os.path.basename(track_img_path)}\n\n")
 
+            # 구조물(교량 등) 재질: 항목별 색/텍스처
+            for item in save_items:
+                if len(item) >= 6 and item[5]:
+                    mat = item[5]
+                    r, g, b = (c / 255 for c in mat.get("color", (255, 255, 255, 255))[:3])
+                    mtl_f.write(f"newmtl {OutputExporter._mat_name(item)}\nKa {r:.3f} {g:.3f} {b:.3f}\n"
+                                f"Kd {r:.3f} {g:.3f} {b:.3f}\n")
+                    if mat.get("texture"):
+                        mtl_f.write(f"map_Kd {os.path.basename(mat['texture'])}\n")
+                    mtl_f.write("\n")
+
         # ── [OBJ 쓰기 및 재질 맵 분기 적용] ────────────────────────
         cumulative_vertex_offset = 0
         cumulative_uv_offset = 0
@@ -74,7 +89,11 @@ class OutputExporter:
                 f.write(f"g {name}\n")
 
                 # 각 그룹 이름과 UV 유무에 따라 3대 재질 자동 할당
-                if uv_coords is not None:
+                if len(item) >= 6 and item[5]:
+                    f.write(f"usemtl {OutputExporter._mat_name(item)}\n")
+                    if not item[5].get("texture"):
+                        uv_coords = None
+                elif uv_coords is not None:
                     if "Clipped Terrain" in name:
                         f.write("usemtl SatTextureMat\n")
                     elif "Slope" in name:

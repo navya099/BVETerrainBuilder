@@ -9,6 +9,7 @@ from alignment.calculoatr import AlignmentCalculator
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
+from structure.bridge import BridgeSpec
 import config
 from log.tklogging import TkinterLogHandler
 
@@ -17,6 +18,7 @@ class MainGUI:
     def __init__(self, process_callback):
         self.track_distance = 4.3
         self.section = CrossSectionSpec()  # 토공 표준횡단 (절/성토 사면, 소단, 측구)
+        self.bridge = BridgeSpec()  # 교량 (템플릿 CSV 가 없으면 생성 안 함)
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
@@ -100,7 +102,7 @@ class MainGUI:
     ]
 
     def show_option(self):
-        """선로(트랙 폭, 선로 타입, 중심간격, 표고 보정, 노반 기울기), 토공 표준횡단, 측구 설정 팝업 창"""
+        """선로(트랙 폭, 선로 타입, 중심간격, 표고 보정, 노반 기울기), 토공 표준횡단, 측구, 교량 설정 팝업 창"""
         option_win = tk.Toplevel(self.root)
         option_win.title("설정 옵션")
         option_win.resizable(False, False)
@@ -117,6 +119,8 @@ class MainGUI:
         section_frame.pack(fill="x", pady=4)
         ditch_frame = ttk.LabelFrame(right_col, text="측구 (절토 구간, 표준횡단도 상세 \"A\")", padding=8)
         ditch_frame.pack(fill="x")
+        bridge_frame = ttk.LabelFrame(right_col, text="교량 (OpenBVE 교량 CSV 객체)", padding=8)
+        bridge_frame.pack(fill="x", pady=(8, 0))
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
@@ -154,6 +158,27 @@ class MainGUI:
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
         ditch_entries = [add_entry(ditch_frame, key, label, getattr(sec, key)) for key, label in self._DITCH_FIELDS]
 
+        # ── 교량 ──
+        ttk.Label(bridge_frame, text="템플릿 CSV (비우면 미생성)").grid(row=0, column=0, columnspan=2, sticky="w")
+        bridge_path = tk.StringVar(value=self.bridge.template_path)
+        option_win.bridge_path = bridge_path
+        path_row = ttk.Frame(bridge_frame)
+        path_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=2)
+        ttk.Entry(path_row, textvariable=bridge_path, width=24).pack(side="left", fill="x", expand=True)
+
+        def browse_bridge():
+            path = filedialog.askopenfilename(parent=option_win,
+                                              filetypes=[("OpenBVE CSV 객체", "*.csv"), ("모든 파일", "*.*")])
+            if path:
+                bridge_path.set(path)
+
+        ttk.Button(path_row, text="찾기", command=browse_bridge).pack(side="left", padx=(4, 0))
+        add_entry(bridge_frame, "bridge_span", "표준 경간 길이 (m)", self.bridge.span)
+        abutment_var = tk.BooleanVar(value=self.bridge.abutment)
+        option_win.abutment_var = abutment_var
+        ttk.Checkbutton(bridge_frame, text="교대 생성", variable=abutment_var).grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
         # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
         def refresh_states(*_):
             ent_track_distance.config(state='disabled' if combo_track_type.get() == "단선" else 'normal')
@@ -188,14 +213,20 @@ class MainGUI:
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return
+            try:
+                bridge = BridgeSpec(template_path=bridge_path.get().strip(), span=values["bridge_span"],
+                                    abutment=abutment_var.get()).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
+                return
 
-            self.track_width, self.section = values["track_width"], section
+            self.track_width, self.section, self.bridge = values["track_width"], section, bridge
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
-                f"표준횡단: {self.section.describe()}"
+                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}"
             )
             option_win.destroy()
 
@@ -326,6 +357,7 @@ class MainGUI:
             'is_visible': self.is_visible.get(),  # pyvista 시각화 여부
             'track_width': self.track_width,  # 선로폭
             'section': self.section,  # 토공 표준횡단
+            'bridge': self.bridge,  # 교량
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정

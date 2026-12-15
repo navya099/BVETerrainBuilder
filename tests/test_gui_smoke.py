@@ -17,6 +17,7 @@ import pytest
 tk = pytest.importorskip("tkinter")
 
 from corridor.cross_section import CrossSectionSpec  # noqa: E402
+from structure.bridge import BridgeSpec  # noqa: E402
 from ui import main_ui  # noqa: E402
 
 
@@ -154,7 +155,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'coord_path': str(coord_file), 'rail': '', 'struct': str(struct_file),
         'segs': [1, 3], 'is_visible': False,
         'track_width': 8.0, 'section': CrossSectionSpec(), 'track_type': '단선', 'track_distance': 4.3,
-        'elevation_offset': 100.0,
+        'elevation_offset': 100.0, 'bridge': BridgeSpec(),
     }
 
 
@@ -319,6 +320,24 @@ def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):
     apply_btn.invoke()
     assert not win.winfo_exists()
     assert gui.section == CrossSectionSpec()
+
+
+def test_option_dialog_bridge_settings(make_gui, dialogs, tmp_path):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert win.bridge_path.get() == "" and e["bridge_span"].get() == "25.0" and win.abutment_var.get()
+    win.bridge_path.set(str(tmp_path / "없는파일.csv"))
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+
+    template = tmp_path / "bridge.csv"
+    template.write_text("CreateMeshBuilder\n", encoding="utf-8")
+    win.bridge_path.set(str(template))
+    _set_entry(e["bridge_span"], "30")
+    win.abutment_var.set(False)
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.bridge == BridgeSpec(template_path=str(template), span=30.0, abutment=False)
 
 
 def test_option_dialog_single_track_resets_distance(make_gui):

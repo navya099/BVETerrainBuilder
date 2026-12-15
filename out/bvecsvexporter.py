@@ -20,6 +20,7 @@ class BveCsvExporter:
                 vertices, faces = item[0], item[1]
                 name = item[3]
                 uv_coords = item[4] if len(item) >= 5 else None
+                material = item[5] if len(item) >= 6 else None
 
                 f.write(f"; ─── GROUP: {name} ───\n")
                 f.write("CreateMeshBuilder\n")
@@ -33,8 +34,13 @@ class BveCsvExporter:
 
                 # 2. 면(Face2) 작성: 루비 스펙에 맞춘 인덱스 교차 스왑 적용
                 # [0, 1, 2] 구조가 들어왔을 때 -> [0, 2, 1] 형태로 렌더링 방향 역전
-                for face in faces:
-                    if len(face) == 3:
+                face2 = material.get("face2") if material else None
+                for fi, face in enumerate(faces):
+                    if face2 is not None and len(face) == 3:
+                        # 구조물 템플릿: 원래 단면/양면 구분 유지 (좌표 교환에 맞춰 감기 방향만 역전)
+                        cmd = "AddFace2" if face2[fi] else "AddFace"
+                        f.write(f"{cmd}, {face[0]}, {face[2]}, {face[1]}\n")
+                    elif len(face) == 3:
                         f.write(f"AddFace2, {face[0]}, {face[2]}, {face[1]}\n")
                     else:
                         # 혹시 모를 사각형 이상의 면 방어 코드
@@ -43,7 +49,15 @@ class BveCsvExporter:
 
                 # 3. 재질 바인딩
                 current_tex = None
-                if uv_coords is not None:
+                if material is not None:
+                    tex = material.get("texture")
+                    if tex and uv_coords is not None:
+                        f.write(f"LoadTexture, {os.path.basename(tex)}\n")
+                    r, g, b, a = material.get("color", (255, 255, 255, 255))
+                    f.write(f"SetColor, {r}, {g}, {b}, {a}\n")
+                    if not tex:
+                        uv_coords = None
+                elif uv_coords is not None:
                     if "Clipped Terrain" in name:
                         current_tex = tex_name
                     elif "Slope" in name:

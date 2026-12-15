@@ -1,4 +1,6 @@
 import logging
+import os
+import shutil
 
 import numpy as np
 
@@ -11,12 +13,13 @@ from util.coordinate_utils import convert_coordinates
 from dem.dem import DEMProcessor
 from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
+from structure.bridge import BridgeSpec, create_bridge_builder
 from util.util import is_bridge_tunnel
 
 
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
@@ -29,6 +32,9 @@ class MainProcessor:
         self.track_type = track_type
         self.track_distance = track_distance
         self.elevation_offset = elevation_offset
+        self.bridge = bridge or BridgeSpec()
+        self.bridge_builder = None
+        self.bridge_owners = {}
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
         logging.debug("MainProcessor 실행 시작")
@@ -44,6 +50,7 @@ class MainProcessor:
         segments = self.coord_processor.create_segments(self.xy_list, config.SEGMENT_BUFFER_M)
         logging.info(f"전체 세그먼트 수: {len(segments)}")
         logging.info(f"토공 표준횡단: {self.section.describe()}")
+        logging.info(f"교량: {self.bridge.describe()}")
 
         if selected_segments:
             invalid = [s for s in selected_segments if not 1 <= s <= len(segments)]
@@ -61,6 +68,7 @@ class MainProcessor:
         self.dem_processor = DEMProcessor(convert_coordinates(self.xy_list, config.SRC_EPSG, config.DEM_EPSG))
         try:
             self._check_elevation_offset(main_al)
+            self._prepare_bridges(main_al, segments)
             # 메인 파이프 실행
             for idx, seg in enumerate(segments, start=1):
                 if selected_segments and idx not in selected_segments:
@@ -109,6 +117,27 @@ class MainProcessor:
                             f"({estimated:.1f}m)와 크게 다릅니다. 옵션에서 표고 보정을 확인하세요.")
         return estimated
 
+    def _ground_at(self, xy):
+        """세계좌표 (n,2) → 지반고 (DEM + 표고 보정, 없으면 nan)"""
+        lonlat = convert_coordinates([tuple(p) for p in xy], config.SRC_EPSG, config.DEM_EPSG)
+        z = self.dem_processor.sample_elevations(lonlat)
+        return np.array([np.nan if v is None else v + self.elevation_offset for v in z], dtype=np.float64)
+
+    def _prepare_bridges(self, main_al, segments):
+        """본선 교량 배치를 만들고 배치 단위를 세그먼트에 배분, 템플릿 텍스처 복사"""
+        self.bridge_builder = create_bridge_builder(self.bridge, main_al, self.structure_list,
+                                                    ground_fn=self._ground_at,
+                                                    formation_half_width=self.track_width / 2)
+        if self.bridge_builder is None:
+            return
+        self.bridge_owners = self.bridge_builder.assign_segments(segments, self.xyz_list)
+        for src in self.bridge_builder.template.texture_files():
+            if not os.path.isfile(src):
+                logging.warning(f"교량 텍스처 파일이 없습니다 (출력 폴더에 직접 복사하세요): {src}")
+                continue
+            for dst_dir in (config.OBJ_DIR, config.CSV_DIR):
+                shutil.copy2(src, os.path.join(dst_dir, os.path.basename(src)))
+
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
@@ -120,6 +149,8 @@ class MainProcessor:
             section=self.section,
             track_type=self.track_type,
             track_distance=self.track_distance,
-            elevation_offset=self.elevation_offset
+            elevation_offset=self.elevation_offset,
+            bridge_builder=self.bridge_builder,
+            bridge_pieces=self.bridge_owners.get(idx, []),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
