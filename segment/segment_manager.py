@@ -3,6 +3,7 @@ import os
 import numpy as np
 
 import config
+from corridor.track_corridor import TrackCorridor
 from coord.coord_sampler import CoordinateProcessor
 import logging
 
@@ -10,12 +11,9 @@ from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
-from slope.slope_manager import SlopeManager
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
-from track.processor import TrackProcessor
 from terrain.terrain_builder import TerrainBuilder
-from util.util import get_earthwork_sections, earthwork_sample_params, interpolate_points
 
 
 class SegmentProcessor:
@@ -39,7 +37,6 @@ class SegmentProcessor:
         # ── 1. 지형 1회 생성 ──────────────────────────────────────
         terrain_builder = TerrainBuilder(self.dem_processor, seg, self.elevation_offset)
         terrain_mesh = terrain_builder.build(idx)
-        slope_manager = SlopeManager(self.dem_processor, terrain_mesh)
 
         # ── 2. 모든 트랙의 사면을 누적 ───────────────────────────
         all_slope_lefts = []
@@ -73,7 +70,7 @@ class SegmentProcessor:
                     track_coords = [(x, y, z) for (station, x, y, z) in run]
                     track_stations = [station for (station, x, y, z) in run]
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, label, track_stations, track_coords, slope_manager)
+                        idx, label, track_stations, track_coords, terrain_mesh)
                     slope_owners.extend([len(track_meshes)] * len(slope_lefts))
                     track_meshes.append(track_mesh)
                     # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
@@ -94,7 +91,7 @@ class SegmentProcessor:
         else:
             # ── 3. 지형 클리핑 1회 (모든 트랙 사면 반영) ─────────────
             logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
-            terrain_assembler = TerrainAssembler(self.dem_processor, slope_manager)
+            terrain_assembler = TerrainAssembler()
             clipped_terrain, fixed_slope_lefts, fixed_slope_rights = terrain_assembler.build(
                 idx, all_slope_lefts, all_slope_rights, terrain_mesh
             )
@@ -286,43 +283,16 @@ class SegmentProcessor:
 
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
-    def _build_slopes_for_track(self, idx, label, stations, seg_coords, slope_manager):
+    def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh):
         """
-        단일 트랙의 토공 구간별 사면을 생성하고 반환.
+        단일 트랙을 코리더로 만들어 트랙 메쉬와 토공 구간별 사면을 반환.
         지형 생성/클리핑은 하지 않음 (process_segment에서 통합 처리).
         반환: (track_mesh, slope_lefts, slope_rights)
         """
-
-        logging.info(f"Segment {idx} [{label}] 사면 생성 시작")
-
-        # 트랙 빌더
-        track_manager = TrackProcessor(seg_coords, track_width=self.track_width)
-        track_mesh, track_edges = track_manager.build_track()
-
-        earth_list = get_earthwork_sections(seg_coords, stations, self.structure_list)
-
-        seg_start_sta = stations[0]
-        seg_end_sta = stations[-1]
-        logging.info(f"Segment {idx} [{label}] 범위: {seg_start_sta} ~ {seg_end_sta}, 토공 구간: {len(earth_list)}개")
-
-        # 토공 구간별 사면 생성
-        slope_lefts = []
-        slope_rights = []
-        for corridor_idx, corridor in enumerate(earth_list, start=1):
-            logging.info(f"Segment {idx} [{label}] Corridor {corridor_idx} 사면 생성")
-            # 구조물 경계까지 늘려서 짧은 토공 구간도 사면을 만들 수 있게 함
-            params = earthwork_sample_params(stations, corridor["indices"], self.structure_list)
-            earth_left_side = interpolate_points(track_edges[0], params)
-            earth_right_side = interpolate_points(track_edges[1], params)
-            # 사면 폴리곤은 양쪽 2점씩(사각형)이면 만들 수 있음 (기존: 4점 미만 스킵 → 75 m 미만 토공 누락)
-            if len(earth_left_side) < 2:
-                logging.warning(f"Segment {idx} Corridor {corridor_idx}: 좌표 부족 → 스킵")
-                continue
-
-            slope_left, slope_right = slope_manager.build_slopes(
-                (earth_left_side, earth_right_side), slope_ratio=self.slope_ratio
-            )
-            slope_lefts.append(slope_left)
-            slope_rights.append(slope_right)
-
+        corridor = TrackCorridor(label, stations, seg_coords, self.structure_list,
+                                 self.track_width, self.slope_ratio, terrain_mesh)
+        kinds = ", ".join(f"{r.kind} {r.start:.0f}~{r.end:.0f}" for r in corridor.ranges)
+        logging.info(f"Segment {idx} [{label}] 코리더 구간: {kinds}")
+        track_mesh, slope_lefts, slope_rights = corridor.build()
+        logging.info(f"Segment {idx} [{label}] 토공 사면 {len(slope_lefts)}쌍 생성")
         return track_mesh, slope_lefts, slope_rights

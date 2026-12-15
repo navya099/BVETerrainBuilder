@@ -45,3 +45,5 @@ typing_extensions==4.15.0
 tzdata==2026.2
 urllib3==2.6.3
 vtk==9.6.1
+# 코리더/사면 계산 (cadgeom 등 의존 패키지는 함께 설치됨, Git 필요)
+MyAlignment @ git+https://github.com/navya099/MyAlignment.git@a3ffc42c1d22fcafecffe27ced5aa1c1b93e4768
