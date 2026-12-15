@@ -10,8 +10,9 @@
 - 경간: 교량 길이를 표준 경간 길이에 가장 가까운 정수 개로 나눈 등간격
 - 상판: 경간마다 템플릿 상판을 진행 방향으로 (경간 / L0) 만큼 늘리고 선형을 따라 휘어 배치
 - 교각: 경간 이음부(교대 제외)마다 접선 방향으로 그대로 배치, 기둥 바닥만 지반 아래까지 연장
-- 교대: 코드에서 생성 (받침부 + 흉벽 + 날개벽). 날개벽은 노반 끝에 맞춰 뒤쪽 성토부로 이어짐
-- 교량 아래 지형은 깎지 않음 (코리더 교량 구간에는 사면이 없음)
+- 교대: 코드에서 생성 (받침부 + 흉벽 + 날개벽). 날개벽은 노반 끝에 맞춰 원추형 사면 꼭대기 선까지
+- 본선 토공은 교대 뒤 setback 지점에서 끝나고, 그 앞은 원추형 사면(corridor/abutment_cone.py)이 감쌈
+- 교량 아래 지형은 원추형 사면 범위만 깎음
 
 트랙 좌표 z 는 레일면 표고입니다. 세그먼트 객체는 레일면 아래 config.RAIL_TO_FORMATION_M 만큼
 내려 배치되므로(freeobj Y), 템플릿 정점의 높이에 그 값을 더해 맞춥니다.
@@ -237,24 +238,42 @@ def _box(x0, x1, y0, y1, z0, z1):
 class BridgeBuilder:
     """교량 목록 → 배치 단위 → 세계좌표 메쉬"""
 
-    def __init__(self, template, spec, path, structure_list, ground_fn=None, formation_half_width=None):
+    def __init__(self, template, spec, path, structure_list, ground_fn=None, formation_half_width=None,
+                 fill_ratio=1.8):
         self.template = template
         self.spec = spec
         self.path = path
         self.ground_fn = ground_fn
         self.half_width = max(template.deck_half_width, formation_half_width or 0.0)
         self.height = config.RAIL_TO_FORMATION_M
+        # 교대 뒤로 물린 토공 끝(원추형 사면의 꼭대기 선): 교대 앞면(+1 m)에서 사면이
+        # 받침면보다 0.5 m 낮아지도록 성토 기울기로 역산
+        drop = (template.deck_bottom - 0.5) - (-self.height)
+        self.setback = max(2.0, -drop * fill_ratio - 1.0) if spec.abutment else 0.0
         lo, hi = path.s[0], path.s[-1]
         self.pieces = []
         for name, s, e in structure_list.get("bridge", []):
             s, e = max(float(s), lo), min(float(e), hi)
             self.pieces += layout_bridge(name, s, e, spec.span, spec.abutment)
 
-    def abutment_xy(self):
-        stations = [p.station for p in self.pieces if p.kind == "abutment"]
-        if not stations:
-            return np.zeros((0, 2))
-        return self.path.frames(stations)[0][:, :2]
+    def abutment_crests(self):
+        """교대마다 원추형 사면 꼭대기 선 위치: [(측점, xy (2,), 교량 쪽 수평 방향 (2,))]"""
+        out = []
+        for p in self.pieces:
+            if p.kind != "abutment":
+                continue
+            st = p.station - p.direction * self.setback
+            pos, tan = self.path.frames([st])
+            out.append((st, pos[0, :2], tan[0] * p.direction))
+        return out
+
+    def corridor_structures(self, structure_list):
+        """본선 코리더용 구조물 목록: 교대 쪽 토공 끝을 setback 만큼 물림 (그 사이는 노반만)"""
+        if self.setback <= 0:
+            return structure_list
+        out = dict(structure_list)
+        out["bridge"] = [(n, s - self.setback, e + self.setback) for n, s, e in structure_list.get("bridge", [])]
+        return out
 
     # 세그먼트 소유: 조각 위치를 포함하는 세그먼트 중 중심이 가장 가까운 곳 하나
     def assign_segments(self, boxes, centers):
@@ -328,15 +347,16 @@ class BridgeBuilder:
         return out
 
     def _abutment(self, piece):
-        """받침부(교량 쪽) + 흉벽(노반 높이) + 양쪽 날개벽(성토부로 3 m)"""
+        """받침부(교량 쪽) + 흉벽(노반 높이) + 양쪽 날개벽(원추형 사면 꼭대기 선까지)"""
         t = self.template
         origin, tangent = self.path.frames([piece.station])
         tangent = tangent[0] * piece.direction
         w = self.half_width
         seat = t.deck_bottom
         top = -self.height  # 노반면
+        back = -max(self.setback, 3.0)
         g = self._ground(np.vstack([origin[:, :2], _place(
-            np.array([[-w, 0, -4.5], [w, 0, -4.5], [-w, 0, 1.0], [w, 0, 1.0]]),
+            np.array([[-w, 0, back], [w, 0, back], [-w, 0, 1.0], [w, 0, 1.0]]),
             origin[0], tangent, self.height)[:, :2]]))
         g = g[np.isfinite(g)]
         bottom = seat - 1.0
@@ -344,8 +364,8 @@ class BridgeBuilder:
             bottom = min(float(g.min()) - config.BRIDGE_FOOTING_EMBED_M - origin[0, 2] - self.height, bottom)
         boxes = [_box(-w, w, bottom, seat, -0.5, 1.0),           # 받침부
                  _box(-w, w, bottom, top, -1.5, -0.5),           # 흉벽
-                 _box(-w, -w + 0.5, bottom, top, -4.5, -1.5),    # 날개벽 좌
-                 _box(w - 0.5, w, bottom, top, -4.5, -1.5)]      # 날개벽 우
+                 _box(-w, -w + 0.5, bottom, top, back, -1.5),    # 날개벽 좌
+                 _box(w - 0.5, w, bottom, top, back, -1.5)]      # 날개벽 우
         verts, faces, off = [], [], 0
         for v, f in boxes:
             verts.append(v)
@@ -378,7 +398,8 @@ class BridgeBuilder:
         return merged
 
 
-def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, formation_half_width=None):
+def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, formation_half_width=None,
+                          fill_ratio=1.8):
     """설정과 본선 선형으로 BridgeBuilder 생성 (교량 생성이 꺼져 있거나 교량이 없으면 None)"""
     if spec is None or not spec.enabled or not structure_list.get("bridge"):
         return None
@@ -386,58 +407,10 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
     template = BridgeTemplate.load(spec.template_path, spec.block_length)
     rails = [r for r in alignment.raildata if r]
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
-    builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width)
+    builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width, fill_ratio)
     n_deck = sum(p.kind == "deck" for p in builder.pieces)
     n_pier = sum(p.kind == "pier" for p in builder.pieces)
     logging.info(f"교량: {len(structure_list['bridge'])}개, 경간 {n_deck}개, 교각 {n_pier}개 "
                  f"(템플릿 상판 {len(template.deck)}개 / 교각 {len(template.pier)}개 메쉬)")
     return builder
 
-
-def _slope_sections(mesh):
-    """사면 격자 메쉬 → 측점별 단면 점열 (노반 끝 → 사면 끝), (n, k, 3)"""
-    pts = np.asarray(mesh.points, dtype=np.float64)
-    col = np.asarray(mesh.point_data["slope_col"])
-    k = int(col.max()) + 1
-    return pts.reshape(k, -1, 3).transpose(1, 0, 2)
-
-
-def embankment_end_caps(slope_lefts, slope_rights, abutment_xy, tol=5.0):
-    """교대에 닿는 성토 사면 끝의 단면을 막는 면 (지형이 사면 끝까지 잘려 생기는 구멍 방지)
-
-    사면 쌍의 첫/끝 측점 단면 중, 노반 끝 중앙이 교대 위치에서 tol(m) 안이고
-    양쪽 모두 성토(사면 끝이 노반 끝보다 낮음)인 단면만 막습니다.
-    반환: [(vertices (m,3), faces (t,3))]
-    """
-    abutment_xy = np.asarray(abutment_xy, dtype=np.float64).reshape(-1, 2)
-    caps = []
-    if not len(abutment_xy):
-        return caps
-    for left, right in zip(slope_lefts, slope_rights):
-        if len(left.points) == 0 or len(right.points) == 0:
-            continue
-        try:
-            sl, sr = _slope_sections(left), _slope_sections(right)
-        except (KeyError, ValueError):
-            continue
-        if len(sl) != len(sr):
-            continue
-        for j in (0, len(sl) - 1):
-            cl, cr = sl[j], sr[j]
-            mid = (cl[0, :2] + cr[0, :2]) / 2
-            if np.min(np.hypot(*(abutment_xy - mid).T)) > tol:
-                continue
-            if not (cl[-1, 2] < cl[0, 2] - 0.1 and cr[-1, 2] < cr[0, 2] - 0.1):
-                continue
-            ring = [p for p in cl[::-1]] + [p for p in cr]
-            dedup = [ring[0]]
-            for p in ring[1:]:
-                if np.linalg.norm(p - dedup[-1]) > 1e-6:
-                    dedup.append(p)
-            if len(dedup) < 3:
-                continue
-            base = (dedup[0] + dedup[-1]) / 2   # 양쪽 사면 끝 사이 지반선 중앙 → 부채꼴
-            verts = np.vstack([base] + dedup)
-            faces = np.array([(0, i, i + 1) for i in range(1, len(dedup))], dtype=np.int64)
-            caps.append((verts, faces))
-    return caps

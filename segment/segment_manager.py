@@ -1,6 +1,7 @@
 import os
 
 import meshio
+from shapely.ops import unary_union
 import numpy as np
 
 import config
@@ -12,7 +13,8 @@ from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
-from structure.bridge import embankment_end_caps
+from corridor.abutment_cone import cones_at_abutments
+from terrain.terrain_modifyer import TerrainModifier
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from terrain.terrain_builder import TerrainBuilder
@@ -20,7 +22,8 @@ from terrain.terrain_builder import TerrainBuilder
 
 class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
+                 main_structure_list=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -33,6 +36,8 @@ class SegmentProcessor:
         self.elevation_offset = elevation_offset
         self.bridge_builder = bridge_builder
         self.bridge_pieces = bridge_pieces or []
+        # 본선(첫 트랙)용 구조물 목록: 교대 쪽 토공 끝을 원추형 사면 자리만큼 물린 것
+        self.main_structure_list = main_structure_list or structure_list
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -46,12 +51,13 @@ class SegmentProcessor:
         all_slope_lefts = []
         all_slope_rights = []
         slope_owners = []  # 각 사면(좌/우 쌍)이 속한 트랙 번호 (track_meshes 인덱스)
+        main_slopes = []   # 본선 사면 쌍 인덱스 (원추형 사면 대상)
         track_meshes = []  # 시각화/저장용
 
         #트랙별 순회
         track_names = []
         if self.tracks:
-            for alignment in self.tracks:
+            for track_idx, alignment in enumerate(self.tracks):
                 track_no = next((rail.railindex for rail in alignment.raildata if rail), None) #선로번호 가져오기
                 track_name = alignment.name #선로명
                 track_rails = [(rail.station, rail.coord.x,rail.coord.y, rail.coord.z) for rail in alignment.raildata] #vector3객체를 x,y,z튜플로 변환
@@ -73,8 +79,11 @@ class SegmentProcessor:
                     label = track_name if len(runs) == 1 else f"{track_name} #{run_no}"
                     track_coords = [(x, y, z) for (station, x, y, z) in run]
                     track_stations = [station for (station, x, y, z) in run]
+                    structures = self.main_structure_list if track_idx == 0 else self.structure_list
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, label, track_stations, track_coords, terrain_mesh)
+                        idx, label, track_stations, track_coords, terrain_mesh, structures)
+                    if track_idx == 0:
+                        main_slopes.extend(range(len(all_slope_lefts), len(all_slope_lefts) + len(slope_lefts)))
                     slope_owners.extend([len(track_meshes)] * len(slope_lefts))
                     track_meshes.append(track_mesh)
                     # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
@@ -86,6 +95,17 @@ class SegmentProcessor:
             footprints = [track_footprint(tm) for tm in track_meshes]
             all_slope_lefts, _ = trim_slopes_against_tracks(all_slope_lefts, slope_owners, footprints)
             all_slope_rights, _ = trim_slopes_against_tracks(all_slope_rights, slope_owners, footprints)
+
+        # ── 2-2. 교대 주변 원추형 사면 (본선 토공 끝이 교대 꼭대기 선에 닿는 곳) ──
+        cones = []
+        if self.bridge_builder is not None and main_slopes:
+            ground_fn = _terrain_sampler(terrain_mesh)
+            cones = cones_at_abutments(self.section,
+                                       [all_slope_lefts[i] for i in main_slopes],
+                                       [all_slope_rights[i] for i in main_slopes],
+                                       self.bridge_builder.abutment_crests(), ground_fn)
+            if cones:
+                logging.info(f"Segment {idx} 교대 원추형 사면 {len(cones)}개 생성")
 
         if not all_slope_lefts:
             logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
@@ -100,18 +120,17 @@ class SegmentProcessor:
                 idx, all_slope_lefts, all_slope_rights, terrain_mesh
             )
 
-        # ── 3-1. 교량 (지형은 깎지 않음, 자체 UV/재질 유지) ───────
+        if cones:  # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 합쳐서 1회
+            clipped_terrain = TerrainModifier(clipped_terrain).clip(unary_union([p for _, p in cones]))
+        cone_meshes = [m for m, _ in cones]
+
+        # ── 3-1. 교량 (지형은 원추형 사면 범위만 깎음, 자체 UV/재질 유지) ───────
         bridge_meshes, bridge_parts = [], []
         if self.bridge_builder is not None and self.bridge_pieces:
             for kind, part in self.bridge_builder.build(self.bridge_pieces):
                 bridge_meshes.append(meshio.Mesh(part.vertices.copy(), [("triangle", part.faces)]))
                 bridge_parts.append((kind, part))
             logging.info(f"Segment {idx} 교량 부재 {len(self.bridge_pieces)}개 배치")
-        end_caps = []
-        if self.bridge_builder is not None and fixed_slope_lefts:
-            for v, f in embankment_end_caps(fixed_slope_lefts, fixed_slope_rights,
-                                            self.bridge_builder.abutment_xy()):
-                end_caps.append(meshio.Mesh(v, [("triangle", f)]))
 
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
@@ -135,9 +154,7 @@ class SegmentProcessor:
             fixed_slope_rights = [MeshUVMapper(sr).generate_tiling_uv(tile_size_meters=1) for sr in
                                   fixed_slope_rights]
             track_meshes = [MeshUVMapper(tm).generate_tiling_uv(tile_size_meters=1) for tm in track_meshes]
-        for c in end_caps:  # 수직면이므로 (수평 거리, 높이)로 1 m 타일링
-            p = np.asarray(c.points)
-            c.point_data["uv"] = np.column_stack([np.hypot(*(p[:, :2] - p[0, :2]).T), p[:, 2] - p[:, 2].min()])
+        cone_meshes = [MeshUVMapper(c).generate_tiling_uv(tile_size_meters=1) for c in cone_meshes]
 
         # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
         current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
@@ -148,7 +165,7 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).translate(current_center) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).translate(current_center) for bm in bridge_meshes]
-        end_caps = [MeshModifier(c).translate(current_center) for c in end_caps]
+        cone_meshes = [MeshModifier(c).translate(current_center) for c in cone_meshes]
 
         logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -217,7 +234,7 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).rotate_z(rotation_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).rotate_z(rotation_angle) for bm in bridge_meshes]
-        end_caps = [MeshModifier(c).rotate_z(rotation_angle) for c in end_caps]
+        cone_meshes = [MeshModifier(c).rotate_z(rotation_angle) for c in cone_meshes]
 
         logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -256,7 +273,7 @@ class SegmentProcessor:
         fixed_slope_lefts = [MeshModifier(sl).rotate_x(pitch_angle) for sl in fixed_slope_lefts]
         fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).rotate_x(pitch_angle) for bm in bridge_meshes]
-        end_caps = [MeshModifier(c).rotate_x(pitch_angle) for c in end_caps]
+        cone_meshes = [MeshModifier(c).rotate_x(pitch_angle) for c in cone_meshes]
 
         logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -274,8 +291,8 @@ class SegmentProcessor:
             save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
         for i, sr in enumerate(fixed_slope_rights, start=1):
             save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
-        for i, c in enumerate(end_caps, start=1):
-            save_items.append((c.points, c.cells[0].data, "green", f"Slope Cap {i}", c.point_data.get("uv", None)))
+        for i, c in enumerate(cone_meshes, start=1):
+            save_items.append((c.points, c.cells[0].data, "green", f"Slope Cone {i}", c.point_data.get("uv", None)))
         for i, (bm, (kind, part)) in enumerate(zip(bridge_meshes, bridge_parts), start=1):
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
             save_items.append((bm.points, part.faces, "gray", f"Bridge {kind} {i}", part.uv, material))
@@ -314,16 +331,24 @@ class SegmentProcessor:
 
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
-    def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh):
+    def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh, structure_list=None):
         """
         단일 트랙을 코리더로 만들어 트랙 메쉬와 토공 구간별 사면을 반환.
         지형 생성/클리핑은 하지 않음 (process_segment에서 통합 처리).
         반환: (track_mesh, slope_lefts, slope_rights)
         """
-        corridor = TrackCorridor(label, stations, seg_coords, self.structure_list,
+        corridor = TrackCorridor(label, stations, seg_coords, structure_list or self.structure_list,
                                  self.track_width, self.section, terrain_mesh)
         kinds = ", ".join(f"{r.kind} {r.start:.0f}~{r.end:.0f}" for r in corridor.ranges)
         logging.info(f"Segment {idx} [{label}] 코리더 구간: {kinds}")
         track_mesh, slope_lefts, slope_rights = corridor.build()
         logging.info(f"Segment {idx} [{label}] 토공 사면 {len(slope_lefts)}쌍 생성")
         return track_mesh, slope_lefts, slope_rights
+
+
+def _terrain_sampler(terrain_mesh):
+    """지형 메쉬 (x, y) → 높이 (선형 보간, 밖은 nan)"""
+    from scipy.interpolate import LinearNDInterpolator
+    pts = np.asarray(terrain_mesh.points, dtype=np.float64)
+    interp = LinearNDInterpolator(pts[:, :2], pts[:, 2])
+    return lambda xy: interp(np.asarray(xy, dtype=np.float64))
