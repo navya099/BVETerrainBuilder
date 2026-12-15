@@ -287,15 +287,36 @@ def test_option_dialog_updates_settings(make_gui):
 def test_option_dialog_ditch_toggle(make_gui):
     gui = make_gui()
     win, e, combo, apply_btn = _open_option_window(gui)
-    # 기본값: 측구 미생성 → 치수 입력 비활성
-    assert e["ditch_width"].instate(["disabled"]) and e["ditch_depth"].instate(["disabled"])
+    ditch_keys = ["ditch_offset", "ditch_offset_slope", "ditch_inner_wall", "ditch_width", "ditch_outer_wall",
+                  "ditch_depth", "ditch_outer_rise"]
+    # 기본값: 측구 미생성 → 치수 입력 비활성, 상세 "A" 기본 치수 표시
+    assert all(e[k].instate(["disabled"]) for k in ditch_keys)
+    assert [e[k].get() for k in ditch_keys] == ["0.0", "-3.0", "0.2", "0.6", "0.3", "0.5", "0.7"]
     win.ditch_var.set(True)
     gui.root.update()
-    assert not e["ditch_width"].instate(["disabled"])
-    _set_entry(e["ditch_width"], "0.8")
-    _set_entry(e["ditch_depth"], "0.4")
+    assert not any(e[k].instate(["disabled"]) for k in ditch_keys)
+    for k, v in zip(ditch_keys, ["0.5", "-4", "0.25", "0.8", "0.35", "0.4", "1.0"]):
+        _set_entry(e[k], v)
+    _set_entry(e["formation_slope"], "-3")
     apply_btn.invoke()
-    assert (gui.section.ditch, gui.section.ditch_width, gui.section.ditch_depth) == (True, 0.8, 0.4)
+    assert gui.section == CrossSectionSpec(
+        formation_slope=-3.0, ditch=True, ditch_offset=0.5, ditch_offset_slope=-4.0, ditch_inner_wall=0.25,
+        ditch_width=0.8, ditch_outer_wall=0.35, ditch_depth=0.4, ditch_outer_rise=1.0)
+
+
+def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    win.ditch_var.set(True)
+    gui.root.update()
+    _set_entry(e["ditch_outer_wall"], "-0.3")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+    win.ditch_var.set(False)  # 측구를 끄면 측구 칸은 검사하지 않고 이전 값 유지
+    gui.root.update()
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.section == CrossSectionSpec()
 
 
 def test_option_dialog_single_track_resets_distance(make_gui):
@@ -330,7 +351,7 @@ def test_option_dialog_invalid_later_field_changes_nothing(make_gui, dialogs):
 
 
 @pytest.mark.parametrize("field, value", [("track_width", "0"), ("cut_ratio", "-1.5"), ("fill_ratio", "0"),
-                                          ("bench_width", "-1"), ("bench_height", "0")])
+                                          ("bench_width", "-1"), ("bench_height", "0"), ("formation_slope", "30")])
 def test_option_dialog_rejects_non_positive(make_gui, dialogs, field, value):
     gui = make_gui()
     win, e, combo, apply_btn = _open_option_window(gui)

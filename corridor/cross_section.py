@@ -1,10 +1,13 @@
-"""토공 표준횡단: 절토/성토 사면, 소단, 측구
+"""토공 표준횡단: 노반 기울기, 절토/성토 사면, 소단, 측구
 
 BenchedSlope 는 MyAlignment 서브어셈블리로, 노반 끝(힌지)에서 지형과 만날 때까지
 사면(1:n, 소단 설치 높이마다) → 소단(수평) → 사면 … 을 이어 갑니다.
 - 힌지 위치의 지반이 노반보다 높으면 절토(위로), 낮으면 성토(아래로)
-- 절토 구간에서 측구를 켜면 노반 끝에 U형 측구를 두고 그 바깥에서 절토 사면을 시작
+- 절토 구간에서 측구를 켜면 노반 끝 바깥에 U형 측구를 두고, 바깥 벽 윗면에서 절토 사면을 시작
+  (표준횡단도 상세 "A": 노반 끝–측구 어깨, 안쪽 벽, 수로, 바깥 벽. 안쪽/바깥 벽 높이가 다를 수 있음)
+  측구 바깥 벽 윗면이 지반보다 높으면 그 점에서 성토 기울기로 내려가 지반과 만남
 - 지형과 만나지 못하면(지형 밖) 소단 설치 높이 한 단만큼의 사면을 두고 is_parametric=False 로 표시
+- 지형 메쉬에는 보이는 윗면만 필요하므로 측구 콘크리트 기초·뒤채움은 그리지 않음
 """
 from __future__ import annotations
 
@@ -23,18 +26,24 @@ _MAX_HEIGHT_M = 300.0  # 이 높이까지 지형과 만나지 않으면 미교�
 
 @dataclass(frozen=True)
 class CrossSectionSpec:
-    """UI 옵션의 토공 표준횡단 설정"""
+    """UI 옵션의 토공 표준횡단 설정 (길이 m, 기울기 %는 바깥쪽으로 올라가면 +)"""
     cut_ratio: float = 1.5  # 절토 사면 기울기 1:n
     fill_ratio: float = 1.8  # 성토 사면 기울기 1:n
-    bench_width: float = 1.0  # 소단 폭 (m), 0이면 소단 없음
-    bench_height: float = 5.0  # 소단 설치 높이 간격 (m)
+    bench_width: float = 1.0  # 소단 폭, 0이면 소단 없음
+    bench_height: float = 5.0  # 소단 설치 높이 간격
+    formation_slope: float = 0.0  # 노반 횡단 기울기 (%), 중심에서 바깥쪽. 예: -3 = 바깥쪽 3% 내리막
     ditch: bool = False  # 절토 구간 측구 생성
-    ditch_width: float = 0.6  # 측구 폭 (m)
-    ditch_depth: float = 0.5  # 측구 깊이 (m)
+    ditch_offset: float = 0.0  # 노반 끝 ~ 측구 안쪽 벽 거리 (어깨)
+    ditch_offset_slope: float = -3.0  # 어깨 기울기 (%)
+    ditch_inner_wall: float = 0.2  # 안쪽(선로 쪽) 벽 두께
+    ditch_width: float = 0.6  # 수로 폭
+    ditch_outer_wall: float = 0.3  # 바깥(사면 쪽) 벽 두께
+    ditch_depth: float = 0.5  # 수로 깊이: 안쪽 벽 윗면 ~ 수로 바닥 (상세 "A"의 H3)
+    ditch_outer_rise: float = 0.7  # 바깥 벽 윗면이 안쪽 벽 윗면보다 높은 값 (H1 - H2)
 
     def validate(self):
-        if not all(math.isfinite(v) for v in (self.cut_ratio, self.fill_ratio, self.bench_width,
-                                              self.bench_height, self.ditch_width, self.ditch_depth)):
+        values = [getattr(self, f) for f in self.__dataclass_fields__ if f != "ditch"]
+        if not all(math.isfinite(v) for v in values):
             raise ValueError("표준횡단 값은 유한한 숫자여야 합니다.")
         if self.cut_ratio <= 0 or self.fill_ratio <= 0:
             raise ValueError("사면 기울기는 0보다 커야 합니다.")
@@ -42,14 +51,25 @@ class CrossSectionSpec:
             raise ValueError("소단 폭은 0 이상이어야 합니다.")
         if self.bench_height <= 0:
             raise ValueError("소단 설치 높이는 0보다 커야 합니다.")
-        if self.ditch and (self.ditch_width <= 0 or self.ditch_depth <= 0):
-            raise ValueError("측구 폭과 깊이는 0보다 커야 합니다.")
+        if abs(self.formation_slope) > 20:
+            raise ValueError("노반 기울기는 -20% ~ 20% 범위여야 합니다.")
+        if self.ditch:
+            if self.ditch_width <= 0 or self.ditch_depth <= 0:
+                raise ValueError("측구 수로 폭과 깊이는 0보다 커야 합니다.")
+            if min(self.ditch_offset, self.ditch_inner_wall, self.ditch_outer_wall, self.ditch_outer_rise) < 0:
+                raise ValueError("측구 어깨 거리, 벽 두께, 바깥 벽 추가 높이는 0 이상이어야 합니다.")
+            if abs(self.ditch_offset_slope) > 20:
+                raise ValueError("측구 어깨 기울기는 -20% ~ 20% 범위여야 합니다.")
         return self
 
     def describe(self):
-        text = (f"절토 1:{self.cut_ratio}, 성토 1:{self.fill_ratio}, "
+        text = (f"노반 {self.formation_slope:+g}%, 절토 1:{self.cut_ratio}, 성토 1:{self.fill_ratio}, "
                 f"소단 폭 {self.bench_width}m / 높이 {self.bench_height}m마다")
-        return text + (f", 측구 {self.ditch_width}×{self.ditch_depth}m" if self.ditch else ", 측구 없음")
+        if not self.ditch:
+            return text + ", 측구 없음"
+        return text + (f", 측구 어깨 {self.ditch_offset}m({self.ditch_offset_slope:+g}%) "
+                       f"벽 {self.ditch_inner_wall}/{self.ditch_outer_wall}m 수로 {self.ditch_width}×{self.ditch_depth}m "
+                       f"바깥 벽 +{self.ditch_outer_rise}m")
 
 
 def _cross(ax, az, bx, bz):
@@ -100,19 +120,42 @@ def benched_profile(spec: CrossSectionSpec, ground, max_height=_MAX_HEIGHT_M):
     return result
 
 
+def ditch_points(spec):
+    """측구 윗면 꺾은점 (힌지 (0,0) 다음부터, 마지막 = 바깥 벽 윗면 바깥 끝)"""
+    pts, d, z = [], 0.0, 0.0
+
+    def add(nd, nz, code):
+        nonlocal d, z
+        if abs(nd - d) > _EPS or abs(nz - z) > _EPS:
+            pts.append((nd, nz, code))
+        d, z = nd, nz
+
+    add(spec.ditch_offset, spec.ditch_offset * spec.ditch_offset_slope / 100, PointCode.HINGE_POINT)
+    top = z
+    add(d + spec.ditch_inner_wall, top, PointCode.HINGE_POINT)  # 안쪽 벽 윗면
+    add(d, top - spec.ditch_depth, PointCode.DITCH_INNER)
+    add(d + spec.ditch_width, top - spec.ditch_depth, PointCode.DITCH_BOTTOM)
+    add(d, top + spec.ditch_outer_rise, PointCode.DITCH_OUTER)
+    add(d + spec.ditch_outer_wall, z, PointCode.DITCH_OUTER)  # 바깥 벽 윗면
+    return pts
+
+
 def _start_points(spec, cut):
     points = [(0.0, 0.0, PointCode.HINGE_POINT)]
     if cut and spec.ditch:
-        w, h = spec.ditch_width, spec.ditch_depth
-        points += [(0.0, -h, PointCode.DITCH_INNER), (w, -h, PointCode.DITCH_BOTTOM), (w, 0.0, PointCode.DITCH_OUTER)]
+        points += ditch_points(spec)
     return points
 
 
 def _walk(spec, ground, cut, max_height):
     points = _start_points(spec, cut)
-    ratio = spec.cut_ratio if cut else spec.fill_ratio
-    up = 1.0 if cut else -1.0
-    d, z, climbed = points[-1][0], 0.0, 0.0
+    d, z = points[-1][0], points[-1][1]
+    ratio, up = (spec.cut_ratio, 1.0) if cut else (spec.fill_ratio, -1.0)
+    if cut and spec.ditch:
+        ground_here = _ground_at(ground, d)
+        if ground_here is not None and ground_here < z - _EPS:
+            ratio, up = spec.fill_ratio, -1.0  # 측구 바깥 벽이 지반보다 높음 → 내려가서 만남
+    start, climbed = (d, z), 0.0
     while climbed < max_height - _EPS:
         h = min(spec.bench_height, max_height - climbed)
         pieces = [(d + ratio * h, z + up * h)]
@@ -129,8 +172,7 @@ def _walk(spec, ground, cut, max_height):
         climbed += h
     # 미교차: 소단 설치 높이 한 단만큼의 사면 (코리더에서 이웃 측점 단면으로 대체)
     points = _start_points(spec, cut)
-    d = points[-1][0]
-    points.append((d + ratio * spec.bench_height, up * spec.bench_height, PointCode.CATCH_POINT))
+    points.append((start[0] + ratio * spec.bench_height, start[1] + up * spec.bench_height, PointCode.CATCH_POINT))
     return points, False, cut
 
 

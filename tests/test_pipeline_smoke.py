@@ -143,8 +143,8 @@ def test_pipeline_with_bveparser_outputs(pipeline_workspace, tmp_path):
 
     def centers(body):
         v = np.array([[float(t) for t in l.split(",")[1:4]] for l in body.splitlines() if l.startswith("AddVertex")])
-        n = len(v) // 2
-        return (v[:n] + v[n:]) / 2
+        n = len(v) // 3  # 트랙 메쉬 = 좌측 n · 중심 n · 우측 n
+        return v[n:2 * n]
 
     main_c, side_c = centers(tracks["Track 자선"]), centers(tracks["Track 선로1"])
     # 병행 선로는 자선에서 4.3 m 떨어져 있어야 함 (좌표를 그대로 사용)

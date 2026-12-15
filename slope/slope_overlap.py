@@ -12,18 +12,16 @@ import shapely
 from shapely import LineString, Point, Polygon
 
 import config
-from corridor.track_corridor import slope_grid_mesh
+from corridor.track_corridor import slope_grid_mesh, track_columns
 
 
 def track_footprint(track_mesh):
-    """트랙 메쉬(좌측 n점 + 우측 n점)의 평면 외곽 폴리곤과 중심선 좌표"""
-    pts = np.asarray(track_mesh.points, dtype=np.float64)
-    n = len(pts) // 2
-    left, right = pts[:n], pts[n:]
+    """트랙 메쉬의 평면 외곽 폴리곤과 중심선 좌표"""
+    left, center, right = track_columns(track_mesh)
     poly = Polygon(np.vstack([left[:, :2], right[::-1, :2]]))
     if not poly.is_valid:
         poly = poly.buffer(0)
-    return poly, (left + right) / 2
+    return poly, center
 
 
 def _slope_columns(slope):

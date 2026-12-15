@@ -7,7 +7,7 @@ pytest.importorskip("myalignment")
 
 from corridor.cross_section import CrossSectionSpec, benched_profile  # noqa: E402
 from corridor.track_corridor import (BRIDGE, EARTHWORK, TUNNEL, TrackCorridor, classify_ranges,  # noqa: E402
-                                     slope_edge_and_daylight, slope_grid_mesh)
+                                     slope_edge_and_daylight, slope_grid_mesh, track_columns)
 
 PLAIN = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0)  # 소단 없는 1:1.5 단일 사면
 
@@ -62,11 +62,13 @@ def test_slope_reaches_flat_ground_at_slope_ratio(track_z, expected_dz):
         np.testing.assert_allclose(edge[:, 1], sign * 2.0, atol=1e-6)
         np.testing.assert_allclose(day[:, 2] - edge[:, 2], expected_dz, atol=1e-6)
         np.testing.assert_allclose(np.abs(day[:, 1] - edge[:, 1]), 15.0, atol=1e-6)  # 1:1.5 × 10 m
-    # 트랙: 좌/우 가장자리 = 중심 ±2 m, 점 순서 = 좌 n + 우 n
-    n = len(track.points) // 2
-    np.testing.assert_allclose(track.points[:n, 1], 2.0)
-    np.testing.assert_allclose(track.points[n:, 1], -2.0)
-    assert len(track.cells[0].data) == 2 * (n - 1)
+    # 트랙: 좌/우 가장자리 = 중심 ±2 m, 점 순서 = 좌 n + 중심 n + 우 n
+    left, center, right = track_columns(track)
+    np.testing.assert_allclose(left[:, 1], 2.0)
+    np.testing.assert_allclose(center[:, 1], 0.0)
+    np.testing.assert_allclose(right[:, 1], -2.0)
+    np.testing.assert_allclose(track.points[:, 2], track_z)  # 노반 기울기 0 → 수평
+    assert len(track.cells[0].data) == 4 * (len(left) - 1)
 
 
 def test_structure_region_has_no_slope_and_boundaries_are_exact():
@@ -128,10 +130,31 @@ def test_benched_profile_daylight_on_bench():
     assert _profile(CrossSectionSpec(), 5.0) == ([(0, 0), (7.5, 5)], True, True)
 
 
-def test_benched_profile_ditch_only_in_cut():
-    spec = CrossSectionSpec(ditch=True, ditch_width=0.6, ditch_depth=0.5)
-    assert _profile(spec, 3.0) == ([(0, 0), (0, -0.5), (0.6, -0.5), (0.6, 0), (5.1, 3)], True, True)
-    assert _profile(spec, -3.0) == ([(0, 0), (5.4, -3)], True, False)  # 성토는 측구 없음
+SIMPLE_DITCH = CrossSectionSpec(ditch=True, ditch_inner_wall=0, ditch_outer_wall=0, ditch_outer_rise=0)
+
+
+def test_benched_profile_simple_ditch_only_in_cut():
+    assert _profile(SIMPLE_DITCH, 3.0) == ([(0, 0), (0, -0.5), (0.6, -0.5), (0.6, 0), (5.1, 3)], True, True)
+    assert _profile(SIMPLE_DITCH, -3.0) == ([(0, 0), (5.4, -3)], True, False)  # 성토는 측구 없음
+
+
+def test_benched_profile_detail_a_ditch():
+    # 표준횡단도 상세 "A": 안쪽 벽 0.2, 수로 0.6×0.5, 바깥 벽 0.3 이고 노반보다 0.7 높음
+    spec = CrossSectionSpec(ditch=True)
+    pts, hit, cut = _profile(spec, 3.0)
+    assert hit and cut
+    assert pts == [(0, 0), (0.2, 0), (0.2, -0.5), (0.8, -0.5), (0.8, 0.7), (1.1, 0.7), (4.55, 3)]
+    # 어깨 0.5 m (-3%) 뒤에 측구
+    pts, _, _ = _profile(CrossSectionSpec(ditch=True, ditch_offset=0.5), 3.0)
+    assert pts[:3] == [(0, 0), (0.5, -0.015), (0.7, -0.015)]
+    assert pts[5:7] == [(1.3, 0.685), (1.6, 0.685)]
+
+
+def test_benched_profile_ditch_wall_above_ground_goes_down():
+    # 지반(0.3)이 바깥 벽 윗면(0.7)보다 낮으면 벽 윗면에서 성토 기울기로 내려가 만남
+    pts, hit, cut = _profile(CrossSectionSpec(ditch=True), 0.3)
+    assert hit and cut
+    assert pts[-2:] == [(1.1, 0.7), (1.82, 0.3)]
 
 
 def test_benched_profile_without_ground_is_marked_missed():
@@ -170,7 +193,21 @@ def test_slope_grid_mesh_pads_sections_with_fewer_points():
 def test_cross_section_spec_validation():
     CrossSectionSpec().validate()
     for bad in (dict(cut_ratio=0), dict(fill_ratio=-1), dict(bench_width=-0.1), dict(bench_height=0),
-                dict(ditch=True, ditch_depth=0)):
+                dict(ditch=True, ditch_depth=0), dict(ditch=True, ditch_outer_wall=-0.1),
+                dict(formation_slope=25)):
         with pytest.raises(ValueError):
             CrossSectionSpec(**bad).validate()
     CrossSectionSpec(ditch=False, ditch_depth=0).validate()  # 측구를 안 쓰면 치수는 검사 안 함
+
+
+def test_formation_slope_lowers_edges_and_slope_starts_there():
+    stations, coords = _straight(10.0)
+    spec = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0, formation_slope=-3.0)
+    track, lefts, _ = TrackCorridor("T", stations, coords, {}, 4.0, spec, flat_terrain(), tin_radius=150).build()
+    left, center, right = track_columns(track)
+    np.testing.assert_allclose(center[:, 2], 10.0)
+    np.testing.assert_allclose(left[:, 2], 10.0 - 0.06, atol=1e-9)  # 반폭 2 m × 3%
+    np.testing.assert_allclose(right[:, 2], 10.0 - 0.06, atol=1e-9)
+    edge, day = slope_edge_and_daylight(lefts[0])
+    np.testing.assert_allclose(edge, left)
+    np.testing.assert_allclose(day[:, 1] - edge[:, 1], 1.5 * 9.94, atol=1e-6)
