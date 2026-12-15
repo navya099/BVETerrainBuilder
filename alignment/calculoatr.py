@@ -55,6 +55,7 @@ class AlignmentCalculator:
         for al in alignments:
             if al.name == '자선':
                 continue  # 자선 스킵
+            al.raildata = self.densify_rails(al.raildata)
             for rail in al.raildata:
                 mainrail = self._find_nearest_rail(main_rails, main_stations, rail.station)
                 if mainrail is None:
@@ -72,6 +73,33 @@ class AlignmentCalculator:
                 rail.coord = Vector3(newcoord[0], newcoord[1], new_z)
             al.compute_directions_for_alignment()
         return alignments
+
+    @staticmethod
+    def densify_rails(raildata, step=25.0):
+        """같은 선로번호의 연속된 .rail 사이를 step 간격으로 채움
+
+        BVE는 두 .rail 명령 사이의 선로 위치(x, y)를 선형 보간합니다.
+        기존에는 .rail 명령이 있는 측점에만 점이 생겨, 명령이 띄엄띄엄 있으면
+        곡선 구간에서 병행 선로가 직선(현)으로 이어졌습니다.
+        .railend 뒤나 선로번호가 바뀌는 곳은 이어지지 않으므로 채우지 않습니다.
+        """
+        out = []
+        for i, r0 in enumerate(raildata):
+            out.append(r0)
+            if i + 1 >= len(raildata):
+                break
+            r1 = raildata[i + 1]
+            gap = r1.station - r0.station
+            if r0.is_end or r0.railindex != r1.railindex or gap <= step:
+                continue
+            n = int(math.ceil(gap / step - 1e-9))
+            for k in range(1, n):
+                t = k * step / gap
+                out.append(Rail(station=r0.station + k * step, railindex=r0.railindex,
+                                rail_x=r0.rail_x + (r1.rail_x - r0.rail_x) * t,
+                                rail_y=r0.rail_y + (r1.rail_y - r0.rail_y) * t,
+                                object_index=r0.object_index))
+        return out
 
     @staticmethod
     def _find_nearest_rail(main_rails, main_stations, station, tolerance=12.5):

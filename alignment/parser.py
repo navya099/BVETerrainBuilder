@@ -168,6 +168,7 @@ class AlignmentParser:
                     if obj:
 
                         if isinstance(obj, Rail):
+                            obj.is_end = '.railend' in line_lower
                             station_list.append(obj.station)
                             if alignment:
                                 alignment.raildata.append(obj)

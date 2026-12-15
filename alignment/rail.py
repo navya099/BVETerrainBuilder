@@ -11,3 +11,4 @@ class Rail:
         self.coord = Vector3(x=0, y=0, z=0)
 
         self.direction = Vector2(x=0, y=0)
+        self.is_end = False  # .railend (이 측점에서 선로가 끝남 → 다음 .rail까지 보간하지 않음)
