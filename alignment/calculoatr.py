@@ -3,6 +3,7 @@ from .alignment import Alignment
 from .rail import Rail
 from util.vector2 import Vector2
 from util.vector3 import Vector3
+import logging
 import math
 import numpy as np
 
@@ -42,22 +43,26 @@ class AlignmentCalculator:
         # 자선 찾기
         main_alignment = next((a for a in alignments if a.name == '자선'), None)
         if not main_alignment:
-            print('자선이 존재하지 않습니다.')
+            logging.warning('자선이 존재하지 않습니다.')
             return alignments
 
-        # station -> mainrail dict 생성
-        mainrail_map = {rail.station: rail for rail in main_alignment.raildata}
+        # 자선 측점 배열 (가장 가까운 측점 탐색용)
+        main_rails = main_alignment.raildata
+        main_stations = np.array([rail.station for rail in main_rails], dtype=np.float64)
+        if main_stations.size == 0:
+            return alignments
 
         for al in alignments:
             if al.name == '자선':
                 continue  # 자선 스킵
             for rail in al.raildata:
-                mainrail = mainrail_map.get(rail.station)
-                if not mainrail:
+                mainrail = self._find_nearest_rail(main_rails, main_stations, rail.station)
+                if mainrail is None:
                     continue
-                # 좌표 변환
-                #평면좌표
-                angle = mainrail.direction.todegree() + (90 if rail.rail_x < 0 else -90)
+                # 평면좌표: 진행방향 기준 좌측(+90°) / 우측(-90°)으로 rail_x 만큼 이동
+                # calculate_destination_coordinates는 라디안을 받으므로 라디안으로 계산
+                # (기존 코드는 degree 값을 넘겨 좌표가 엉뚱한 방향으로 계산되는 버그가 있었음)
+                angle = mainrail.direction.toradian() + (math.pi / 2 if rail.rail_x < 0 else -math.pi / 2)
                 newcoord = calculate_destination_coordinates(
                     Vector2(mainrail.coord.x, mainrail.coord.y),
                     bearing=angle,
@@ -65,3 +70,17 @@ class AlignmentCalculator:
                 )
                 new_z = mainrail.coord.z + rail.rail_y
                 rail.coord = Vector3(newcoord[0], newcoord[1], new_z)
+            al.compute_directions_for_alignment()
+        return alignments
+
+    @staticmethod
+    def _find_nearest_rail(main_rails, main_stations, station, tolerance=12.5):
+        """station과 가장 가까운 자선 측점을 반환 (허용오차 밖이면 None).
+
+        자선 좌표가 정밀 소수점 측점(예: 23.1424)인 경우에도 25m 단위로 내림된
+        배선 측점과 매칭될 수 있도록 dict 정확일치 대신 최근접 탐색을 사용합니다.
+        """
+        idx = int(np.argmin(np.abs(main_stations - station)))
+        if abs(main_stations[idx] - station) > tolerance:
+            return None
+        return main_rails[idx]

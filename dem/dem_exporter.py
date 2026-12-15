@@ -37,14 +37,24 @@ class DEMExporter:
         xy = np.array(convert_coordinates(coords, 4326, 5186))
         z = band.flatten()
         vertices = np.column_stack((xy[:, 0], xy[:, 1], z))
-        faces = []
-        for i in range(rows - 1):
-            for j in range(cols - 1):
-                v1 = i * cols + j
-                v2 = v1 + 1
-                v3 = v1 + cols
-                v4 = v3 + 1
-                faces.append([v1, v2, v3])
-                faces.append([v2, v4, v3])
-        mesh = meshio.Mesh(points=vertices, cells=[("triangle", np.array(faces))])
+        faces = DEMExporter.grid_faces(rows, cols)
+        mesh = meshio.Mesh(points=vertices, cells=[("triangle", faces)])
         return mesh
+
+    @staticmethod
+    def grid_faces(rows, cols):
+        """격자(rows x cols) 정점에 대한 삼각형 인덱스를 numpy로 한 번에 생성합니다.
+
+        셀마다 [v1, v2, v3], [v2, v4, v3] 순서로 기존 이중 for문과 동일한 결과를 반환합니다.
+        """
+        if rows < 2 or cols < 2:
+            return np.empty((0, 3), dtype=np.int64)
+        i, j = np.meshgrid(np.arange(rows - 1), np.arange(cols - 1), indexing='ij')
+        v1 = (i * cols + j).ravel()
+        v2 = v1 + 1
+        v3 = v1 + cols
+        v4 = v3 + 1
+        tri_a = np.column_stack((v1, v2, v3))
+        tri_b = np.column_stack((v2, v4, v3))
+        # 셀 순서대로 [tri_a, tri_b]가 번갈아 나오도록 교차 배치
+        return np.stack((tri_a, tri_b), axis=1).reshape(-1, 3)

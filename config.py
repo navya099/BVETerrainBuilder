@@ -1,0 +1,42 @@
+"""전역 경로/설정 모듈
+
+기존 코드 곳곳에 하드코딩되어 있던 경로(C:/temp/..., D:/도면/DEM/...)를 한 곳에 모았습니다.
+기본값은 기존 동작과 동일하며, 환경변수로 덮어쓸 수 있습니다.
+
+    BVE_OUTPUT_DIR : 결과물 루트 폴더 (기본값: C:/temp)
+    BVE_DEM_DIR    : SRTM 30m DEM(.tif) 폴더 (기본값: D:/도면/DEM/stm30m)
+"""
+import os
+
+OUTPUT_ROOT = os.environ.get("BVE_OUTPUT_DIR", "C:/temp")
+DEM_FOLDER = os.environ.get("BVE_DEM_DIR", r"D:\도면\DEM\stm30m")
+
+OBJ_DIR = os.path.join(OUTPUT_ROOT, "obj")
+CSV_DIR = os.path.join(OUTPUT_ROOT, "csv")
+DEM_DIR = os.path.join(OUTPUT_ROOT, "DEM")
+SHP_DIR = os.path.join(OUTPUT_ROOT, "shp")
+LOG_FILE = os.path.join(OUTPUT_ROOT, "bve_terrain_builder.log")
+
+# 좌표계 (EPSG)
+SRC_EPSG = 5186     # 입력 좌표 (Korea 2000 / Central Belt 2010)
+DEM_EPSG = 4326     # DEM 좌표 (WGS84)
+
+# 지형 표고 보정 (m): DEM 지반고에 더해 선로 표고 기준에 맞춤.
+# 노선 표고를 실제 해발보다 높게(예: +100m) 설계한 경우 그 차이를 입력합니다.
+DEFAULT_ELEVATION_OFFSET = 100.0
+# 선로표고-DEM 차이의 추정값이 설정값과 이 이상 다르면 경고
+ELEVATION_OFFSET_WARN_M = 30.0
+
+# 샘플링 / 세그먼트 설정
+BASE_INTERVAL_M = 25      # 원본 좌표 간격
+SEGMENT_SPACING_M = 2000  # 세그먼트 중심점 간격
+SEGMENT_BUFFER_M = 1000   # 세그먼트 중심점 기준 반경
+# 세그먼트 안 트랙 점들의 측점 간격이 이보다 크면 서로 다른 구간으로 보고 끊어서 생성
+# (곡선 노선이 세그먼트 범위를 나갔다 다시 들어오거나, 배선 선로가 끊겼다 다시 시작하는 경우)
+MAX_TRACK_STATION_GAP_M = 100.0
+
+
+def ensure_output_dirs():
+    """출력 폴더가 없으면 생성합니다. (기존 파일은 삭제하지 않음)"""
+    for path in (OUTPUT_ROOT, OBJ_DIR, CSV_DIR, DEM_DIR, SHP_DIR):
+        os.makedirs(path, exist_ok=True)

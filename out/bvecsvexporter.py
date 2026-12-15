@@ -38,7 +38,8 @@ class BveCsvExporter:
                         f.write(f"AddFace2, {face[0]}, {face[2]}, {face[1]}\n")
                     else:
                         # 혹시 모를 사각형 이상의 면 방어 코드
-                        f.write(f"Face2, {', '.join(map(str, face))}\n")
+                        # (기존 "Face2"는 존재하지 않는 명령이므로 AddFace2로 수정, 감기 방향도 동일하게 역전)
+                        f.write(f"AddFace2, {', '.join(map(str, reversed(list(face))))}\n")
 
                 # 3. 재질 바인딩
                 current_tex = None

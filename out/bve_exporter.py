@@ -1,9 +1,14 @@
+import os
+
+import config
+
+
 class BVEExporter:
     @staticmethod
     def save_index_file(segments):
         """구간별 BVE 맵 파일용 구조물 정의(index) 파일로 저장"""
         start_index = 3000
-        index_path = "C:/temp/obj/indexfile.txt"
+        index_path = os.path.join(config.OBJ_DIR, "indexfile.txt")
         lines = []
 
         for idx, seg in enumerate(segments, start=1):
@@ -20,7 +25,7 @@ class BVEExporter:
     def save_track_file(segments, stations, track_type, track_distance):
         """구간별 freeobj 맵 스크립트 명령어 파일로 저장"""
         start_index = 3000
-        freeobj_path = "C:/temp/obj/freeobjfile.txt"
+        freeobj_path = os.path.join(config.OBJ_DIR, "freeobjfile.txt")
 
         # 선로 타입별 횡방향 오프셋(X) 결정
         x_offset = 0

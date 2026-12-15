@@ -11,14 +11,21 @@ class Alignment:
         self.curvedata: list[Curve] = []
 
     def compute_directions_for_alignment(self):
-        for i in range(len(self.raildata) - 1):
+        """각 측점의 평면(X, Y) 진행 방향 벡터를 계산합니다.
+
+        마지막 측점은 다음 점이 없으므로 직전 구간의 방향을 그대로 사용합니다.
+        """
+        n = len(self.raildata)
+        for i in range(n - 1):
             curr = self.raildata[i]
             nxt = self.raildata[i + 1]
-
+            # 평면 방향이므로 Y 좌표를 사용해야 함 (기존 코드는 Z(표고)를 사용하는 버그가 있었음)
             curr.direction = Vector2(
                 x=nxt.coord.x - curr.coord.x,
-                y=nxt.coord.z - curr.coord.z
+                y=nxt.coord.y - curr.coord.y
             )
+        if n >= 2:
+            self.raildata[-1].direction = self.raildata[-2].direction.copy()
 
     @classmethod
     def from_raildata(cls, name, raildata):

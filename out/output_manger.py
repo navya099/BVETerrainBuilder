@@ -2,17 +2,19 @@ import os
 
 import numpy as np
 from shapely import box
-import geopandas as gpd
+
+import config
 
 class OutputExporter:
     @staticmethod
     def save_shapefile(segments):
         """구간별 SHP로 저장"""
+        import geopandas as gpd  # 무거운 의존성이므로 실제 저장 시점에 import
         for idx, (minx, miny, maxx, maxy) in enumerate(segments, start=1):
 
             poly = box(minx, miny, maxx, maxy)
             gdf = gpd.GeoDataFrame([{"id": idx, "geometry": poly}], crs="EPSG:5186")
-            out_shp = f"C:/temp/shp/segment_{idx}.shp"
+            out_shp = os.path.join(config.SHP_DIR, f"segment_{idx}.shp")
             gdf.to_file(out_shp)
 
     @staticmethod
@@ -36,7 +38,7 @@ class OutputExporter:
             """
         # 구간별 QML 생성
         for idx in range(1, len(segments) + 1):
-            qml_path = f"C:/temp/shp/segment_{idx}.qml"
+            qml_path = os.path.join(config.SHP_DIR, f"segment_{idx}.qml")
             with open(qml_path, "w", encoding="utf-8") as f:
                 f.write(qml_template)
             # print("QML 저장 완료:", qml_path)
