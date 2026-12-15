@@ -14,7 +14,7 @@ from slope.slope_manager import SlopeManager
 from terrain.terrain_assembler import TerrainAssembler
 from track.processor import TrackProcessor
 from terrain.terrain_builder import TerrainBuilder
-from util.util import get_earthwork_sections
+from util.util import get_earthwork_sections, earthwork_sample_params, interpolate_points
 
 
 class SegmentProcessor:
@@ -303,9 +303,12 @@ class SegmentProcessor:
         slope_rights = []
         for corridor_idx, corridor in enumerate(earth_list, start=1):
             logging.info(f"Segment {idx} [{label}] Corridor {corridor_idx} 사면 생성")
-            earth_left_side = [track_edges[0][i] for i in corridor["indices"]]
-            earth_right_side = [track_edges[1][i] for i in corridor["indices"]]
-            if len(earth_left_side) < 4 or len(earth_right_side) < 4:
+            # 구조물 경계까지 늘려서 짧은 토공 구간도 사면을 만들 수 있게 함
+            params = earthwork_sample_params(stations, corridor["indices"], self.structure_list)
+            earth_left_side = interpolate_points(track_edges[0], params)
+            earth_right_side = interpolate_points(track_edges[1], params)
+            # 사면 폴리곤은 양쪽 2점씩(사각형)이면 만들 수 있음 (기존: 4점 미만 스킵 → 75 m 미만 토공 누락)
+            if len(earth_left_side) < 2:
                 logging.warning(f"Segment {idx} Corridor {corridor_idx}: 좌표 부족 → 스킵")
                 continue
 

@@ -83,3 +83,26 @@ def test_track_reentering_segment_is_split(pipeline_workspace, tmp_path):
         faces = [[int(v) for v in line.split(",")[1:4]] for line in body.splitlines() if line.startswith("AddFace2")]
         longest = max(np.linalg.norm(verts[a] - verts[b]) for f in faces for a, b in ((f[0], f[1]), (f[1], f[2]), (f[0], f[2])))
         assert longest < 40, f"{name}: 가장 긴 변 {longest:.0f}m"
+
+
+def test_short_earthwork_between_structures_gets_slopes(pipeline_workspace, tmp_path, caplog):
+    """교량과 터널 사이 40 m 토공(측점 1개)도 사면이 생겨야 함 (기존: 4점 미만이라 스킵)"""
+    import re
+    pd = __import__("pandas")
+    ws = pipeline_workspace
+    struct = tmp_path / "short_earth.xlsx"
+    with pd.ExcelWriter(struct) as writer:
+        pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
+        pd.DataFrame([["1터널", 740, 900, 160]]).to_excel(writer, sheet_name="터널", header=False, index=False)
+
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({
+        'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(struct),
+        'segs': [1], 'is_visible': False,
+        'track_width': 8.0, 'slope_ratio': 1.5, 'track_type': '단선', 'track_distance': 0.0,
+    })
+    assert not any("좌표 부족" in r.message for r in caplog.records)
+    text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
+    names = re.findall(r"; ─── GROUP: (.*) ───", text)
+    # 0~500, 700~740, 900~ 세 토공 구간
+    assert sum(n.startswith("Slope Left") for n in names) == 3
