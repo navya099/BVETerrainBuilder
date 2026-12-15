@@ -1,5 +1,6 @@
 """교량 생성 (OpenBVE CSV 템플릿 읽기, 경간/교각/교대 배치, 출력)"""
 import math
+import os
 
 import numpy as np
 import pytest
@@ -89,6 +90,17 @@ def test_template_splits_deck_and_pier(template_file):
     assert t.deck_half_width == 3 and t.deck_bottom == -1
     assert t.pier_foot_y == -20 and t.pier_top_limit == pytest.approx(-1.1)
     assert [p.split("/")[-1].split("\\")[-1] for p in t.texture_files()] == ["deck.png"]
+
+
+def test_bundled_psc_template():
+    import config
+    t = BridgeTemplate.load(config.DEFAULT_BRIDGE_TEMPLATE)
+    assert len(t.deck) == 8 and len(t.pier) == 4
+    assert t.deck_half_width == pytest.approx(3.2) and t.deck_bottom == pytest.approx(-3.5, abs=0.01)
+    assert t.pier_foot_y == pytest.approx(-26.871)
+    names = sorted(os.path.basename(p) for p in t.texture_files())
+    assert names == ["Metal_Corrogated_Shiny.jpg", "Polished Concrete New.jpg", "이미지 222.png"]
+    assert all(os.path.isfile(p) for p in t.texture_files())  # 텍스처도 저장소에 포함
 
 
 def test_layout_rounds_to_nearest_span_count():

@@ -18,7 +18,9 @@ class MainGUI:
     def __init__(self, process_callback):
         self.track_distance = 4.3
         self.section = CrossSectionSpec()  # 토공 표준횡단 (절/성토 사면, 소단, 측구)
-        self.bridge = BridgeSpec()  # 교량 (템플릿 CSV 가 없으면 생성 안 함)
+        # 교량: 저장소에 포함된 기본 템플릿 (옵션 창에서 비우면 생성 안 함)
+        self.bridge = BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE
+                                 if os.path.isfile(config.DEFAULT_BRIDGE_TEMPLATE) else "")
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
