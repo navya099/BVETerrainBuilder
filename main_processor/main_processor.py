@@ -52,8 +52,6 @@ class MainProcessor:
         al_cal_pm = AlignmentCalculator()
         main_al = al_cal_pm.create_mainline(self.read_coords)
         self.tracks.insert(0, main_al)
-        # 다른 트랙들 선형 생성
-        al_cal_pm.calculate_otherline_coordinates(self.tracks)
         # option=1: raildata 내부에 저장된 가장 가까운 측점들이 리스트로 반환됩니다.
         stations = [main_al.get_station_by_coord(x, y, option=1) for x, y in self.xy_list]
 

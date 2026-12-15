@@ -1,14 +1,12 @@
 import numpy as np
 
 from .rail import Rail
-from .curve import Curve
 from util.vector2 import Vector2
 
 class Alignment:
     def __init__(self, name: str):
         self.name = name
         self.raildata: list[Rail] = []
-        self.curvedata: list[Curve] = []
 
     def compute_directions_for_alignment(self):
         """각 측점의 평면(X, Y) 진행 방향 벡터를 계산합니다.

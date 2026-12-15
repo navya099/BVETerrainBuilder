@@ -9,6 +9,7 @@ class CoordinateLoader:
     지원 형식 (쉼표 구분, 한 줄에 한 점):
         x, y, z
         sta, x, y, z
+        BVEParser bve_alignment.txt: 측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height (앞 4열 사용)
     빈 줄, 주석(#, ;), 헤더 등 숫자로 해석할 수 없는 줄은 건너뜁니다.
     """
     def load(self, coord_file):
@@ -20,17 +21,23 @@ class CoordinateLoader:
         lines = FileController().read_file(file_path)
         coordinates = []
         skipped = 0
+        first_data_line = True
         for line_no, line in enumerate(lines, start=1):
             line = line.strip()
             if not line or line.startswith(('#', ';')):
                 continue
+            is_first, first_data_line = first_data_line, False
             parts = [p.strip() for p in line.split(',')]
+            if len(parts) == 9:
+                parts = parts[:4]  # bve_alignment.txt: 측점, X, Y, Z 만 사용
             if len(parts) not in (3, 4):
                 skipped += 1
                 continue
             try:
                 values = tuple(float(p) for p in parts)
             except ValueError:
+                if is_first:
+                    continue  # 헤더 행 (예: bve_alignment.txt 의 "측점,X,Y,Z,...")
                 skipped += 1
                 logging.debug(f"좌표 파일 {line_no}행 숫자 변환 실패 → 건너뜀: {line}")
                 continue

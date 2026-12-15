@@ -1,7 +1,7 @@
 import logging
 
 import config
-from alignment.parser import AlignmentParser
+from alignment.rail_info_loader import RailInfoLoader
 from coord.coord_io import CoordinateLoader
 from file_manager.file_controller import FileController
 from main_processor.main_processor import MainProcessor
@@ -15,7 +15,6 @@ class MainAPP:
         # 역할 클래스 초기화
         self.coord_loader = CoordinateLoader()
         self.structure_loader = StructureLoader()
-        self.rail_loader = AlignmentParser()
         self.file_loader = FileController()
         self.gui = None
 
@@ -73,7 +72,8 @@ class MainAPP:
                 content = self.file_loader.read_file(rail_info_path)
                 # 파서는 Alignment 리스트를 반환하므로 extend로 평탄하게 추가해야 함
                 # (기존 append는 [자선, [선로1, 선로2]] 형태의 중첩 리스트를 만들어 오류 발생)
-                tracks.extend(self.rail_loader.process_lines_to_alginment_data(content))
+                # BVEParser 산출물 rail_info.txt: 선로 좌표가 이미 계산되어 있음
+                tracks.extend(RailInfoLoader().parse(content))
 
             # MainProcessor 인스턴스 생성 (설정값들을 명시적으로 전달)
             mp = MainProcessor(
