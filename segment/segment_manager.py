@@ -11,6 +11,7 @@ from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
 from slope.slope_manager import SlopeManager
+from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from track.processor import TrackProcessor
 from terrain.terrain_builder import TerrainBuilder
@@ -43,6 +44,7 @@ class SegmentProcessor:
         # ── 2. 모든 트랙의 사면을 누적 ───────────────────────────
         all_slope_lefts = []
         all_slope_rights = []
+        slope_owners = []  # 각 사면(좌/우 쌍)이 속한 트랙 번호 (track_meshes 인덱스)
         track_meshes = []  # 시각화/저장용
 
         #트랙별 순회
@@ -72,11 +74,18 @@ class SegmentProcessor:
                     track_stations = [station for (station, x, y, z) in run]
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
                         idx, label, track_stations, track_coords, slope_manager)
+                    slope_owners.extend([len(track_meshes)] * len(slope_lefts))
                     track_meshes.append(track_mesh)
                     # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
                     track_names.append(label)
                     all_slope_lefts.extend(slope_lefts)
                     all_slope_rights.extend(slope_rights)
+        # ── 2-1. 옆 트랙과 겹치는 사면 정리 (기존 TODO: 사면끼리 클리핑) ──
+        if all_slope_lefts and len(track_meshes) > 1:
+            footprints = [track_footprint(tm) for tm in track_meshes]
+            all_slope_lefts, _ = trim_slopes_against_tracks(all_slope_lefts, slope_owners, footprints)
+            all_slope_rights, _ = trim_slopes_against_tracks(all_slope_rights, slope_owners, footprints)
+
         if not all_slope_lefts:
             logging.warning(f"Segment {idx}: 사면 없음 → 클리핑 없이 진행")
             clipped_terrain = terrain_mesh
@@ -89,12 +98,6 @@ class SegmentProcessor:
             clipped_terrain, fixed_slope_lefts, fixed_slope_rights = terrain_assembler.build(
                 idx, all_slope_lefts, all_slope_rights, terrain_mesh
             )
-
-        #TODO 사면끼리 클리핑 구현
-        """#    ── 3-1. 사면끼리 클리핑 ─────────────
-        logging.info(f"Segment {idx} 지형 클리핑 시작 (사면 총 {len(all_slope_lefts)}개)")
-        slope_assembler = SlopeAssembler(fixed_slope_lefts, fixed_slope_rights)
-        fixed_slope_lefts, fixed_slope_rights = slope_assembler.clip_slopes()"""
 
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")

@@ -102,7 +102,19 @@ def test_interpolation_stops_at_railend_and_index_change():
              "0,.rail 1;4;0;0\n", "100,.railend 1;4;0\n",   # 끝난 뒤
              "300,.rail 1;4;0;0\n", "400,.rail 2;4;0;0\n",  # 번호 변경
              "500,.rail 2;4;0;0\n"]
-    al = AlignmentParser().process_lines_to_alginment_data(lines)[0]
-    assert [r.is_end for r in al.raildata] == [False, True, False, False, False]
-    stations = [r.station for r in AlignmentCalculator.densify_rails(al.raildata)]
+    rails = [r for al in AlignmentParser().process_lines_to_alginment_data(lines) for r in al.raildata]
+    assert [r.is_end for r in rails] == [False, True, False, False, False]
+    stations = [r.station for r in AlignmentCalculator.densify_rails(rails)]
     assert stations == [0, 25, 50, 75, 100, 300, 400, 425, 450, 475, 500]
+
+
+def test_block_with_several_rail_indices_is_split():
+    """한 배선 블록에 선로번호가 섞여 있으면 번호별 선형으로 나눠야 함 (지그재그 트랙 방지)"""
+    lines = [",;호남하선\n",
+             "0,.rail 37;15.2;0;0\n", "0,.rail 38;19.5;0;0\n",
+             "25,.rail 37;15.2;0;0\n", "25,.rail 38;19.5;0;0\n",
+             ",;선로2\n", "0,.rail 2;-4.3;0;0\n"]
+    result = AlignmentParser().process_lines_to_alginment_data(lines)
+    assert [a.name for a in result] == ["호남하선(37)", "호남하선(38)", "선로2"]
+    assert [r.rail_x for r in result[0].raildata] == [15.2, 15.2]
+    assert [r.rail_x for r in result[1].raildata] == [19.5, 19.5]

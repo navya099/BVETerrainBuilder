@@ -40,3 +40,6 @@ def ensure_output_dirs():
     """출력 폴더가 없으면 생성합니다. (기존 파일은 삭제하지 않음)"""
     for path in (OUTPUT_ROOT, OBJ_DIR, CSV_DIR, DEM_DIR, SHP_DIR):
         os.makedirs(path, exist_ok=True)
+
+# 옆 트랙과 겹치는 사면을 줄일 때 같은 노반으로 볼 높이 차이 (m). 이보다 높이가 다르면(입체교차 등) 사면을 그대로 둠
+SLOPE_TRACK_LEVEL_TOL_M = 2.0

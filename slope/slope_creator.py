@@ -176,5 +176,6 @@ class SlopeBuilder:
     def create_polygon(self, l_daylight, r_daylight):
         # 왼쪽 끝점과 오른쪽 끝점을 역순으로 이어 붙여 닫힌 루프 생성
         poly_coords = np.concatenate([l_daylight[:, :2], r_daylight[::-1, :2]])
-
-        return Polygon(poly_coords)
+        poly = Polygon(poly_coords)
+        # 사면 끝점이 꼬이면(옆 트랙에 맞춰 줄인 사면 등) 자기교차 폴리곤이 되므로 보정
+        return poly if poly.is_valid else poly.buffer(0)
