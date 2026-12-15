@@ -43,3 +43,6 @@ def ensure_output_dirs():
 
 # 옆 트랙과 겹치는 사면을 줄일 때 같은 노반으로 볼 높이 차이 (m). 이보다 높이가 다르면(입체교차 등) 사면을 그대로 둠
 SLOPE_TRACK_LEVEL_TOL_M = 2.0
+
+# 코리더 사면 계산 시 측점마다 넘기는 지형 TIN 반경 (m). 가장 넓은 사면보다 커야 함
+CORRIDOR_TIN_RADIUS_M = 200.0

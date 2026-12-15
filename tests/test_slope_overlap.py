@@ -3,12 +3,14 @@ import meshio
 import numpy as np
 
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
-from track.processor import TrackProcessor
+from corridor.track_corridor import _strip_mesh
 
 
 def _track(y, z, width=8.0, length=100.0):
-    coords = [(x, y, z) for x in np.arange(0, length + 1, 25.0)]
-    return TrackProcessor(coords, track_width=width).build_track()
+    xs = np.arange(0, length + 1, 25.0)
+    left = [(x, y + width / 2, z) for x in xs]
+    right = [(x, y - width / 2, z) for x in xs]
+    return _strip_mesh(left, right), (left, right)
 
 
 def _slope(edge, dy, dz):

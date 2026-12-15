@@ -1,12 +1,25 @@
 import logging
+
+import numpy as np
+from shapely import Polygon
 from shapely.validation import explain_validity
+
 from terrain.terrain_modifyer import TerrainModifier
+
+
+def daylight_polygon(slope_left, slope_right):
+    """좌/우 사면 끝점(daylight)을 이어 지형을 잘라낼 평면 폴리곤 생성
+
+    사면 메쉬 점 = 선로 가장자리 n개 + 사면 끝 n개
+    """
+    l_day = np.asarray(slope_left.points)[len(slope_left.points) // 2:]
+    r_day = np.asarray(slope_right.points)[len(slope_right.points) // 2:]
+    poly = Polygon(np.concatenate([l_day[:, :2], r_day[::-1, :2]]))
+    # 사면 끝점이 꼬이면(옆 트랙에 맞춰 줄인 사면 등) 자기교차 폴리곤이 되므로 보정
+    return poly if poly.is_valid else poly.buffer(0)
 
 class TerrainAssembler:
     """트랙과 사면을 조립해 최종 결과를 생성하는 클래스"""
-    def __init__(self, dem_processor, slope_manager):
-        self.dem_processor = dem_processor
-        self.slope_manager = slope_manager
 
     def build(self, idx, slope_left_list, slope_right_list, terrain_mesh):
         """
@@ -25,8 +38,7 @@ class TerrainAssembler:
             logging.debug(f"[Segment {idx}] Section {section_idx} 처리 시작")
 
             # 1. Daylight Points → Polygon 생성
-            l_daylight, r_daylight = self.slope_manager.slope_builder.extract_daylight_points(slope_left, slope_right)
-            clipping_poly = self.slope_manager.slope_builder.create_polygon(l_daylight, r_daylight)
+            clipping_poly = daylight_polygon(slope_left, slope_right)
 
             logging.debug(
                 f"[Segment {idx}] Section {section_idx} polygon bounds: {clipping_poly.bounds}, area: {clipping_poly.area}")
