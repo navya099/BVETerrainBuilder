@@ -150,3 +150,27 @@ def test_pipeline_with_bveparser_outputs(pipeline_workspace, tmp_path):
     # 병행 선로는 자선에서 4.3 m 떨어져 있어야 함 (좌표를 그대로 사용)
     d = [np.min(np.linalg.norm(main_c[:, [0, 2]] - p[[0, 2]], axis=1)) for p in side_c]
     assert np.allclose(d, 4.3, atol=0.3)
+
+
+def test_structure_placement_modes(pipeline_workspace, caplog):
+    """자동 판별은 구조물 파일 없이, 보정은 구조물표를 고쳐 보고서를 남김"""
+    from structure.placement import PlacementSpec
+
+    ws = pipeline_workspace
+    base = {'coord_path': str(ws["coord"]), 'rail': '', 'segs': [1], 'is_visible': False,
+            'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0}
+    report = ws["out"] / "structure_placement.csv"
+
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({**base, 'struct': '', 'placement': PlacementSpec(mode="auto")})
+    assert report.exists()
+    assert any(r.message.startswith("구조물 위치: 자동 판별") for r in caplog.records)
+
+    report.unlink()
+    MainAPP()._process({**base, 'struct': str(ws["struct"]), 'placement': PlacementSpec(mode="adjust")})
+    text = report.read_text(encoding="utf-8-sig")
+    assert "1교" in text and "1터널" in text
+
+    report.unlink()
+    MainAPP()._process({**base, 'struct': str(ws["struct"]), 'placement': PlacementSpec(mode="xlsx")})
+    assert not report.exists()

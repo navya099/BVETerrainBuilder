@@ -18,6 +18,7 @@ tk = pytest.importorskip("tkinter")
 
 from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from structure.bridge import BridgeSpec  # noqa: E402
+from structure.placement import PlacementSpec  # noqa: E402
 from structure.portal import PortalSpec  # noqa: E402
 import config  # noqa: E402
 from ui import main_ui  # noqa: E402
@@ -160,7 +161,18 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'elevation_offset': 100.0, 'bridge': BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE),
         'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
                              end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
+        'placement': PlacementSpec(),
     }
+
+
+def test_struct_file_optional_only_in_auto_mode(make_gui, coord_file):
+    gui = make_gui()
+    gui.paths["coord"].set(str(coord_file))
+    with pytest.raises(ValueError, match="자동 판별"):
+        gui._collect_inputdata()
+    gui.placement = PlacementSpec(mode="auto")
+    data = gui._collect_inputdata()
+    assert data['struct'] == '' and data['placement'].mode == "auto"
 
 
 def test_run_with_invalid_input_shows_error_and_does_not_start(make_gui, dialogs):
@@ -324,6 +336,43 @@ def test_option_dialog_rejects_bad_ditch_only_when_enabled(make_gui, dialogs):
     apply_btn.invoke()
     assert not win.winfo_exists()
     assert gui.section == CrossSectionSpec()
+
+
+def test_option_dialog_placement_settings(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    cp = win.combo_placement
+    # 기본: xlsx 보정, 성토고 10m, 절토고 20m, 최대 이동 200m
+    assert cp.get() == "xlsx 보정"
+    assert (e["placement_bridge_fill"].get(), e["placement_tunnel_cut"].get(),
+            e["placement_max_shift"].get()) == ("10.0", "20.0", "200.0")
+
+    cp.set("자동 판별")
+    cp.event_generate("<<ComboboxSelected>>")
+    gui.root.update()
+    assert str(e["placement_max_shift"].cget("state")) == "disabled"
+    assert str(e["placement_bridge_fill"].cget("state")) == "normal"
+    _set_entry(e["placement_bridge_fill"], "0")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+
+    _set_entry(e["placement_bridge_fill"], "12")
+    _set_entry(e["placement_tunnel_cut"], "25")
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.placement == PlacementSpec(mode="auto", bridge_fill=12.0, tunnel_cut=25.0)
+
+
+def test_option_dialog_placement_xlsx_disables_entries(make_gui):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    win.combo_placement.set("xlsx 그대로")
+    win.combo_placement.event_generate("<<ComboboxSelected>>")
+    gui.root.update()
+    for k in ("placement_bridge_fill", "placement_tunnel_cut", "placement_max_shift"):
+        assert str(e[k].cget("state")) == "disabled"
+    apply_btn.invoke()
+    assert gui.placement.mode == "xlsx"
 
 
 def test_option_dialog_bridge_settings(make_gui, dialogs, tmp_path):
