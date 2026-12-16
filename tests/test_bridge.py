@@ -162,6 +162,18 @@ def test_builder_places_deck_pier_and_abutments(template_file):
     assert abut.vertices[:, 0].min() == pytest.approx(97) and abut.vertices[:, 0].max() == pytest.approx(203)
 
 
+@pytest.mark.parametrize("slope, expected", [(2.0, 50.0 - 0.05), (-2.0, 50.0 - 0.04 - 0.05)])
+def test_abutment_walls_stay_below_track_surface(template_file, slope, expected):
+    # 흉벽·날개벽 윗면은 노반면(레일 50.68 - 0.68 = 50)의 가장 낮은 곳보다 5 cm 아래 (트랙 면과 겹치지 않게)
+    t = BridgeTemplate.load(str(template_file))
+    ground = lambda xy: np.full(len(xy), 20.0)
+    b = BridgeBuilder(t, BridgeSpec(span=25.0), straight_path(), {"bridge": [("A", 100, 200)]}, ground, 2.0,
+                      formation_slope=slope)
+    abut = dict(b.build(b.pieces))["abutment"]
+    behind = abut.vertices[(abut.vertices[:, 0] < 99.5 - 1e-6) | (abut.vertices[:, 0] > 200.5 + 1e-6)]
+    assert behind[:, 2].max() == pytest.approx(expected)
+
+
 def test_setback_moves_earthwork_end_behind_abutment(template_file):
     t = BridgeTemplate.load(str(template_file))
     t.deck_bottom = -3.5  # 실제 PSC 템플릿 받침 하단
