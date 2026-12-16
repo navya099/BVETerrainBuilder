@@ -14,18 +14,20 @@ from dem.dem import DEMProcessor
 from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
 from structure.bridge import BridgeSpec, create_bridge_builder
+from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
 from util.util import is_bridge_tunnel
 
 
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None, placement=None):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
         self.read_coords = read_coords
-        self.structure_list = structure_list
+        self.structure_list = structure_list or {'bridge': [], 'tunnel': []}
+        self.placement = placement or PlacementSpec(mode="xlsx")
         self.tracks = tracks
         self.coord_processor = CoordinateProcessor()
         self.track_width = track_width
@@ -58,6 +60,7 @@ class MainProcessor:
         logging.info(f"토공 표준횡단: {self.section.describe()}")
         logging.info(f"교량: {self.bridge.describe()}")
         logging.info(f"갱문: {self.portal.describe()}")
+        logging.info(self.placement.describe())
 
         if selected_segments:
             invalid = [s for s in selected_segments if not 1 <= s <= len(segments)]
@@ -75,6 +78,7 @@ class MainProcessor:
         self.dem_processor = DEMProcessor(convert_coordinates(self.xy_list, config.SRC_EPSG, config.DEM_EPSG))
         try:
             self._check_elevation_offset(main_al)
+            self._place_structures(main_al)
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
             # 메인 파이프 실행
@@ -124,6 +128,18 @@ class MainProcessor:
             logging.warning(f"표고 보정값({self.elevation_offset:.1f}m)이 실제 선로표고와 지반고 차이"
                             f"({estimated:.1f}m)와 크게 다릅니다. 옵션에서 표고 보정을 확인하세요.")
         return estimated
+
+    def _place_structures(self, main_al):
+        """구조물표를 종단(DEM 지반고 - 시공기면고) 기준으로 보정하거나 자동 판별"""
+        if self.placement.mode == "xlsx":
+            return None
+        profile = GroundProfile.from_alignment(main_al, self._ground_at, self.placement.step)
+        placer = StructurePlacer(self.placement, profile)
+        self.structure_list = placer.place(self.structure_list)
+        placer.log(describe=False)
+        path = placer.save_report(os.path.join(config.OUTPUT_ROOT, "structure_placement.csv"))
+        logging.info(f"구조물 위치 판별 보고서 저장: {path}")
+        return placer
 
     def _ground_at(self, xy):
         """세계좌표 (n,2) → 지반고 (DEM + 표고 보정, 없으면 nan)"""

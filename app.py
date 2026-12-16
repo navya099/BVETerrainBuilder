@@ -64,7 +64,13 @@ class MainAPP:
             is_visible = inputdata['is_visible']
 
             read_coords = self.coord_loader.load(coord_file)
-            structure_list = self.structure_loader.load(structurefilepath)
+            placement = inputdata.get('placement')
+            if structurefilepath:
+                structure_list = self.structure_loader.load(structurefilepath)
+            elif placement is not None and placement.mode == "auto":
+                structure_list = {'bridge': [], 'tunnel': []}  # 자동 판별은 구조물표 없이 가능
+            else:
+                raise ValueError("구조물 파일이 없습니다 (자동 판별 모드에서만 생략 가능)")
 
             # rail_info_path가 있을 때만 파싱
             tracks = []
@@ -87,6 +93,7 @@ class MainAPP:
                 elevation_offset=inputdata.get('elevation_offset', config.DEFAULT_ELEVATION_OFFSET),
                 bridge=inputdata.get('bridge'),
                 portal=inputdata.get('portal'),
+                placement=placement,
             )
             # GUI에서 선택한 세그먼트와 시각화 여부 적용
             mp.execute(selected_segments=selected_segs, is_visible=is_visible,

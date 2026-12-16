@@ -10,6 +10,7 @@ from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
+from structure.placement import MODES as PLACEMENT_MODES, PlacementSpec
 from structure.portal import PortalSpec
 import config
 from log.tklogging import TkinterLogHandler
@@ -24,6 +25,8 @@ class MainGUI:
                                  if os.path.isfile(config.DEFAULT_BRIDGE_TEMPLATE) else "")
         # 터널 갱문: 저장소에 포함된 시점/종점 템플릿 (옵션 창에서 끄면 생성 안 함)
         self.portal = self._default_portal()
+        # 구조물 위치: xlsx 그대로 / xlsx 보정(기본) / 자동 판별
+        self.placement = PlacementSpec()
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
@@ -128,6 +131,8 @@ class MainGUI:
         bridge_frame.pack(fill="x", pady=(8, 0))
         portal_frame = ttk.LabelFrame(left_col, text="터널 갱문", padding=8)
         portal_frame.pack(fill="x", pady=4)
+        placement_frame = ttk.LabelFrame(right_col, text="구조물 위치 (교량·터널 시/종점)", padding=8)
+        placement_frame.pack(fill="x", pady=(8, 0))
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
@@ -199,13 +204,35 @@ class MainGUI:
         ttk.Checkbutton(portal_frame, text="터널 내부(라이닝) 생성", variable=lining_var).grid(
             row=len(portal_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w", pady=(2, 0))
 
+        # ── 구조물 위치 ──
+        ttk.Label(placement_frame, text="판별 방식").grid(row=0, column=0, sticky="w", pady=2)
+        mode_keys = list(PLACEMENT_MODES)
+        combo_placement = ttk.Combobox(placement_frame, values=[PLACEMENT_MODES[k] for k in mode_keys],
+                                       width=10, state='readonly')
+        combo_placement.set(PLACEMENT_MODES[self.placement.mode])
+        combo_placement.grid(row=0, column=1, sticky="e", padx=(8, 0), pady=2)
+        option_win.combo_placement = combo_placement
+        placement_entries = [
+            add_entry(placement_frame, "placement_bridge_fill", "교량 시/종점 성토고 (m)", self.placement.bridge_fill),
+            add_entry(placement_frame, "placement_tunnel_cut", "터널 시/종점 절토고 (m)", self.placement.tunnel_cut),
+        ]
+        ent_max_shift = add_entry(placement_frame, "placement_max_shift", "보정 최대 이동 (m)",
+                                  self.placement.max_shift)
+        ttk.Label(placement_frame, text="  보정: 기준에 안 맞는 시/종점만 이동\n  자동: 구조물 파일 없이 새로 판별",
+                  foreground="gray").grid(row=4, column=0, columnspan=2, sticky="w")
+
         # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
         def refresh_states(*_):
             ent_track_distance.config(state='disabled' if combo_track_type.get() == "단선" else 'normal')
             for e in ditch_entries:
                 e.config(state='normal' if ditch_var.get() else 'disabled')
+            mode = mode_keys[combo_placement.current()]
+            for e in placement_entries:
+                e.config(state='disabled' if mode == "xlsx" else 'normal')
+            ent_max_shift.config(state='normal' if mode == "adjust" else 'disabled')
 
         combo_track_type.bind("<<ComboboxSelected>>", refresh_states)
+        combo_placement.bind("<<ComboboxSelected>>", refresh_states)
         ditch_var.trace_add("write", refresh_states)
         refresh_states()
 
@@ -249,14 +276,25 @@ class MainGUI:
                 messagebox.showerror("입력 오류", str(err))
                 return
 
+            try:
+                placement = PlacementSpec(mode=mode_keys[combo_placement.current()],
+                                          bridge_fill=values["placement_bridge_fill"],
+                                          tunnel_cut=values["placement_tunnel_cut"],
+                                          max_shift=values["placement_max_shift"]).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
+                return
+
             self.track_width, self.section, self.bridge = values["track_width"], section, bridge
+            self.placement = placement
             self.portal = portal
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
-                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}"
+                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}, "
+                f"{self.placement.describe()}"
             )
             option_win.destroy()
 
@@ -377,8 +415,10 @@ class MainGUI:
 
         if not coord_path or not os.path.isfile(coord_path):
             raise ValueError("좌표 파일을 선택해주세요.")
-        if not struct_path or not os.path.isfile(struct_path):
-            raise ValueError("구조물 파일(엑셀)을 선택해주세요.")
+        if struct_path and not os.path.isfile(struct_path):
+            raise ValueError(f"구조물 파일이 존재하지 않습니다: {struct_path}")
+        if not struct_path and self.placement.mode != "auto":
+            raise ValueError("구조물 파일(엑셀)을 선택해주세요. (옵션의 구조물 위치가 '자동 판별'이면 생략 가능)")
         if rail_path and not os.path.isfile(rail_path):
             raise ValueError(f"선로 정보 파일이 존재하지 않습니다: {rail_path}")
 
@@ -397,6 +437,7 @@ class MainGUI:
             'section': self.section,  # 토공 표준횡단
             'bridge': self.bridge,  # 교량
             'portal': self.portal,  # 터널 갱문
+            'placement': self.placement,  # 구조물 시/종점 위치 판별
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정
