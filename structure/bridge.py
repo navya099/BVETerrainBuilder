@@ -28,6 +28,7 @@ import config
 from structure.csv_object import MeshPart, load_csv_object
 
 _ABUTMENT_COLOR = (170, 170, 165, 255)
+_WALL_BELOW_TRACK_M = 0.05  # 흉벽·날개벽 윗면을 트랙 면 가장 낮은 곳보다 낮출 거리
 
 
 @dataclass(frozen=True)
@@ -265,13 +266,17 @@ class BridgeBuilder:
     """교량 목록 → 배치 단위 → 세계좌표 메쉬"""
 
     def __init__(self, template, spec, path, structure_list, ground_fn=None, formation_half_width=None,
-                 fill_ratio=1.8):
+                 fill_ratio=1.8, formation_slope=0.0):
         self.template = template
         self.spec = spec
         self.path = path
         self.ground_fn = ground_fn
         self.half_width = max(template.deck_half_width, formation_half_width or 0.0)
         self.height = config.RAIL_TO_FORMATION_M
+        # 흉벽·날개벽 윗면 (레일면 기준): 교대 뒤 노반(트랙 면)의 가장 낮은 곳보다 조금 낮게.
+        # 노반면과 같은 높이면 두 면이 겹쳐 깜빡이거나(z-fighting) 횡단 기울기 때문에 벽이 트랙 위로 비침
+        fw = formation_half_width or 0.0
+        self.wall_top = -self.height + min(0.0, fw * formation_slope / 100.0) - _WALL_BELOW_TRACK_M
         # 교대 뒤로 물린 토공 끝(원추형 사면의 꼭대기 선): 교대 앞면(+1 m)에서 사면이
         # 받침면보다 0.5 m 낮아지도록 성토 기울기로 역산
         drop = (template.deck_bottom - 0.5) - (-self.height)
@@ -379,7 +384,7 @@ class BridgeBuilder:
         tangent = tangent[0] * piece.direction
         w = self.half_width
         seat = t.deck_bottom
-        top = -self.height  # 노반면
+        top = self.wall_top  # 노반면 바로 아래
         back = -max(self.setback, 3.0)
         g = self._ground(np.vstack([origin[:, :2], _place(
             np.array([[-w, 0, back], [w, 0, back], [-w, 0, 1.0], [w, 0, 1.0]]),
@@ -431,7 +436,7 @@ class BridgeBuilder:
 
 
 def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, formation_half_width=None,
-                          fill_ratio=1.8):
+                          fill_ratio=1.8, formation_slope=0.0):
     """설정과 본선 선형으로 BridgeBuilder 생성 (교량 생성이 꺼져 있거나 교량이 없으면 None)"""
     if spec is None or not spec.enabled or not structure_list.get("bridge"):
         return None
@@ -439,7 +444,8 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
     template = BridgeTemplate.load(spec.template_path, spec.block_length)
     rails = [r for r in alignment.raildata if r]
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
-    builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width, fill_ratio)
+    builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width, fill_ratio,
+                            formation_slope)
     n_deck = sum(p.kind == "deck" for p in builder.pieces)
     n_pier = sum(p.kind == "pier" for p in builder.pieces)
     logging.info(f"교량: {len(structure_list['bridge'])}개, 경간 {n_deck}개, 교각 {n_pier}개 "

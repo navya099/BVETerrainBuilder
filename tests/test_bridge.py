@@ -162,6 +162,18 @@ def test_builder_places_deck_pier_and_abutments(template_file):
     assert abut.vertices[:, 0].min() == pytest.approx(97) and abut.vertices[:, 0].max() == pytest.approx(203)
 
 
+@pytest.mark.parametrize("slope, expected", [(2.0, 50.0 - 0.05), (-2.0, 50.0 - 0.04 - 0.05)])
+def test_abutment_walls_stay_below_track_surface(template_file, slope, expected):
+    # 흉벽·날개벽 윗면은 노반면(레일 50.68 - 0.68 = 50)의 가장 낮은 곳보다 5 cm 아래 (트랙 면과 겹치지 않게)
+    t = BridgeTemplate.load(str(template_file))
+    ground = lambda xy: np.full(len(xy), 20.0)
+    b = BridgeBuilder(t, BridgeSpec(span=25.0), straight_path(), {"bridge": [("A", 100, 200)]}, ground, 2.0,
+                      formation_slope=slope)
+    abut = dict(b.build(b.pieces))["abutment"]
+    behind = abut.vertices[(abut.vertices[:, 0] < 99.5 - 1e-6) | (abut.vertices[:, 0] > 200.5 + 1e-6)]
+    assert behind[:, 2].max() == pytest.approx(expected)
+
+
 def test_setback_moves_earthwork_end_behind_abutment(template_file):
     t = BridgeTemplate.load(str(template_file))
     t.deck_bottom = -3.5  # 실제 PSC 템플릿 받침 하단
@@ -219,6 +231,35 @@ def test_abutment_cone_on_flat_ground_is_fill_cone():
     # 높이 10, 1:2 → 꼭대기에서 수평 20 m: 옆은 y = ±22, 교량 쪽은 x = 20
     assert day[:, 1].max() == pytest.approx(22) and day[:, 0].max() == pytest.approx(20)
     assert poly.is_valid and poly.area == pytest.approx(4 * 20 + np.pi * 20 ** 2 / 2, rel=0.05)
+
+
+def test_abutment_cone_digs_behind_abutment_on_cut_side():
+    # 노반(높이 10) 왼쪽(+y) 지반은 11 (절토), 오른쪽은 0 (성토). 꼭대기 선 x=0, 교대는 x=5
+    spec = CrossSectionSpec(bench_width=0.0, cut_ratio=1.5, fill_ratio=2.0, formation_slope=0.0, ditch=False)
+    ground = lambda xy: np.where(np.asarray(xy)[:, 1] > 0, 11.0, 0.0)
+    mesh, poly = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), ground, arc_steps=4, setback=5.0)
+    col = mesh.point_data["slope_col"]
+    crest = mesh.points[col == 0]
+    # 절토 쪽: 노반 끝을 따라 교대까지 옆 단면, 1/4 원은 교대 쪽 모서리(5, 2)에서
+    left = crest[np.isclose(crest[:, 1], 2.0)]
+    assert left[:, 0].min() == pytest.approx(0.0) and left[:, 0].max() == pytest.approx(5.0)
+    # 성토 쪽: 1/4 원은 꼭대기 선 모서리(0, -2)에서 그대로
+    right = crest[np.isclose(crest[:, 1], -2.0)]
+    assert np.allclose(right[:, 0], 0.0)
+    # 교대 뒤 노반 폭(굴착)은 지형에서 잘라냄, 절토 옆 단면은 1:1.5 로 지반(+1 m)과 만남
+    from shapely import Point
+    assert poly.contains(Point(2.5, 1.0)) and poly.contains(Point(2.5, -1.0))
+    day = mesh.points[col == col.max()]
+    side = day[(day[:, 0] > 0.5) & (day[:, 0] < 4.5) & (day[:, 1] > 2)]
+    assert len(side) and np.allclose(side[:, 1], 3.5) and np.allclose(side[:, 2], 11.0)
+
+
+def test_abutment_cone_without_cut_keeps_crest_cone():
+    spec = CrossSectionSpec(bench_width=0.0, fill_ratio=2.0)
+    flat = lambda xy: np.zeros(len(xy))
+    a, pa = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), flat, arc_steps=4)
+    b, pb = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), flat, arc_steps=4, setback=5.0)
+    assert np.allclose(a.points, b.points) and pa.equals(pb)  # 성토만이면 교대 뒤 굴착 없음
 
 
 def test_cones_only_at_slope_ends_touching_abutment_crest():

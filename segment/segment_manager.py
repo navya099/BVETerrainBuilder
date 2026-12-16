@@ -111,7 +111,8 @@ class SegmentProcessor:
             cones = cones_at_abutments(self.section,
                                        [all_slope_lefts[i] for i in main_slopes],
                                        [all_slope_rights[i] for i in main_slopes],
-                                       self.bridge_builder.abutment_crests(), ground_fn)
+                                       self.bridge_builder.abutment_crests(), ground_fn,
+                                       setback=self.bridge_builder.setback)
             if cones:
                 logging.info(f"Segment {idx} 교대 원추형 사면 {len(cones)}개 생성")
 

@@ -136,7 +136,8 @@ class MainProcessor:
         self.bridge_builder = create_bridge_builder(self.bridge, main_al, self.structure_list,
                                                     ground_fn=self._ground_at,
                                                     formation_half_width=self.track_width / 2,
-                                                    fill_ratio=self.section.fill_ratio)
+                                                    fill_ratio=self.section.fill_ratio,
+                                                    formation_slope=self.section.formation_slope)
         if self.bridge_builder is None:
             return
         self.bridge_owners = self.bridge_builder.assign_segments(segments, self.xyz_list)
