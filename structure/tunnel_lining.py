@@ -4,7 +4,8 @@
 선형을 따라 늘립니다.
 - 라이닝 등 안쪽 부재: 단면 전체
 - 가장 넓은 부재(갱문 콘크리트 껍질): 안쪽 부재 폭 안, 라이닝 아래끝 이하의 면만 (측면 통로 윗면, 연석).
-  바깥 껍질과 바닥 슬래브는 땅속이라 버리고, 궤도 바닥(노반 높이)은 트랙 노반과 겹치는 가운데를 버림
+  바깥 껍질과 바닥 슬래브는 땅속이라 버림. 궤도 바닥(노반 높이)은 formation_half_width 밖만 씀
+  (구조물 구간에는 트랙이 없으므로 0 = 전체)
 - 단면 꺾은선은 2 cm 오차로 단순화
 - 면 방향(앞/뒤)은 템플릿 면의 법선을 따르고, 텍스처는 템플릿과 같은 축척(UV / m)으로 반복
 
@@ -142,7 +143,7 @@ def simplify(segs, tol=_SIMPLIFY_M):
 def tunnel_section(template, z=_SECTION_Z_M, formation_half_width=None):
     """갱문 템플릿 → 터널 단면 부재 목록
 
-    formation_half_width 를 주면 궤도 바닥 중 노반 폭 밖(노반 끝 ~ 연석)은 남김"""
+    formation_half_width 를 주면 궤도 바닥 중 |x| >= formation_half_width 부분을 남김 (0 이면 전체)"""
     cuts = [(part, _cut(part, z)) for part in template.parts]
     cuts = [(p, c) for p, c in cuts if len(c)]
     if not cuts:

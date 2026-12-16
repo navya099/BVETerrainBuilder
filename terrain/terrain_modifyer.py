@@ -154,3 +154,37 @@ class TerrainModifier:
                 slope_points[i] = terrain_points[idx]
 
         return meshio.Mesh(points=slope_points, cells=slope_mesh.cells)
+
+
+def snap_to_edges(terrain_mesh, edges, tol=1e-3):
+    """잘린 지형 경계 정점의 높이를 사면 끝 선(3D 꺾은선) 높이로 맞춤
+
+    지형은 사면 끝 선을 따라 평면으로 잘리지만, 사면 끝 선은 단면 사이를 곧은 3D 선으로 잇고
+    지형 면은 그 사이에서 굽어 있어서 둘 사이에 틈이 생깁니다. 평면상 사면 끝 선 위(tol 이내)에 있는
+    지형 정점의 높이를 그 선의 높이로 바꾸면 지형 경계가 사면 끝 선과 3D 로 겹쳐 틈이 없어집니다.
+
+    edges: [(n, 3) 점열] 사면 끝 선 목록
+    """
+    pts = np.asarray(terrain_mesh.points, dtype=np.float64)
+    if not len(pts) or not edges:
+        return terrain_mesh
+    out = pts.copy()
+    geoms = shapely.points(pts[:, :2])
+    tree = shapely.STRtree(geoms)
+    moved = 0
+    for edge in edges:
+        edge = np.asarray(edge, dtype=np.float64)
+        if len(edge) < 2:
+            continue
+        line = shapely.LineString(edge[:, :2])
+        if line.length <= 0:
+            continue
+        cand = tree.query(line, predicate="dwithin", distance=tol)
+        if not len(cand):
+            continue
+        along = shapely.line_locate_point(line, geoms[cand])
+        cum = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(edge[:, :2], axis=0), axis=1))]
+        out[cand, 2] = np.interp(along, cum, edge[:, 2])
+        moved += len(cand)
+    logging.debug(f"지형 경계 정점 {moved}개를 사면 끝 선 높이로 맞춤")
+    return meshio.Mesh(points=out, cells=terrain_mesh.cells, point_data=dict(terrain_mesh.point_data))

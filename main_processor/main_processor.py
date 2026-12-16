@@ -177,6 +177,12 @@ class MainProcessor:
             sl = self.portal_builder.corridor_structures(sl)
         return sl
 
+    def _main_track_structures(self):
+        """본선 트랙을 만들지 않는 구간: 교량, 터널 (+ 갱문 길이)"""
+        if self.portal_builder is not None:
+            return self.portal_builder.track_structures(self.structure_list)
+        return self.structure_list
+
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
@@ -192,6 +198,7 @@ class MainProcessor:
             bridge_builder=self.bridge_builder,
             bridge_pieces=self.bridge_owners.get(idx, []),
             main_structure_list=self._main_structures(),
+            main_track_structure_list=self._main_track_structures(),
             portal_builder=self.portal_builder,
             portal_items=self._portal_items(idx, seg),
         )

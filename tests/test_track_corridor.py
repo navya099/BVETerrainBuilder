@@ -84,6 +84,58 @@ def test_structure_region_has_no_slope_and_boundaries_are_exact():
         set([i * 25.0 for i in range(9)] + [60.0, 140.0]))
 
 
+def _track_face_stations(track):
+    """트랙 면이 덮는 측점 구간 중앙 (x + 100 = 측점)"""
+    tri = track.points[track.cells[0].data]
+    return np.round(tri[:, :, 0].mean(axis=1) + 100, 3)
+
+
+def test_structure_region_has_no_track_faces():
+    stations, coords = _straight(10.0)  # 0 ~ 200
+    track, _, _ = TrackCorridor("T", stations, coords, {'bridge': [("교", 60, 140)]}, 4.0, PLAIN,
+                                flat_terrain(), tin_radius=150).build()
+    mid = _track_face_stations(track)
+    assert len(mid) and not ((mid > 60) & (mid < 140)).any()  # 교량 구간 면 없음
+    assert (mid < 60).any() and (mid > 140).any()
+    # 점은 전 구간 그대로 (외곽선 계산용)
+    left, _, _ = track_columns(track)
+    assert left[:, 0].min() + 100 == pytest.approx(0.0) and left[:, 0].max() + 100 == pytest.approx(200.0)
+
+
+def test_track_structure_list_cuts_track_separately():
+    # 코리더(사면) 구조물은 80~120, 트랙 없는 구간은 70~130 (갱문 길이만큼 넓음)
+    stations, coords = _straight(10.0)
+    track, lefts, _ = TrackCorridor("T", stations, coords, {'tunnel': [("터", 80, 120)]}, 4.0, PLAIN,
+                                    flat_terrain(), tin_radius=150,
+                                    track_structure_list={'tunnel': [("터", 70, 130)]}).build()
+    mid = _track_face_stations(track)
+    assert not ((mid > 70) & (mid < 130)).any()
+    left, _, _ = track_columns(track)
+    xs = set(np.round(left[:, 0] + 100, 3))
+    assert {70.0, 80.0, 120.0, 130.0} <= xs  # 트랙 끊는 위치에도 단면
+    ends = sorted(round(float(m.points[i, 0]) + 100, 3) for m in lefts for i in (0, len(m.points) // 2 - 1))
+    assert ends == [0.0, 80.0, 120.0, 200.0]  # 사면은 코리더 구조물 기준
+
+
+def _saddle_terrain(size=200.0, step=20.0):
+    """휜 지형(z = xy/400) + 한 방향 대각선 격자 (점만으로 Delaunay 하면 대각선이 달라지는 경우)"""
+    m = flat_terrain(size=size, step=step)
+    m.points[:, 2] = 5.0 + m.points[:, 0] * m.points[:, 1] / 400.0 + (m.points[:, 0] / 40.0) ** 2
+    return m
+
+
+def test_slope_daylight_lies_on_terrain_mesh_faces():
+    import matplotlib.tri as mtri
+    terrain = _saddle_terrain()
+    stations, coords = _straight(-3.0, n=7, x0=-75.0)
+    _, lefts, rights = TrackCorridor("T", stations, coords, {}, 4.0, PLAIN, terrain, tin_radius=150).build()
+    interp = mtri.LinearTriInterpolator(
+        mtri.Triangulation(terrain.points[:, 0], terrain.points[:, 1], terrain.cells[0].data), terrain.points[:, 2])
+    for mesh in lefts + rights:
+        day = slope_edge_and_daylight(mesh)[1]
+        np.testing.assert_allclose(day[:, 2], np.ma.filled(interp(day[:, 0], day[:, 1]), np.nan), atol=1e-6)
+
+
 def test_slope_outside_terrain_follows_neighbour():
     # 지형이 x <= 60 까지만 있음 → 끝 측점들은 지형 밖 → 이웃 사면 오프셋 사용
     terrain = flat_terrain(size=400.0)
