@@ -87,3 +87,24 @@ def test_terrain_builder_applies_elevation_offset(offset, tmp_path, monkeypatch)
 
     mesh = TerrainBuilder(FakeDEM(), (0, 0, 1, 1), elevation_offset=offset).build(1)
     np.testing.assert_allclose(mesh.points[:, 2], band[0].ravel() + offset)
+
+
+def test_snap_to_edges_closes_gap_along_slope_daylight():
+    from terrain.terrain_modifyer import snap_to_edges
+    mesh, _ = _grid_mesh()
+    # 사면 끝 선: 격자를 비스듬히 가로지르는 3D 꺾은선 (높이는 지형과 무관)
+    edge = np.array([[200100.5, 499900.3, 20.0], [200400.7, 499650.2, 30.0], [200460.1, 499700.9, 25.0]])
+    poly = Polygon([*edge[:, :2], (200160.2, 499960.4)])
+    out = snap_to_edges(TerrainModifier(mesh).clip(poly), [edge])
+    line = shapely.LineString(edge[:, :2])
+    pts = out.points
+    on = shapely.distance(shapely.points(pts[:, :2]), line) < 1e-6
+    assert on.sum() > 10
+    cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(edge[:, :2], axis=0), axis=1))]
+    expect = np.interp(shapely.line_locate_point(line, shapely.points(pts[on, :2])), cum, edge[:, 2])
+    np.testing.assert_allclose(pts[on, 2], expect)
+    # 선에서 떨어진 정점은 그대로
+    far = shapely.distance(shapely.points(pts[:, :2]), line) > 1.0
+    original = {tuple(np.round(p, 6)) for p in mesh.points}
+    clipped = TerrainModifier(mesh).clip(poly).points
+    assert np.allclose(pts[far], clipped[far]) and len(original)

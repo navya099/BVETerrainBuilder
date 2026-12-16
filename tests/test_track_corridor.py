@@ -117,6 +117,25 @@ def test_track_structure_list_cuts_track_separately():
     assert ends == [0.0, 80.0, 120.0, 200.0]  # 사면은 코리더 구조물 기준
 
 
+def _saddle_terrain(size=200.0, step=20.0):
+    """휜 지형(z = xy/400) + 한 방향 대각선 격자 (점만으로 Delaunay 하면 대각선이 달라지는 경우)"""
+    m = flat_terrain(size=size, step=step)
+    m.points[:, 2] = 5.0 + m.points[:, 0] * m.points[:, 1] / 400.0 + (m.points[:, 0] / 40.0) ** 2
+    return m
+
+
+def test_slope_daylight_lies_on_terrain_mesh_faces():
+    import matplotlib.tri as mtri
+    terrain = _saddle_terrain()
+    stations, coords = _straight(-3.0, n=7, x0=-75.0)
+    _, lefts, rights = TrackCorridor("T", stations, coords, {}, 4.0, PLAIN, terrain, tin_radius=150).build()
+    interp = mtri.LinearTriInterpolator(
+        mtri.Triangulation(terrain.points[:, 0], terrain.points[:, 1], terrain.cells[0].data), terrain.points[:, 2])
+    for mesh in lefts + rights:
+        day = slope_edge_and_daylight(mesh)[1]
+        np.testing.assert_allclose(day[:, 2], np.ma.filled(interp(day[:, 0], day[:, 1]), np.nan), atol=1e-6)
+
+
 def test_slope_outside_terrain_follows_neighbour():
     # 지형이 x <= 60 까지만 있음 → 끝 측점들은 지형 밖 → 이웃 사면 오프셋 사용
     terrain = flat_terrain(size=400.0)

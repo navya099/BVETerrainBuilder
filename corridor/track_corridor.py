@@ -27,7 +27,9 @@ from myalignment.assembly.section_context import SectionContext
 from myalignment.assembly.subassemblies.basic_lane import BasicLane
 from myalignment.corridor import CorridorBuilder
 from myalignment.profile.profile import Profile
+from myalignment.surface.tin_point import TinPoint
 from myalignment.surface.tin_surface import TinSurface
+from myalignment.surface.triangle import Triangle
 from myalignment.target.mapping import TargetMapping
 from myalignment.target.reference import TargetReference
 
@@ -97,6 +99,10 @@ class TrackCorridor:
         self.half_width = track_width / 2
         self.section = (section or CrossSectionSpec()).validate()
         self.terrain_points = np.asarray(terrain_mesh.points, dtype=np.float64)
+        self.terrain_faces = np.asarray(terrain_mesh.cells[0].data, dtype=np.int64) if terrain_mesh.cells else \
+            np.empty((0, 3), dtype=np.int64)
+        self.terrain_centroids = self.terrain_points[self.terrain_faces].mean(axis=1)[:, :2] \
+            if len(self.terrain_faces) else np.empty((0, 2))
         self.tin_radius = config.CORRIDOR_TIN_RADIUS_M if tin_radius is None else tin_radius
 
         # 선형 측점: 25 m 현 길이 누적 (곡선에서 BVE 측점보다 조금 짧음)
@@ -138,7 +144,18 @@ class TrackCorridor:
         return builder.build()
 
     def _local_tin(self, station):
+        """측점 주변 지형 TIN. 지형 메쉬의 삼각형을 그대로 써서 사면 끝점이 지형 면 위에 정확히 놓이게 함
+        (점만 넘겨 다시 삼각분할하면 대각선 방향이 달라져 사면 끝과 잘린 지형 사이가 벌어짐)"""
         c = self.axis.point_at(station, 0.0)
+        if len(self.terrain_faces):
+            d2 = (self.terrain_centroids[:, 0] - c.x) ** 2 + (self.terrain_centroids[:, 1] - c.y) ** 2
+            faces = self.terrain_faces[d2 <= self.tin_radius ** 2]
+            if not len(faces):
+                return None
+            used, inv = np.unique(faces, return_inverse=True)
+            faces = inv.reshape(-1, 3)
+            return TinSurface(name=_SURFACE, points=tuple(TinPoint(*map(float, p)) for p in self.terrain_points[used]),
+                              triangles=tuple(Triangle(int(a), int(b), int(c_)) for a, b, c_ in faces))
         d2 = (self.terrain_points[:, 0] - c.x) ** 2 + (self.terrain_points[:, 1] - c.y) ** 2
         near = self.terrain_points[d2 <= self.tin_radius ** 2]
         return TinSurface.from_points([tuple(p) for p in near], name=_SURFACE) if len(near) >= 3 else None

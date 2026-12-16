@@ -6,7 +6,7 @@ from shapely.ops import unary_union
 import numpy as np
 
 import config
-from corridor.track_corridor import TrackCorridor
+from corridor.track_corridor import TrackCorridor, slope_edge_and_daylight
 from coord.coord_sampler import CoordinateProcessor
 import logging
 
@@ -15,7 +15,7 @@ from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
 from corridor.abutment_cone import cones_at_abutments
-from terrain.terrain_modifyer import TerrainModifier
+from terrain.terrain_modifyer import TerrainModifier, snap_to_edges
 from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from terrain.terrain_builder import TerrainBuilder
@@ -129,7 +129,7 @@ class SegmentProcessor:
             )
 
         # ── 2-3. 터널 갱구부 사면 (지형 메쉬 기준, 세그먼트 밖은 DEM) ──
-        portal_slopes, portal_polygons, portal_parts = [], [], []
+        portal_slopes, portal_polygons, portal_parts, portal_edges = [], [], [], []
         owned, near = self.portal_items.get("owned", []), self.portal_items.get("near", [])
         if self.portal_builder is not None and (owned or near):
             if ground_fn is None:
@@ -140,6 +140,8 @@ class SegmentProcessor:
                 face, outer, poly = self.portal_builder.build_slopes(portal, portal_ground)
                 if poly is not None and poly.intersects(seg_box):
                     portal_polygons.append(poly)
+                    if outer is not None:
+                        portal_edges.append(slope_edge_and_daylight(outer)[1])
                 if portal in owned:
                     portal_slopes += [m for m in (face, outer) if m is not None]
                     portal_parts += self.portal_builder.build_hood(portal)
@@ -158,6 +160,9 @@ class SegmentProcessor:
         if clip_polygons:
             clipped_terrain = TerrainModifier(clipped_terrain).clip(unary_union(clip_polygons))
         cone_meshes = [m for m, _ in cones]
+        # 잘린 지형 경계를 사면 끝 선 높이에 맞춰 사면과 지형 사이 틈을 없앰
+        edges = [slope_edge_and_daylight(m)[1] for m in (fixed_slope_lefts + fixed_slope_rights + cone_meshes)]
+        clipped_terrain = snap_to_edges(clipped_terrain, edges + portal_edges)
 
         # ── 3-1. 교량 (지형은 원추형 사면 범위만 깎음, 자체 UV/재질 유지) ───────
         bridge_meshes, bridge_parts = [], []
@@ -401,9 +406,26 @@ class SegmentProcessor:
 
 
 def _terrain_sampler(terrain_mesh):
-    """지형 메쉬 (x, y) → 높이 (선형 보간, 밖은 nan)"""
-    from scipy.interpolate import LinearNDInterpolator
+    """지형 메쉬 (x, y) → 높이 (메쉬 삼각형 면 위 선형 보간, 밖은 nan)
+
+    점만으로 다시 삼각분할하면 대각선 방향이 달라져(격자 DEM) 사면 끝이 실제 지형 면에서 뜨거나 묻히므로
+    메쉬 삼각형을 그대로 씁니다. 삼각형 배치가 겹치는 등으로 실패하면 점 기반 보간으로 대체합니다.
+    """
     pts = np.asarray(terrain_mesh.points, dtype=np.float64)
+    faces = np.asarray(terrain_mesh.cells[0].data) if terrain_mesh.cells else np.empty((0, 3), dtype=np.int64)
+    if len(faces):
+        try:
+            import matplotlib.tri as mtri
+            interp = mtri.LinearTriInterpolator(mtri.Triangulation(pts[:, 0], pts[:, 1], faces), pts[:, 2])
+
+            def ground(xy):
+                xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+                return np.ma.filled(interp(xy[:, 0], xy[:, 1]).astype(np.float64), np.nan)
+            ground(pts[:1, :2])  # 탐색 구조 생성 확인
+            return ground
+        except (RuntimeError, ValueError) as err:
+            logging.debug(f"지형 메쉬 삼각형 보간 실패, 점 보간으로 대체: {err}")
+    from scipy.interpolate import LinearNDInterpolator
     interp = LinearNDInterpolator(pts[:, :2], pts[:, 2])
     return lambda xy: interp(np.asarray(xy, dtype=np.float64))
 
