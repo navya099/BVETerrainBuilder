@@ -1,6 +1,7 @@
 import os
 
 import meshio
+import shapely
 from shapely.ops import unary_union
 import numpy as np
 
@@ -23,7 +24,7 @@ from terrain.terrain_builder import TerrainBuilder
 class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
-                 main_structure_list=None):
+                 main_structure_list=None, portal_builder=None, portal_items=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -38,6 +39,9 @@ class SegmentProcessor:
         self.bridge_pieces = bridge_pieces or []
         # 본선(첫 트랙)용 구조물 목록: 교대 쪽 토공 끝을 원추형 사면 자리만큼 물린 것
         self.main_structure_list = main_structure_list or structure_list
+        # 갱문: {"owned": [갱문·사면을 이 세그먼트에 저장], "near": [지형 클리핑만], "ground_fn": DEM 지반고}
+        self.portal_builder = portal_builder
+        self.portal_items = portal_items or {}
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -98,6 +102,7 @@ class SegmentProcessor:
 
         # ── 2-2. 교대 주변 원추형 사면 (본선 토공 끝이 교대 꼭대기 선에 닿는 곳) ──
         cones = []
+        ground_fn = None
         if self.bridge_builder is not None and main_slopes:
             ground_fn = _terrain_sampler(terrain_mesh)
             cones = cones_at_abutments(self.section,
@@ -120,8 +125,29 @@ class SegmentProcessor:
                 idx, all_slope_lefts, all_slope_rights, terrain_mesh
             )
 
-        if cones:  # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 합쳐서 1회
-            clipped_terrain = TerrainModifier(clipped_terrain).clip(unary_union([p for _, p in cones]))
+        # ── 2-3. 터널 갱구부 사면 (지형 메쉬 기준, 세그먼트 밖은 DEM) ──
+        portal_slopes, portal_polygons, portal_parts = [], [], []
+        owned, near = self.portal_items.get("owned", []), self.portal_items.get("near", [])
+        if self.portal_builder is not None and (owned or near):
+            if ground_fn is None:
+                ground_fn = _terrain_sampler(terrain_mesh)
+            portal_ground = _with_fallback(ground_fn, self.portal_items.get("ground_fn"))
+            seg_box = shapely.box(*seg)
+            for portal in owned + near:
+                face, outer, poly = self.portal_builder.build_slopes(portal, portal_ground)
+                if poly is not None and poly.intersects(seg_box):
+                    portal_polygons.append(poly)
+                if portal in owned:
+                    portal_slopes += [m for m in (face, outer) if m is not None]
+                    portal_parts += self.portal_builder.build_hood(portal)
+            portal_parts = self.portal_builder.merge(portal_parts) if portal_parts else []
+            if owned or portal_polygons:
+                logging.info(f"Segment {idx} 갱문 {len(owned)}개, 갱구부 지형 클리핑 {len(portal_polygons)}개")
+
+        # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 원추형·갱구부 사면을 합쳐서 1회
+        clip_polygons = [p for _, p in cones] + portal_polygons
+        if clip_polygons:
+            clipped_terrain = TerrainModifier(clipped_terrain).clip(unary_union(clip_polygons))
         cone_meshes = [m for m, _ in cones]
 
         # ── 3-1. 교량 (지형은 원추형 사면 범위만 깎음, 자체 UV/재질 유지) ───────
@@ -131,6 +157,7 @@ class SegmentProcessor:
                 bridge_meshes.append(meshio.Mesh(part.vertices.copy(), [("triangle", part.faces)]))
                 bridge_parts.append((kind, part))
             logging.info(f"Segment {idx} 교량 부재 {len(self.bridge_pieces)}개 배치")
+        portal_meshes = [meshio.Mesh(p.vertices.copy(), [("triangle", p.faces)]) for p in portal_parts]
 
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
@@ -155,6 +182,7 @@ class SegmentProcessor:
                                   fixed_slope_rights]
             track_meshes = [MeshUVMapper(tm).generate_tiling_uv(tile_size_meters=1) for tm in track_meshes]
         cone_meshes = [MeshUVMapper(c).generate_tiling_uv(tile_size_meters=1) for c in cone_meshes]
+        portal_slopes = [MeshUVMapper(c).generate_tiling_uv(tile_size_meters=1) for c in portal_slopes]
 
         # ── 4. 평행이동 및 선로 방향 회전변환 ───────────────────────
         current_center = np.array(self.xyz_list[idx - 1], dtype=np.float64)
@@ -166,6 +194,8 @@ class SegmentProcessor:
         fixed_slope_rights = [MeshModifier(sr).translate(current_center) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).translate(current_center) for bm in bridge_meshes]
         cone_meshes = [MeshModifier(c).translate(current_center) for c in cone_meshes]
+        portal_slopes = [MeshModifier(c).translate(current_center) for c in portal_slopes]
+        portal_meshes = [MeshModifier(m).translate(current_center) for m in portal_meshes]
 
         logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -235,6 +265,8 @@ class SegmentProcessor:
         fixed_slope_rights = [MeshModifier(sr).rotate_z(rotation_angle) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).rotate_z(rotation_angle) for bm in bridge_meshes]
         cone_meshes = [MeshModifier(c).rotate_z(rotation_angle) for c in cone_meshes]
+        portal_slopes = [MeshModifier(c).rotate_z(rotation_angle) for c in portal_slopes]
+        portal_meshes = [MeshModifier(m).rotate_z(rotation_angle) for m in portal_meshes]
 
         logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -274,6 +306,8 @@ class SegmentProcessor:
         fixed_slope_rights = [MeshModifier(sr).rotate_x(pitch_angle) for sr in fixed_slope_rights]
         bridge_meshes = [MeshModifier(bm).rotate_x(pitch_angle) for bm in bridge_meshes]
         cone_meshes = [MeshModifier(c).rotate_x(pitch_angle) for c in cone_meshes]
+        portal_slopes = [MeshModifier(c).rotate_x(pitch_angle) for c in portal_slopes]
+        portal_meshes = [MeshModifier(m).rotate_x(pitch_angle) for m in portal_meshes]
 
         logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -296,6 +330,11 @@ class SegmentProcessor:
         for i, (bm, (kind, part)) in enumerate(zip(bridge_meshes, bridge_parts), start=1):
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
             save_items.append((bm.points, part.faces, "gray", f"Bridge {kind} {i}", part.uv, material))
+        for i, c in enumerate(portal_slopes, start=1):
+            save_items.append((c.points, c.cells[0].data, "green", f"Slope Portal {i}", c.point_data.get("uv", None)))
+        for i, (pm, part) in enumerate(zip(portal_meshes, portal_parts), start=1):
+            material = {"color": part.color, "texture": part.texture, "face2": part.face2}
+            save_items.append((pm.points, part.faces, "gray", f"Tunnel portal {i}", part.uv, material))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로
@@ -352,3 +391,18 @@ def _terrain_sampler(terrain_mesh):
     pts = np.asarray(terrain_mesh.points, dtype=np.float64)
     interp = LinearNDInterpolator(pts[:, :2], pts[:, 2])
     return lambda xy: interp(np.asarray(xy, dtype=np.float64))
+
+
+def _with_fallback(primary, fallback):
+    """primary 높이가 없는(nan) 점만 fallback 으로 채우는 지반고 함수"""
+    if fallback is None:
+        return primary
+
+    def ground(xy):
+        xy = np.asarray(xy, dtype=np.float64)
+        z = np.asarray(primary(xy), dtype=np.float64).copy()
+        miss = ~np.isfinite(z)
+        if miss.any():
+            z[miss] = np.asarray(fallback(xy[miss]), dtype=np.float64)
+        return z
+    return ground

@@ -14,12 +14,13 @@ from dem.dem import DEMProcessor
 from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
 from structure.bridge import BridgeSpec, create_bridge_builder
+from structure.portal import PortalSpec, create_portal_builder
 from util.util import is_bridge_tunnel
 
 
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
@@ -35,6 +36,10 @@ class MainProcessor:
         self.bridge = bridge or BridgeSpec()
         self.bridge_builder = None
         self.bridge_owners = {}
+        self.portal = portal or PortalSpec()
+        self.portal_builder = None
+        self.portal_owners = {}
+        self._portal_cache = {}
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
         logging.debug("MainProcessor 실행 시작")
@@ -51,6 +56,7 @@ class MainProcessor:
         logging.info(f"전체 세그먼트 수: {len(segments)}")
         logging.info(f"토공 표준횡단: {self.section.describe()}")
         logging.info(f"교량: {self.bridge.describe()}")
+        logging.info(f"갱문: {self.portal.describe()}")
 
         if selected_segments:
             invalid = [s for s in selected_segments if not 1 <= s <= len(segments)]
@@ -69,6 +75,7 @@ class MainProcessor:
         try:
             self._check_elevation_offset(main_al)
             self._prepare_bridges(main_al, segments)
+            self._prepare_portals(main_al, segments)
             # 메인 파이프 실행
             for idx, seg in enumerate(segments, start=1):
                 if selected_segments and idx not in selected_segments:
@@ -132,12 +139,39 @@ class MainProcessor:
         if self.bridge_builder is None:
             return
         self.bridge_owners = self.bridge_builder.assign_segments(segments, self.xyz_list)
-        for src in self.bridge_builder.template.texture_files():
-            if not os.path.isfile(src):
-                logging.warning(f"교량 텍스처 파일이 없습니다 (출력 폴더에 직접 복사하세요): {src}")
-                continue
-            for dst_dir in (config.OBJ_DIR, config.CSV_DIR):
-                shutil.copy2(src, os.path.join(dst_dir, os.path.basename(src)))
+        _copy_textures(self.bridge_builder.template.texture_files(), "교량")
+
+    def _prepare_portals(self, main_al, segments):
+        """본선 터널 갱문 배치를 만들고 세그먼트에 배분, 템플릿 텍스처 복사"""
+        self.portal_builder = create_portal_builder(self.portal, main_al, self.structure_list, self.section,
+                                                    formation_half_width=self.track_width / 2)
+        self._portal_cache = {}
+        if self.portal_builder is None:
+            return
+        self.portal_owners = self.portal_builder.assign_segments(segments, self.xyz_list)
+        _copy_textures(self.portal_builder.texture_files(), "갱문")
+
+    def _portal_items(self, idx, seg):
+        """세그먼트에 넣을 갱문: 소유(갱문·사면 저장)와 근처(지형 클리핑만) 갱문 목록"""
+        if self.portal_builder is None:
+            return {}
+        from shapely import box
+        seg_box = box(*seg)
+        owned = self.portal_owners.get(idx, [])
+        near = []
+        for portal in self.portal_builder.portals:
+            x, y, _ = self.portal_builder.footprint_center(portal)
+            if portal not in owned and seg_box.distance(box(x, y, x, y)) <= config.PORTAL_SLOPE_REACH_M:
+                near.append(portal)
+        return {"owned": owned, "near": near, "ground_fn": self._ground_at}
+
+    def _main_structures(self):
+        sl = self.structure_list
+        if self.bridge_builder is not None:
+            sl = self.bridge_builder.corridor_structures(sl)
+        if self.portal_builder is not None:
+            sl = self.portal_builder.corridor_structures(sl)
+        return sl
 
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
@@ -153,7 +187,18 @@ class MainProcessor:
             elevation_offset=self.elevation_offset,
             bridge_builder=self.bridge_builder,
             bridge_pieces=self.bridge_owners.get(idx, []),
-            main_structure_list=(self.bridge_builder.corridor_structures(self.structure_list)
-                                 if self.bridge_builder is not None else None),
+            main_structure_list=self._main_structures(),
+            portal_builder=self.portal_builder,
+            portal_items=self._portal_items(idx, seg),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
+
+
+def _copy_textures(files, label):
+    """템플릿 텍스처를 OBJ/CSV 출력 폴더로 복사"""
+    for src in files:
+        if not os.path.isfile(src):
+            logging.warning(f"{label} 텍스처 파일이 없습니다 (출력 폴더에 직접 복사하세요): {src}")
+            continue
+        for dst_dir in (config.OBJ_DIR, config.CSV_DIR):
+            shutil.copy2(src, os.path.join(dst_dir, os.path.basename(src)))

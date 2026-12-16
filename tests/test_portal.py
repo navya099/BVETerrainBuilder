@@ -1,0 +1,186 @@
+"""터널 갱문 배치와 갱구부 사면"""
+import numpy as np
+import pytest
+
+import config
+from corridor.cross_section import CrossSectionSpec
+from corridor.track_corridor import classify_ranges
+from structure.bridge import TrackPath
+from structure.csv_object import MeshPart
+from structure.portal import (PortalBuilder, PortalSpec, PortalTemplate, _portal_profile, _upper_hull,
+                              create_portal_builder)
+
+START, END = config.DEFAULT_PORTAL_START_TEMPLATE, config.DEFAULT_PORTAL_END_TEMPLATE
+
+
+def _straight_path(z=100.0):
+    st = np.arange(0.0, 701.0, 25.0)
+    return TrackPath(st, np.column_stack([st, np.zeros_like(st), np.full_like(st, z)]))
+
+
+def _builder(tunnels=(("T1", 200.0, 500.0),), section=CrossSectionSpec(), **spec):
+    s = PortalSpec(START, END, **spec)
+    return PortalBuilder(s, PortalTemplate.load(START), PortalTemplate.load(END), _straight_path(),
+                         {"tunnel": list(tunnels)}, section, formation_half_width=4.0)
+
+
+def test_bundled_templates_drop_terrain():
+    for path in (START, END):
+        t = PortalTemplate.load(path)
+        assert len(t.parts) == 2  # 갱문 콘크리트 + 라이닝 (grass 사면 덩어리 제거)
+        assert all("grass" not in (p.texture or "").lower() for p in t.parts)
+        assert t.hood_length == pytest.approx(12.5, abs=0.01)
+        assert t.top == pytest.approx(7.41, abs=0.01)
+        assert t.toe_y == pytest.approx(0.16, abs=0.01)
+    start, end = PortalTemplate.load(START), PortalTemplate.load(END)
+    # 종점용은 시점용의 좌우 반전
+    assert start.x_left == pytest.approx(-end.x_right) and start.x_right == pytest.approx(-end.x_left)
+    assert start.top_at(0.0) == pytest.approx(7.4, abs=0.05)
+    assert np.isnan(start.top_at(5.0))
+    assert set(map(lambda f: f.split("/")[-1], start.texture_files())) == {
+        "Polished Concrete New.jpg", "0011-concrete-bare-clean-texture-seamless_tone.bmp"}
+
+
+def test_upper_hull_keeps_highest_per_x():
+    hull = _upper_hull([(-1, 0), (-1, 2), (0, 3), (1, 2), (1, 0), (0, 0)])
+    assert hull.tolist() == [[-1, 2], [0, 3], [1, 2]]
+
+
+def test_backfill_plane_is_set_back_from_hood_slope():
+    """갱문 경사면(테두리)보다 되메우기 평면이 터널 쪽으로 1 m 뒤: 같은 높이에서 수평 1 m 차이"""
+    b = _builder()
+    t = b.templates[1]
+    portal = b.portals[0]
+    # 갱문 끝 윗면(0.16) 높이에서 평면 위치 = 갱문 끝 + 1 m
+    d_toe_height = (t.toe_y - b.edge_y) * 1.5
+    station = portal.station - b.face_distance(1) + d_toe_height
+    assert station == pytest.approx(portal.station - t.hood_length + 1.0, abs=1e-6)
+    # 갱문 꼭대기는 평면보다 1 m 앞(진행 반대쪽)으로 나옴: 갱문 꼭대기 높이에서 평면 측점
+    hv = np.vstack([p.vertices for p in b.build_hood(portal)])
+    crown_station = hv[hv[:, 2] > hv[:, 2].max() - 0.01, 0].min()
+    plane_station = portal.station - b.face_distance(1) + (t.top - b.edge_y) * 1.5
+    assert plane_station - crown_station == pytest.approx(1.0, abs=0.05)
+
+
+def test_spec_validation(tmp_path):
+    assert not PortalSpec().enabled and PortalSpec().validate()
+    assert PortalSpec(START, END).enabled
+    with pytest.raises(ValueError):
+        PortalSpec(slope_ratio=0).validate()
+    with pytest.raises(ValueError):
+        PortalSpec(cover=float("nan")).validate()
+    with pytest.raises(ValueError):
+        PortalSpec(setback=-1).validate()
+    with pytest.raises(ValueError):
+        PortalSpec(str(tmp_path / "x.csv"), END).validate()
+    assert "1:1.5" in PortalSpec(START, END).describe()
+
+
+def test_portals_and_corridor_extension():
+    b = _builder(tunnels=(("T1", 200.0, 500.0), ("T0", -50.0, 100.0)))
+    # 노선 시작 전에 시작하는 터널은 종점 갱문만
+    assert [(p.tunnel, p.station, p.sign) for p in b.portals] == [
+        ("T1", 200.0, 1), ("T1", 500.0, -1), ("T0", 100.0, -1)]
+    d = b.face_distance(1)
+    # 갱문 경사 시점(갱문 끝 윗면 0.16)에서 1 m 물린 1:1.5 되메우기 평면이 노반 끝 높이(-0.68 - 4 * 3%)와 만나는 곳
+    assert d == pytest.approx(12.5 - 1.0 + (0.156 + 0.68 + 0.12) * 1.5, abs=0.01)
+    # 갱구면에서 평면 높이 = 갱문 꼭대기 + 토피 1 m 가 되도록 꼭대기 선은 갱구면보다 터널 쪽
+    assert b.crest_distance(1) == pytest.approx((7.407 + 1.0 + 0.68 + 0.12) * 1.5, abs=0.01)
+    assert b.crest_distance(1) > d
+    assert _builder(setback=0.0).face_distance(1) == pytest.approx(d + 1.0)
+    sl = b.corridor_structures({"tunnel": [("T1", 200.0, 500.0), ("T0", -50.0, 100.0)], "bridge": [("B", 1, 2)]})
+    name, s0, e0 = sl["tunnel"][0]
+    assert name == "T1" and s0 == pytest.approx(200.0 - d) and e0 == pytest.approx(500.0 + d)
+    assert sl["tunnel"][1][1] == -50.0 and sl["tunnel"][1][2] == pytest.approx(100.0 + d)
+    assert sl["bridge"] == [("B", 1, 2)]
+    kinds = classify_ranges(150.0, 250.0, sl)
+    assert kinds[0].end == pytest.approx(200.0 - d)  # 토공은 힌지에서 끝남
+
+
+def test_hood_placement_start_and_end():
+    b = _builder()
+    start, end = b.portals
+    v = np.vstack([p.vertices for p in b.build_hood(start)])
+    # 시점: 갱문은 갱구면(200) 앞쪽 12.5 m, 레일면(100 + 0.68) 기준 높이
+    assert v[:, 0].min() == pytest.approx(187.5, abs=0.01) and v[:, 0].max() == pytest.approx(200.0, abs=0.01)
+    assert v[:, 2].max() == pytest.approx(100.68 + 7.41, abs=0.01)
+    # 오른쪽(진행 방향 오른쪽 = -y) 으로 더 넓은 템플릿 그대로
+    assert -v[:, 1].min() == pytest.approx(3.975, abs=0.01)
+    v = np.vstack([p.vertices for p in b.build_hood(end)])
+    # 종점: 좌우 반전 템플릿을 180° 돌려 갱구면(500) 뒤쪽, 진행 방향 오른쪽으로 더 넓음 (시점과 같은 쪽)
+    assert v[:, 0].min() == pytest.approx(500.0, abs=0.01) and v[:, 0].max() == pytest.approx(512.5, abs=0.01)
+    assert -v[:, 1].min() == pytest.approx(3.975, abs=0.01)
+
+
+def test_portal_profile_cut_backfills_then_cuts():
+    spec = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0)
+    rising = [((0.0, 1.0), (100.0, 1.0 + 100 / 1.5 * 0.9))]  # 지반이 힌지보다 높음
+    pts, flat = _portal_profile(spec, rising, flat=5.0)
+    assert flat == 5.0 and pts[1] == (5.0, 0.0)
+    assert (pts[2][1] - pts[1][1]) / (pts[2][0] - pts[1][0]) == pytest.approx(1 / 1.5)
+    falling = [((0.0, -1.0), (100.0, -20.0))]
+    pts, flat = _portal_profile(spec, falling, flat=5.0)
+    assert flat == 0.0 and pts[-1][1] < 0  # 성토는 바로 내려감
+    low_bump = [((0.0, 0.5), (2.0, 0.5)), ((2.0, 0.5), (3.0, -1.0)), ((3.0, -1.0), (50.0, -1.0))]
+    pts, flat = _portal_profile(spec, low_bump, flat=5.0)
+    assert len(pts) == 2 and 2.0 < flat < 3.0  # 되메움 윗면에서 지반과 만남
+
+
+@pytest.mark.parametrize("ground_z,cut", [(lambda x: 99.5 + np.clip(x - 180, 0, None) * 0.5, True),
+                                          (lambda x: 97.0 + 0 * x, False)])
+def test_slopes_meet_ground_and_cover_hood(ground_z, cut):
+    b = _builder()
+    ground = lambda xy: ground_z(np.asarray(xy, float)[:, 0])  # noqa: E731
+    portal = b.portals[0]
+    face, outer, poly = b.build_slopes(portal, ground)
+    assert outer is not None and poly is not None and poly.is_valid
+    pts = np.asarray(outer.points)
+    col = np.asarray(outer.point_data["slope_col"])
+    day = pts[col == col.max()]
+    assert np.allclose(day[:, 2], ground(day[:, :2]), atol=0.05)  # 사면 끝은 지반 위
+    # 평면 꼭대기 선은 갱문 꼭대기 + 토피 이상
+    rail = 100.68
+    assert np.asarray(face.points)[:, 2].max() >= rail + b.templates[1].top + 1.0 - 1e-6
+    # 평면은 갱문 단면 안쪽을 비움: 궤도 중심 ±2 m, 레일면 위 1~6 m 에는 면이 없음
+    fp = np.asarray(face.points)
+    tri = fp[face.cells[0].data].mean(axis=1)
+    inside = (np.abs(tri[:, 1]) < 2.0) & (tri[:, 2] > rail + 1.0) & (tri[:, 2] < rail + 6.0)
+    assert not inside.any()
+    # 클리핑 범위는 힌지부터 갱구면 너머까지
+    hinge_x = 200.0 - b.face_distance(1)
+    assert poly.bounds[0] == pytest.approx(hinge_x, abs=0.5) or poly.bounds[0] < hinge_x
+    assert poly.bounds[2] > 200.0
+    if cut:  # 절토: 갱문 옆이 평면 높이까지 되메워져 토공 절토 사면보다 넓게 깎임
+        assert poly.bounds[3] - poly.bounds[1] > 2 * 4.0 + 2 * b.face_distance(1)
+
+
+def test_create_builder_needs_tunnels_and_enabled():
+    class Rail:
+        def __init__(self, s):
+            self.station = s
+            self.coord = type("C", (), {"x": s, "y": 0.0, "z": 100.0})()
+
+    al = type("A", (), {"raildata": [Rail(s) for s in range(0, 701, 25)]})()
+    sec = CrossSectionSpec()
+    assert create_portal_builder(PortalSpec(), al, {"tunnel": [("T", 100, 200)]}, sec) is None
+    assert create_portal_builder(PortalSpec(START, END), al, {"tunnel": []}, sec) is None
+    b = create_portal_builder(PortalSpec(START, END), al, {"tunnel": [("T", 100, 200)]}, sec)
+    assert len(b.portals) == 2
+    merged = PortalBuilder.merge(b.build_hood(b.portals[0]) + b.build_hood(b.portals[1]))
+    assert len(merged) == 2 and all(isinstance(m, MeshPart) for m in merged)
+
+
+def test_pipeline_generates_portals(pipeline_workspace):
+    from app import MainAPP
+    ws = pipeline_workspace
+    MainAPP()._process({
+        'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
+        'segs': [2, 3], 'is_visible': False, 'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0,
+        'portal': PortalSpec(START, END),
+    })
+    texts = "".join((ws["out"] / "csv" / f"segment_{i}.csv").read_text(encoding="utf-8") for i in (2, 3))
+    # 합성 노선 터널(3000~3200): 시·종점 갱문 2개와 갱구부 사면
+    assert texts.count("Tunnel portal") >= 2 and "Slope Portal" in texts
+    assert "LoadTexture, Polished Concrete New.jpg" in texts
+    for name in ("Polished Concrete New.jpg", "0011-concrete-bare-clean-texture-seamless_tone.bmp"):
+        assert (ws["out"] / "csv" / name).exists() and (ws["out"] / "obj" / name).exists()

@@ -10,6 +10,7 @@ from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
+from structure.portal import PortalSpec
 import config
 from log.tklogging import TkinterLogHandler
 
@@ -21,6 +22,8 @@ class MainGUI:
         # 교량: 저장소에 포함된 기본 템플릿 (옵션 창에서 비우면 생성 안 함)
         self.bridge = BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE
                                  if os.path.isfile(config.DEFAULT_BRIDGE_TEMPLATE) else "")
+        # 터널 갱문: 저장소에 포함된 시점/종점 템플릿 (옵션 창에서 끄면 생성 안 함)
+        self.portal = self._default_portal()
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
@@ -123,6 +126,8 @@ class MainGUI:
         ditch_frame.pack(fill="x")
         bridge_frame = ttk.LabelFrame(right_col, text="교량 (OpenBVE 교량 CSV 객체)", padding=8)
         bridge_frame.pack(fill="x", pady=(8, 0))
+        portal_frame = ttk.LabelFrame(left_col, text="터널 갱문", padding=8)
+        portal_frame.pack(fill="x", pady=4)
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
@@ -181,6 +186,15 @@ class MainGUI:
         ttk.Checkbutton(bridge_frame, text="교대 생성", variable=abutment_var).grid(
             row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
+        # ── 터널 갱문 ──
+        portal_var = tk.BooleanVar(value=self.portal.enabled)
+        option_win.portal_var = portal_var
+        ttk.Checkbutton(portal_frame, text="갱문·갱구부 사면 생성", variable=portal_var).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        add_entry(portal_frame, "portal_cover", "갱문 위 토피 (m)", self.portal.cover)
+        add_entry(portal_frame, "portal_slope", "갱구부 사면 1:n", self.portal.slope_ratio)
+        add_entry(portal_frame, "portal_setback", "되메우기 이격 (m)", self.portal.setback)
+
         # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
         def refresh_states(*_):
             ent_track_distance.config(state='disabled' if combo_track_type.get() == "단선" else 'normal')
@@ -222,18 +236,35 @@ class MainGUI:
                 messagebox.showerror("입력 오류", str(err))
                 return
 
+            try:
+                portal = self._default_portal(portal_var.get(), cover=values["portal_cover"],
+                                              slope_ratio=values["portal_slope"],
+                                              setback=values["portal_setback"]).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
+                return
+
             self.track_width, self.section, self.bridge = values["track_width"], section, bridge
+            self.portal = portal
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
-                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}"
+                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}"
             )
             option_win.destroy()
 
         option_win.apply_button = ttk.Button(option_win, text="적용", command=save_and_close)
         option_win.apply_button.grid(row=1, column=0, columnspan=2, pady=10)
+
+    @staticmethod
+    def _default_portal(enabled=True, **kwargs):
+        """저장소 기본 갱문 템플릿 설정 (템플릿 파일이 없거나 끄면 미생성)"""
+        start, end = config.DEFAULT_PORTAL_START_TEMPLATE, config.DEFAULT_PORTAL_END_TEMPLATE
+        if enabled and os.path.isfile(start) and os.path.isfile(end):
+            return PortalSpec(start_template=start, end_template=end, **kwargs)
+        return PortalSpec(**kwargs)
 
     def _update_km_info(self):
         """🌟 사용자가 입력한 세그먼트 번호의 실제 정밀 m(Station) 범위를 계산해서 라벨에 표시"""
@@ -360,6 +391,7 @@ class MainGUI:
             'track_width': self.track_width,  # 선로폭
             'section': self.section,  # 토공 표준횡단
             'bridge': self.bridge,  # 교량
+            'portal': self.portal,  # 터널 갱문
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정

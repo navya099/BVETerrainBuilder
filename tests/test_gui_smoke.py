@@ -18,6 +18,7 @@ tk = pytest.importorskip("tkinter")
 
 from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from structure.bridge import BridgeSpec  # noqa: E402
+from structure.portal import PortalSpec  # noqa: E402
 import config  # noqa: E402
 from ui import main_ui  # noqa: E402
 
@@ -157,6 +158,8 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'segs': [1, 3], 'is_visible': False,
         'track_width': 8.0, 'section': CrossSectionSpec(), 'track_type': '단선', 'track_distance': 4.3,
         'elevation_offset': 100.0, 'bridge': BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE),
+        'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
+                             end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
     }
 
 
@@ -544,3 +547,23 @@ def test_visualization_failure_does_not_break_run(make_gui, dialogs, monkeypatch
     assert pump(gui, lambda: dialogs.calls, timeout=10)
     assert dialogs.kinds() == ["info"]
     assert pump(gui, lambda: "Segment 1 시각화 실패" in _log_text(gui), timeout=5)
+
+
+def test_option_dialog_portal_settings(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    # 기본값: 저장소에 포함된 갱문 템플릿, 토피 1.0 m, 1:1.5
+    assert win.portal_var.get()
+    assert e["portal_cover"].get() == "1.0" and e["portal_slope"].get() == "1.5"
+    assert e["portal_setback"].get() == "1.0"
+    _set_entry(e["portal_slope"], "0")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+
+    _set_entry(e["portal_slope"], "1.2")
+    _set_entry(e["portal_cover"], "2")
+    _set_entry(e["portal_setback"], "0.5")
+    win.portal_var.set(False)
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.portal == PortalSpec(cover=2.0, slope_ratio=1.2, setback=0.5) and not gui.portal.enabled
