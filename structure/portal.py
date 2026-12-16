@@ -33,6 +33,7 @@ from corridor.cross_section import _first_hit, _ground_at, benched_profile
 from corridor.track_corridor import slope_grid_mesh
 from structure.bridge import TrackPath, _place
 from structure.csv_object import MeshPart, load_csv_object
+from structure.tunnel_lining import lining_pieces, sweep, tunnel_section
 
 _TERRAIN_HALF_WIDTH_M = 15.0  # 이보다 넓은 템플릿 메쉬는 지형(사면)으로 보고 제거
 _SIDE_STEP_M = 1.0            # 평면 끝선을 따라 옆 사면 단면 간격
@@ -49,6 +50,7 @@ class PortalSpec:
     cover: float = config.PORTAL_DEFAULT_COVER_M  # 갱구면에서 갱문 꼭대기 위 최소 토피 (m)
     setback: float = config.PORTAL_DEFAULT_SETBACK_M  # 되메우기 사면을 갱문 경사 시점에서 터널 쪽으로 물린 거리 (m)
     slope_ratio: float = 1.5  # 갱구부 사면 기울기 1:n (절토/성토 공통, 템플릿 값)
+    lining: bool = True       # 갱구면 사이 터널 내부(라이닝) 생성
 
     @property
     def enabled(self):
@@ -69,7 +71,7 @@ class PortalSpec:
         if not self.enabled:
             return "갱문 생성 안 함"
         return (f"갱문 토피 {self.cover:g} m, 갱구부 사면 1:{self.slope_ratio:g}, "
-                f"되메우기 이격 {self.setback:g} m")
+                f"되메우기 이격 {self.setback:g} m, 터널 내부 {'생성' if self.lining else '안 함'}")
 
 
 def _upper_hull(points):
@@ -167,6 +169,13 @@ class PortalBuilder:
                 self.portals.append(Portal(name, s, 1))
             if lo < e < hi:
                 self.portals.append(Portal(name, e, -1))
+        # 터널 내부: 시점 템플릿 단면 (종점 템플릿은 좌우 반전 + 180° 회전이라 진행 방향 단면이 같음)
+        self.lining_section = (tunnel_section(start_template, formation_half_width=self.half_width)
+                               if spec.lining else [])
+        self.lining = []
+        if self.lining_section:
+            for name, s, e in structure_list.get("tunnel", []):
+                self.lining += lining_pieces(name, max(float(s), lo), min(float(e), hi))
 
     # ── 치수 ──
     def face_distance(self, sign):
@@ -229,6 +238,26 @@ class PortalBuilder:
             best = cand[np.argmin(np.hypot(centers[cand, 0] - x, centers[cand, 1] - y))]
             owners.setdefault(int(best) + 1, []).append(portal)
         return owners
+
+    def assign_lining(self, boxes, centers):
+        """터널 내부 조각을 조각 중앙을 포함하는 세그먼트 중 중심이 가장 가까운 곳에 배정"""
+        if not self.lining:
+            return {}
+        boxes = np.asarray(boxes, dtype=np.float64)
+        centers = np.asarray(centers, dtype=np.float64)[:, :2]
+        mid, _ = self.path.frames(np.array([(a + b) / 2 for _, a, b in self.lining]))
+        owners = {}
+        for piece, (x, y, _) in zip(self.lining, mid):
+            inside = (boxes[:, 0] <= x) & (x <= boxes[:, 2]) & (boxes[:, 1] <= y) & (y <= boxes[:, 3])
+            cand = np.flatnonzero(inside) if inside.any() else np.arange(len(boxes))
+            best = cand[np.argmin(np.hypot(centers[cand, 0] - x, centers[cand, 1] - y))]
+            owners.setdefault(int(best) + 1, []).append(piece)
+        return owners
+
+    def build_lining(self, piece):
+        """터널 내부 조각 (이름, 시작, 끝) → 재질별 MeshPart 목록"""
+        _name, s, e = piece
+        return sweep(self.lining_section, self.path, s, e, self.height)
 
     # ── 갱문 ──
     def build_hood(self, portal):

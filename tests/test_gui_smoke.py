@@ -556,6 +556,7 @@ def test_option_dialog_portal_settings(make_gui, dialogs):
     assert win.portal_var.get()
     assert e["portal_cover"].get() == "1.0" and e["portal_slope"].get() == "1.5"
     assert e["portal_setback"].get() == "1.0"
+    assert win.lining_var.get()
     _set_entry(e["portal_slope"], "0")
     apply_btn.invoke()
     assert dialogs.kinds() == ["error"] and win.winfo_exists()
@@ -564,6 +565,8 @@ def test_option_dialog_portal_settings(make_gui, dialogs):
     _set_entry(e["portal_cover"], "2")
     _set_entry(e["portal_setback"], "0.5")
     win.portal_var.set(False)
+    win.lining_var.set(False)
     apply_btn.invoke()
     assert not win.winfo_exists()
-    assert gui.portal == PortalSpec(cover=2.0, slope_ratio=1.2, setback=0.5) and not gui.portal.enabled
+    assert gui.portal == PortalSpec(cover=2.0, slope_ratio=1.2, setback=0.5, lining=False)
+    assert not gui.portal.enabled

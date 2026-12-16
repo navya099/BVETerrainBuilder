@@ -1,0 +1,205 @@
+"""갱문 템플릿 단면으로 만드는 터널 내부 (라이닝, 측면 통로·연석)
+
+갱문 템플릿의 갱구면 바로 앞(z = -0.5 m, 완전한 단면) 단면을 잘라 터널 시·종점 갱구면 사이를
+선형을 따라 늘립니다.
+- 라이닝 등 안쪽 부재: 단면 전체
+- 가장 넓은 부재(갱문 콘크리트 껍질): 안쪽 부재 폭 안, 라이닝 아래끝 이하의 면만 (측면 통로 윗면, 연석).
+  바깥 껍질과 바닥 슬래브는 땅속이라 버리고, 궤도 바닥(노반 높이)은 트랙 노반과 겹치는 가운데를 버림
+- 단면 꺾은선은 2 cm 오차로 단순화
+- 면 방향(앞/뒤)은 템플릿 면의 법선을 따르고, 텍스처는 템플릿과 같은 축척(UV / m)으로 반복
+
+단면은 시점 템플릿 기준(진행 방향 x=오른쪽)입니다. 종점 템플릿은 좌우 반전 + 180° 회전이라
+진행 방향 기준 단면이 시점과 같습니다.
+"""
+from dataclasses import dataclass
+
+import numpy as np
+
+from structure.bridge import _place
+from structure.csv_object import MeshPart
+
+_SECTION_Z_M = -0.5      # 단면을 자르는 템플릿 z (갱구면 바로 바깥, 경사 절단 전)
+_STEP_M = 10.0           # 진행 방향 분할 간격
+PIECE_M = 100.0          # 세그먼트 배분 단위 길이
+_BED_Y_M = -0.5          # 이보다 낮은 수평 면은 궤도 바닥(노반과 겹침)으로 봄
+_SIMPLIFY_M = 0.02       # 단면 꺾은선 단순화 허용 오차
+_BOTTOM_Y_M = -0.75      # 이보다 낮은 점이 있는 면은 땅속 슬래브로 봄
+
+
+@dataclass(frozen=True)
+class SectionPart:
+    segments: np.ndarray  # (n, 2, 2) 단면 선분 (x, y), 면 방향에 맞춰 정렬
+    texture: str
+    color: tuple
+    uv_per_m: float
+
+
+def _uv_scale(part):
+    """템플릿 텍스처 축척 (UV / m): 변 길이 대비 UV 변화량의 중앙값"""
+    if part.uv is None:
+        return 1.0
+    e = np.concatenate([part.faces[:, [0, 1]], part.faces[:, [1, 2]]])
+    d = np.linalg.norm(part.vertices[e[:, 0]] - part.vertices[e[:, 1]], axis=1)
+    du = np.linalg.norm(part.uv[e[:, 0]] - part.uv[e[:, 1]], axis=1)
+    ok = (d > 0.1) & (du > 1e-9)
+    return float(np.median(du[ok] / d[ok])) if ok.any() else 1.0
+
+
+def _cut(part, z):
+    """메쉬를 z 평면으로 자른 선분 (n, 2, 2). 선분 방향은 p→q 를 진행(+z)으로 늘린 면의 법선이
+    원래 삼각형 법선과 같은 쪽이 되도록 정렬"""
+    out = []
+    for tri in part.faces:
+        p = part.vertices[tri]
+        d = p[:, 2] - z
+        pts = []
+        for i in range(3):
+            a, b, da, db = p[i], p[(i + 1) % 3], d[i], d[(i + 1) % 3]
+            if (da < 0) != (db < 0):
+                pts.append((a + (b - a) * (da / (da - db)))[:2])
+        if len(pts) != 2 or np.linalg.norm(pts[1] - pts[0]) < 1e-4:
+            continue
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        q = pts[1] - pts[0]
+        # 선분 p→q 를 +z 로 늘린 사각형 (p0, q0, q1) 의 법선 = (q_y, -q_x, 0)
+        if q[1] * n[0] - q[0] * n[1] < 0:
+            pts = pts[::-1]
+        out.append(pts)
+    return np.array(out, dtype=np.float64).reshape(-1, 2, 2)
+
+
+def _clip_x(segs, half_width):
+    """선분 중 |x| >= half_width 인 부분만 (노반과 겹치는 궤도 바닥 가운데를 잘라냄)"""
+    out = []
+    for p, q in segs:
+        for lo, hi in ((-np.inf, -half_width), (half_width, np.inf)):
+            dx = q[0] - p[0]
+            if abs(dx) < 1e-9:
+                if lo <= p[0] <= hi:
+                    out.append((p, q))
+                continue
+            t0, t1 = sorted(((lo - p[0]) / dx, (hi - p[0]) / dx))
+            t0, t1 = max(t0, 0.0), min(t1, 1.0)
+            if t1 - t0 > 1e-6:
+                out.append((p + (q - p) * t0, p + (q - p) * t1))
+    return np.array(out, dtype=np.float64).reshape(-1, 2, 2)
+
+
+def _chains(segs, eps=1e-4):
+    """끝점이 이어지는 선분(q == 다음 p)을 꺾은선으로 묶음"""
+    segs = [tuple(map(np.asarray, s)) for s in segs]
+    used = [False] * len(segs)
+    chains = []
+    for i in range(len(segs)):
+        if used[i]:
+            continue
+        used[i] = True
+        chain = [segs[i][0], segs[i][1]]
+        for end in (1, 0):  # 뒤로, 앞으로 늘림
+            grown = True
+            while grown:
+                grown = False
+                tip = chain[-1] if end else chain[0]
+                for j, (p, q) in enumerate(segs):
+                    if used[j]:
+                        continue
+                    if end and np.linalg.norm(p - tip) < eps:
+                        chain.append(q)
+                    elif not end and np.linalg.norm(q - tip) < eps:
+                        chain.insert(0, p)
+                    else:
+                        continue
+                    used[j] = grown = True
+                    break
+        chains.append(np.array(chain))
+    return chains
+
+
+def _douglas_peucker(pts, tol):
+    if len(pts) <= 2:
+        return pts
+    a, b = pts[0], pts[-1]
+    ab = b - a
+    n = np.linalg.norm(ab)
+    rel = pts[1:-1] - a
+    d = np.abs(ab[0] * rel[:, 1] - ab[1] * rel[:, 0]) / n if n > 1e-12 else np.linalg.norm(rel, axis=1)
+    k = int(np.argmax(d))
+    if d[k] <= tol:
+        return np.array([a, b])
+    left = _douglas_peucker(pts[:k + 2], tol)
+    return np.vstack([left[:-1], _douglas_peucker(pts[k + 1:], tol)])
+
+
+def simplify(segs, tol=_SIMPLIFY_M):
+    """이어진 선분을 꺾은선 단순화(허용 오차 tol)해 선분 수를 줄임 (방향 유지)"""
+    out = []
+    for chain in _chains(segs):
+        pts = _douglas_peucker(chain, tol)
+        out += [(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    return np.array(out, dtype=np.float64).reshape(-1, 2, 2)
+
+
+def tunnel_section(template, z=_SECTION_Z_M, formation_half_width=None):
+    """갱문 템플릿 → 터널 단면 부재 목록
+
+    formation_half_width 를 주면 궤도 바닥 중 노반 폭 밖(노반 끝 ~ 연석)은 남김"""
+    cuts = [(part, _cut(part, z)) for part in template.parts]
+    cuts = [(p, c) for p, c in cuts if len(c)]
+    if not cuts:
+        return []
+    width = [np.ptp(c[:, :, 0]) for _, c in cuts]
+    shell = int(np.argmax(width))
+    inner = [c for i, (_, c) in enumerate(cuts) if i != shell]
+    if inner:
+        lo = min(c[:, :, 0].min() for c in inner) - 0.01
+        hi = max(c[:, :, 0].max() for c in inner) + 0.01
+        floor = min(c[:, :, 1].min() for c in inner) + 0.01  # 라이닝 아래끝(측면 통로 높이)
+    out = []
+    for i, (part, c) in enumerate(cuts):
+        if i == shell and inner:
+            x, y = c[:, :, 0], c[:, :, 1]
+            body = ((x >= lo) & (x <= hi)).all(axis=1) & (y.min(axis=1) >= _BOTTOM_Y_M) \
+                & (y.max(axis=1) <= floor)
+            bed = body & (y.max(axis=1) < _BED_Y_M)
+            parts = [c[body & ~bed]]
+            if formation_half_width is not None:
+                parts.append(_clip_x(c[bed], formation_half_width))
+            c = np.concatenate(parts)
+        if len(c):
+            out.append(SectionPart(simplify(c), part.texture, part.color, _uv_scale(part)))
+    return out
+
+
+def lining_pieces(name, start, end, piece=PIECE_M):
+    """터널 내부 [start, end] 를 세그먼트 배분 단위로 나눔: [(이름, 시작, 끝)]"""
+    if end - start <= 0.5:
+        return []
+    n = max(1, int(np.ceil((end - start) / piece)))
+    edges = np.linspace(start, end, n + 1)
+    return [(name, float(a), float(b)) for a, b in zip(edges[:-1], edges[1:])]
+
+
+def sweep(section, path, start, end, height, step=_STEP_M):
+    """단면을 측점 start~end 로 늘린 MeshPart 목록 (부재별)"""
+    n = max(2, int(np.ceil((end - start) / step)) + 1)
+    stations = np.linspace(start, end, n)
+    origin, tangent = path.frames(stations)
+    out = []
+    for sp in section:
+        pts = sp.segments.reshape(-1, 2)          # 선분 끝점 (2m, 2): p0, q0, p1, q1, ...
+        m = len(pts)
+        local = np.column_stack([pts, np.zeros(m)])
+        verts = np.vstack([_place(local, origin[j], tangent[j], height) for j in range(n)])
+        seg = np.arange(len(sp.segments)) * 2
+        faces = []
+        for j in range(n - 1):
+            a, b = j * m + seg, j * m + seg + 1
+            c, d = (j + 1) * m + seg + 1, (j + 1) * m + seg
+            faces.append(np.column_stack([a, b, c]))
+            faces.append(np.column_stack([a, c, d]))
+        faces = np.vstack(faces)
+        k = sp.uv_per_m
+        u = (np.abs(pts[:, 0]) + pts[:, 1]) * k
+        uv = np.column_stack([np.tile(u, n), np.repeat((stations - start) * k, m)]) if sp.texture else None
+        out.append(MeshPart(verts, faces, np.zeros(len(faces), dtype=bool), uv, sp.color, sp.texture))
+    return out
