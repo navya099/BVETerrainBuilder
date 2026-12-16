@@ -9,6 +9,7 @@ from structure.bridge import TrackPath
 from structure.csv_object import MeshPart
 from structure.portal import (PortalBuilder, PortalSpec, PortalTemplate, _portal_profile, _upper_hull,
                               create_portal_builder)
+from structure.tunnel_lining import lining_pieces, tunnel_section
 
 START, END = config.DEFAULT_PORTAL_START_TEMPLATE, config.DEFAULT_PORTAL_END_TEMPLATE
 
@@ -112,6 +113,68 @@ def test_hood_placement_start_and_end():
     assert -v[:, 1].min() == pytest.approx(3.975, abs=0.01)
 
 
+def _normals(part):
+    v = part.vertices[part.faces]
+    return np.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0]), v.mean(axis=1)
+
+
+def test_tunnel_section_from_template():
+    t = PortalTemplate.load(START)
+    concrete, lining = tunnel_section(t, formation_half_width=2.0)
+    assert "Polished" in concrete.texture and "0011" in lining.texture
+    # 라이닝: 측면 통로 높이(0.156)부터 아치 꼭대기(6.91)까지 전체
+    assert lining.segments[:, :, 1].min() == pytest.approx(0.156, abs=0.01)
+    assert lining.segments[:, :, 1].max() == pytest.approx(6.908, abs=0.01)
+    assert len(lining.segments) < 40  # 템플릿 110개 선분을 2 cm 오차로 단순화
+    # 콘크리트: 바깥 껍질·슬래브는 빼고 통로 윗면·연석, 노반(±2 m) 밖 궤도 바닥만
+    x, y = concrete.segments[:, :, 0], concrete.segments[:, :, 1]
+    assert y.max() <= 0.16 and y.min() >= -0.75
+    assert x.min() >= -2.6 and x.max() <= 3.13
+    bed = y.max(axis=1) < -0.5
+    assert bed.any() and (np.abs(x[bed]) >= 2.0 - 1e-9).all()
+    # 노반 폭을 주지 않으면 궤도 바닥은 없음
+    concrete, _ = tunnel_section(t)
+    assert (concrete.segments[:, :, 1].max(axis=1) >= -0.5).all()
+
+
+def test_lining_pieces_split():
+    assert lining_pieces("T", 0.0, 200.0) == [("T", 0.0, 100.0), ("T", 100.0, 200.0)]
+    assert len(lining_pieces("T", 0.0, 250.0)) == 3  # 100 m 이하로 고르게
+    assert lining_pieces("T", 10.0, 10.2) == []
+
+
+def test_lining_sweep_between_portals():
+    b = _builder()
+    assert b.lining == [("T1", 200.0, 300.0), ("T1", 300.0, 400.0), ("T1", 400.0, 500.0)]
+    parts = b.build_lining(b.lining[0])
+    v = np.vstack([p.vertices for p in parts])
+    assert v[:, 0].min() == pytest.approx(200.0) and v[:, 0].max() == pytest.approx(300.0)
+    # 진행 방향 오른쪽(-y) 이 넓은 시점 템플릿 단면, 레일면(100.68) 기준 높이
+    assert -v[:, 1].min() == pytest.approx(3.475, abs=0.01) and v[:, 1].max() == pytest.approx(2.925, abs=0.01)
+    assert v[:, 2].max() == pytest.approx(100.68 + 6.908, abs=0.01)
+    # 면 방향은 갱문 안쪽 면과 같음 (아치 꼭대기 면 법선 방향 비교)
+    hood = [p for p in b.build_hood(b.portals[0]) if "0011" in p.texture][0]
+    lin = [p for p in parts if "0011" in p.texture][0]
+    n, c = _normals(hood)
+    crown = (c[:, 2] > 100.68 + 6.7) & (c[:, 2] < 100.68 + 6.95) & (np.abs(c[:, 1]) < 0.5)
+    n2, c2 = _normals(lin)
+    crown2 = (c2[:, 2] > 100.68 + 6.7) & (np.abs(c2[:, 1]) < 0.5)
+    assert crown.any() and crown2.any()
+    assert set(np.sign(n[crown, 2])) == set(np.sign(n2[crown2, 2])) == {1.0}
+    # 텍스처는 진행 방향으로 템플릿 축척대로 반복
+    assert lin.uv[:, 1].max() == pytest.approx(100.0 * tunnel_section(b.templates[1])[1].uv_per_m)
+
+
+def test_lining_clipped_to_path_and_optional():
+    b = _builder(tunnels=(("T1", -100.0, 150.0), ("T2", 600.0, 900.0)))
+    assert [p for p in b.lining if p[0] == "T1"][0][1] == 0.0
+    assert max(p[2] for p in b.lining if p[0] == "T2") == 700.0
+    assert b.portals == [] or all(0 < p.station < 700 for p in b.portals)
+    assert _builder(lining=False).lining == []
+    owners = _builder().assign_lining([(150, -50, 320, 50), (320, -50, 600, 50)], [(250, 0, 0), (475, 0, 0)])
+    assert [p[1] for p in owners[1]] == [200.0] and [p[1] for p in owners[2]] == [300.0, 400.0]
+
+
 def test_portal_profile_cut_backfills_then_cuts():
     spec = CrossSectionSpec(cut_ratio=1.5, fill_ratio=1.5, bench_width=0.0)
     rising = [((0.0, 1.0), (100.0, 1.0 + 100 / 1.5 * 0.9))]  # 지반이 힌지보다 높음
@@ -181,6 +244,7 @@ def test_pipeline_generates_portals(pipeline_workspace):
     texts = "".join((ws["out"] / "csv" / f"segment_{i}.csv").read_text(encoding="utf-8") for i in (2, 3))
     # 합성 노선 터널(3000~3200): 시·종점 갱문 2개와 갱구부 사면
     assert texts.count("Tunnel portal") >= 2 and "Slope Portal" in texts
+    assert "Tunnel lining" in texts  # 갱구면 사이 터널 내부
     assert "LoadTexture, Polished Concrete New.jpg" in texts
     for name in ("Polished Concrete New.jpg", "0011-concrete-bare-clean-texture-seamless_tone.bmp"):
         assert (ws["out"] / "csv" / name).exists() and (ws["out"] / "obj" / name).exists()

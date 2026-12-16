@@ -194,6 +194,10 @@ class MainGUI:
         add_entry(portal_frame, "portal_cover", "갱문 위 토피 (m)", self.portal.cover)
         add_entry(portal_frame, "portal_slope", "갱구부 사면 1:n", self.portal.slope_ratio)
         add_entry(portal_frame, "portal_setback", "되메우기 이격 (m)", self.portal.setback)
+        lining_var = tk.BooleanVar(value=self.portal.lining)
+        option_win.lining_var = lining_var
+        ttk.Checkbutton(portal_frame, text="터널 내부(라이닝) 생성", variable=lining_var).grid(
+            row=len(portal_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
         def refresh_states(*_):
@@ -239,7 +243,8 @@ class MainGUI:
             try:
                 portal = self._default_portal(portal_var.get(), cover=values["portal_cover"],
                                               slope_ratio=values["portal_slope"],
-                                              setback=values["portal_setback"]).validate()
+                                              setback=values["portal_setback"],
+                                              lining=lining_var.get()).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return

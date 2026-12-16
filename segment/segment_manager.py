@@ -143,6 +143,12 @@ class SegmentProcessor:
             portal_parts = self.portal_builder.merge(portal_parts) if portal_parts else []
             if owned or portal_polygons:
                 logging.info(f"Segment {idx} 갱문 {len(owned)}개, 갱구부 지형 클리핑 {len(portal_polygons)}개")
+        portal_parts = [("Tunnel portal", p) for p in portal_parts]
+        lining = self.portal_items.get("lining", [])
+        if self.portal_builder is not None and lining:
+            parts = [m for piece in lining for m in self.portal_builder.build_lining(piece)]
+            portal_parts += [("Tunnel lining", p) for p in self.portal_builder.merge(parts)]
+            logging.info(f"Segment {idx} 터널 내부 {sum(e - s for _, s, e in lining):.0f} m")
 
         # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 원추형·갱구부 사면을 합쳐서 1회
         clip_polygons = [p for _, p in cones] + portal_polygons
@@ -157,7 +163,7 @@ class SegmentProcessor:
                 bridge_meshes.append(meshio.Mesh(part.vertices.copy(), [("triangle", part.faces)]))
                 bridge_parts.append((kind, part))
             logging.info(f"Segment {idx} 교량 부재 {len(self.bridge_pieces)}개 배치")
-        portal_meshes = [meshio.Mesh(p.vertices.copy(), [("triangle", p.faces)]) for p in portal_parts]
+        portal_meshes = [meshio.Mesh(p.vertices.copy(), [("triangle", p.faces)]) for _, p in portal_parts]
 
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
@@ -332,9 +338,11 @@ class SegmentProcessor:
             save_items.append((bm.points, part.faces, "gray", f"Bridge {kind} {i}", part.uv, material))
         for i, c in enumerate(portal_slopes, start=1):
             save_items.append((c.points, c.cells[0].data, "green", f"Slope Portal {i}", c.point_data.get("uv", None)))
-        for i, (pm, part) in enumerate(zip(portal_meshes, portal_parts), start=1):
+        counts = {}
+        for pm, (label, part) in zip(portal_meshes, portal_parts):
+            counts[label] = counts.get(label, 0) + 1
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
-            save_items.append((pm.points, part.faces, "gray", f"Tunnel portal {i}", part.uv, material))
+            save_items.append((pm.points, part.faces, "gray", f"{label} {counts[label]}", part.uv, material))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로

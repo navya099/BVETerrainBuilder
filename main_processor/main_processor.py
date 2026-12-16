@@ -39,6 +39,7 @@ class MainProcessor:
         self.portal = portal or PortalSpec()
         self.portal_builder = None
         self.portal_owners = {}
+        self.lining_owners = {}
         self._portal_cache = {}
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
@@ -146,13 +147,15 @@ class MainProcessor:
         self.portal_builder = create_portal_builder(self.portal, main_al, self.structure_list, self.section,
                                                     formation_half_width=self.track_width / 2)
         self._portal_cache = {}
+        self.portal_owners, self.lining_owners = {}, {}
         if self.portal_builder is None:
             return
         self.portal_owners = self.portal_builder.assign_segments(segments, self.xyz_list)
+        self.lining_owners = self.portal_builder.assign_lining(segments, self.xyz_list)
         _copy_textures(self.portal_builder.texture_files(), "갱문")
 
     def _portal_items(self, idx, seg):
-        """세그먼트에 넣을 갱문: 소유(갱문·사면 저장)와 근처(지형 클리핑만) 갱문 목록"""
+        """세그먼트에 넣을 갱문: 소유(갱문·사면 저장)와 근처(지형 클리핑만) 갱문 목록, 터널 내부 조각"""
         if self.portal_builder is None:
             return {}
         from shapely import box
@@ -163,7 +166,8 @@ class MainProcessor:
             x, y, _ = self.portal_builder.footprint_center(portal)
             if portal not in owned and seg_box.distance(box(x, y, x, y)) <= config.PORTAL_SLOPE_REACH_M:
                 near.append(portal)
-        return {"owned": owned, "near": near, "ground_fn": self._ground_at}
+        return {"owned": owned, "near": near, "ground_fn": self._ground_at,
+                "lining": self.lining_owners.get(idx, [])}
 
     def _main_structures(self):
         sl = self.structure_list
