@@ -260,3 +260,20 @@ class BenchedSlope(Subassembly):
         links = tuple(AssemblyLink(LinkCode.SLOPE, a, b) for a, b in zip(points, points[1:]))
         return points, links
 
+
+def backfill_profile(spec, ground, flat=0.0):
+    """힌지(0, 0) 바깥쪽 사면 꺾은점 [(d, z)] 와 실제 수평부 길이
+
+    지반이 힌지보다 높으면(절토) 먼저 flat 만큼 수평(되메움 윗면)으로 가고 그 끝에서 절토 사면,
+    수평부에서 지반을 만나면 거기서 끝. 낮으면(성토) 바로 benched_profile.
+    """
+    g0 = _ground_at(ground, 0.0)
+    if flat > 0 and g0 is not None and g0 > 0:
+        t = _first_hit((0.0, 0.0), (flat, 0.0), ground)
+        if t is not None:
+            return [(0.0, 0.0), (t * flat, 0.0)], t * flat
+        shifted = [((a - flat, za), (b - flat, zb)) for (a, za), (b, zb) in ground]
+        profile, _hit, _cut = benched_profile(spec, shifted)
+        return [(0.0, 0.0)] + [(flat + d, z) for d, z, _code in profile], flat
+    profile, _hit, _cut = benched_profile(spec, ground)
+    return [(d, z) for d, z, _code in profile], 0.0

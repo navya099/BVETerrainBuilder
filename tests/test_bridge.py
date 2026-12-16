@@ -233,6 +233,35 @@ def test_abutment_cone_on_flat_ground_is_fill_cone():
     assert poly.is_valid and poly.area == pytest.approx(4 * 20 + np.pi * 20 ** 2 / 2, rel=0.05)
 
 
+def test_abutment_cone_digs_behind_abutment_on_cut_side():
+    # 노반(높이 10) 왼쪽(+y) 지반은 11 (절토), 오른쪽은 0 (성토). 꼭대기 선 x=0, 교대는 x=5
+    spec = CrossSectionSpec(bench_width=0.0, cut_ratio=1.5, fill_ratio=2.0, formation_slope=0.0, ditch=False)
+    ground = lambda xy: np.where(np.asarray(xy)[:, 1] > 0, 11.0, 0.0)
+    mesh, poly = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), ground, arc_steps=4, setback=5.0)
+    col = mesh.point_data["slope_col"]
+    crest = mesh.points[col == 0]
+    # 절토 쪽: 노반 끝을 따라 교대까지 옆 단면, 1/4 원은 교대 쪽 모서리(5, 2)에서
+    left = crest[np.isclose(crest[:, 1], 2.0)]
+    assert left[:, 0].min() == pytest.approx(0.0) and left[:, 0].max() == pytest.approx(5.0)
+    # 성토 쪽: 1/4 원은 꼭대기 선 모서리(0, -2)에서 그대로
+    right = crest[np.isclose(crest[:, 1], -2.0)]
+    assert np.allclose(right[:, 0], 0.0)
+    # 교대 뒤 노반 폭(굴착)은 지형에서 잘라냄, 절토 옆 단면은 1:1.5 로 지반(+1 m)과 만남
+    from shapely import Point
+    assert poly.contains(Point(2.5, 1.0)) and poly.contains(Point(2.5, -1.0))
+    day = mesh.points[col == col.max()]
+    side = day[(day[:, 0] > 0.5) & (day[:, 0] < 4.5) & (day[:, 1] > 2)]
+    assert len(side) and np.allclose(side[:, 1], 3.5) and np.allclose(side[:, 2], 11.0)
+
+
+def test_abutment_cone_without_cut_keeps_crest_cone():
+    spec = CrossSectionSpec(bench_width=0.0, fill_ratio=2.0)
+    flat = lambda xy: np.zeros(len(xy))
+    a, pa = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), flat, arc_steps=4)
+    b, pb = abutment_cone(spec, (0, 2, 10), (0, -2, 10), (1, 0), flat, arc_steps=4, setback=5.0)
+    assert np.allclose(a.points, b.points) and pa.equals(pb)  # 성토만이면 교대 뒤 굴착 없음
+
+
 def test_cones_only_at_slope_ends_touching_abutment_crest():
     left = _slope([[(0, 2, 10), (0, 12, 0)], [(10, 2, 10), (10, 12, 0)]])
     right = _slope([[(0, -2, 10), (0, -12, 0)], [(10, -2, 10), (10, -12, 0)]])
