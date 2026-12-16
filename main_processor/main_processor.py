@@ -105,7 +105,7 @@ class MainProcessor:
 
         logging.info('BVE 저장중')
         BVEExporter.save_index_file(segments)
-        BVEExporter.save_track_file(segments, stations, self.track_type, self.track_distance)
+        BVEExporter.save_track_file(segments, stations)
         logging.info('전체 작업 완료')
 
     def _check_elevation_offset(self, main_al):

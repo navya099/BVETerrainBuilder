@@ -20,7 +20,7 @@ def test_full_pipeline_runs_and_writes_outputs(pipeline_workspace):
         assert (out / "DEM" / f"terrain_part_{idx}.tif").exists()
     assert (out / "shp" / "segment_1.shp").exists()
     freeobj = (out / "obj" / "freeobjfile.txt").read_text(encoding="utf-8").splitlines()
-    assert freeobj[0].startswith("0.0, .freeobj 0; 3001; -2.15; -0.68;")
+    assert freeobj[0].startswith("0.0, .freeobj 0; 3001; 0.00; -0.68;")
 
 
 def test_elevation_offset_mismatch_is_warned(pipeline_workspace, caplog):
@@ -181,3 +181,57 @@ def test_structure_placement_modes(pipeline_workspace, caplog):
     (ws["out"] / "structure_adjust.xlsx").unlink()
     MainAPP()._process({**base, 'struct': str(ws["struct"]), 'placement': PlacementSpec(mode="xlsx")})
     assert not report.exists() and not (ws["out"] / "structure_adjust.xlsx").exists()
+
+
+def _obj_vertices(path):
+    import numpy as np
+    return np.array([[float(v) for v in line.split()[1:4]]
+                     for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("v ")])
+
+
+def test_local_coordinates_with_georeference_match_world(pipeline_workspace, tmp_path, caplog):
+    """BVE 로컬 좌표 + 시점 좌표·방위각 → 실제 좌표로 돌린 결과와 같은 지형"""
+    import math
+    import shutil
+    import numpy as np
+    import pytest
+    from alignment.track_input import GeoReference
+
+    ws = pipeline_workspace
+    base = {'rail': '', 'struct': str(ws["struct"]), 'segs': [1], 'is_visible': False,
+            'track_width': 8.0, 'track_type': '단선', 'track_distance': 0.0}
+    MainAPP()._process({**base, 'coord_path': str(ws["coord"])})
+    world = _obj_vertices(ws["out"] / "obj" / "segment_1.obj")
+    shutil.rmtree(ws["out"])
+
+    rows = [[float(v) for v in line.split(",")] for line in ws["coord"].read_text(encoding="utf-8").splitlines()]
+    pts = np.array(rows)
+    p0, b = pts[0, 1:3], math.atan2(pts[1, 2] - pts[0, 2], pts[1, 1] - pts[0, 1])
+    rot = math.pi / 2 - b  # 로컬: (0,0)에서 +Y 방향
+    c, s = math.cos(rot), math.sin(rot)
+    local = tmp_path / "local.txt"
+    local.write_text("".join(
+        f"{r[0]},{c * (r[1] - p0[0]) - s * (r[2] - p0[1]):.6f},{s * (r[1] - p0[0]) + c * (r[2] - p0[1]):.6f},"
+        f"{r[3] - 50.0}\n" for r in rows), encoding="utf-8")
+
+    # 기준점 없이 로컬 좌표를 쓰면 경고 (DEM 범위를 벗어나 실패)
+    caplog.set_level(logging.WARNING)
+    with pytest.raises(Exception):
+        MainAPP()._process({**base, 'coord_path': str(local)})
+    assert any("로컬 좌표로 보입니다" in r.message for r in caplog.records)
+
+    georef = GeoReference(x=p0[0], y=p0[1], azimuth=math.degrees(b), z=rows[0][3])
+    MainAPP()._process({**base, 'coord_path': str(local), 'georef': georef})
+    restored = _obj_vertices(ws["out"] / "obj" / "segment_1.obj")
+    assert restored.shape == world.shape
+    assert np.abs(restored - world).max() < 1e-3
+
+
+def test_double_track_virtual_counterpart(pipeline_workspace):
+    """복선-하선, rail_info 없음 → 선로0 오른쪽에 가상 상대선 트랙 생성"""
+    ws = pipeline_workspace
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
+                        'segs': [1], 'is_visible': False,
+                        'track_width': 4.0, 'track_type': '복선-하선', 'track_distance': 4.3})
+    text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
+    assert "Track 자선" in text and "Track 선로1" in text

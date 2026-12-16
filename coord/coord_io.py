@@ -16,6 +16,19 @@ class CoordinateLoader:
         logging.debug("좌표 파일 읽기")
         return self.read_coordinates(coord_file)
 
+    @staticmethod
+    def read_start_bearing(file_path):
+        """bve_alignment.txt 첫 점의 진행 방위(라디안, 수학 각도). 다른 형식이면 None"""
+        for line in FileController().read_file(file_path):
+            parts = [p.strip() for p in line.strip().split(',')]
+            if len(parts) != 9:
+                continue
+            try:
+                return float(parts[4])
+            except ValueError:
+                continue  # 헤더
+        return None
+
     def read_coordinates(self, file_path):
         # UTF-8 / CP949(EUC-KR) 자동 대응
         lines = FileController().read_file(file_path)

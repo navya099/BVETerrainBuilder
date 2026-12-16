@@ -27,9 +27,11 @@ class RailInfoLoader:
     # 다른 선로와 전 구간이 이 거리(m) 이내로 겹치면 같은 위치의 장식용 레일로 보고 제외
     DUPLICATE_TOL_M = 0.5
 
-    def __init__(self, require_drawn=True):
+    def __init__(self, require_drawn=True, exclude=()):
         # drawn=0 인 레일은 벽·전주 배치용 등 보이지 않는 기준선이라 노반을 만들지 않음
         self.require_drawn = require_drawn
+        # 사면·터널 객체 운반용 레일 등 노반을 만들지 않을 선로 번호
+        self.exclude = set(exclude)
 
     def parse(self, lines):
         rows = defaultdict(list)
@@ -54,6 +56,8 @@ class RailInfoLoader:
             if rail_no == 0:
                 occupied[round(station, 3)].append((x, y))
                 continue  # 0번 = 자선 (선형 파일에서 만듦)
+            if rail_no in self.exclude:
+                continue
             rows[rail_no].append((station, x, y, z, bool(visible) and (drawn or not self.require_drawn)))
         if skipped:
             logging.warning(f"rail_info에서 해석할 수 없는 {skipped}개 행을 건너뛰었습니다.")
@@ -77,6 +81,8 @@ class RailInfoLoader:
         if duplicates:
             logging.info(f"rail_info: 다른 선로와 같은 위치라 제외한 구간 {len(duplicates)}개 "
                          f"(통신·장식용 레일 등): {', '.join(duplicates[:5])}{' ...' if len(duplicates) > 5 else ''}")
+        if self.exclude:
+            logging.info(f"rail_info: 제외한 선로 번호 {sorted(self.exclude)}")
         logging.info(f"rail_info: 선로 {len(rows)}개에서 연속 구간 {len(alignments)}개 로드")
         return alignments
 

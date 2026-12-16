@@ -22,21 +22,15 @@ class BVEExporter:
             f.writelines(lines)  # f.write("".join(lines)) 와 동일하며 더 깔끔합니다.
 
     @staticmethod
-    def save_track_file(segments, stations, track_type, track_distance):
+    def save_track_file(segments, stations):
         """구간별 freeobj 맵 스크립트 명령어 파일로 저장"""
         start_index = 3000
         freeobj_path = os.path.join(config.OBJ_DIR, "freeobjfile.txt")
 
-        # 선로 타입별 횡방향 오프셋(X) 결정
+        # 지형 객체 원점 = 선로0(좌표 파일) 궤도 중심이므로 횡 이동 없음.
+        # (예전에는 복선이면 ±D/2 이동했으나, 좌표 파일이 선로0 좌표라 지형이 선로에서 어긋났음)
         x_offset = 0
         y_offset = -config.RAIL_TO_FORMATION_M  # 궤도 중심점 높이 보정값
-
-        if track_type == '단선':
-            x_offset = 0
-        elif track_type == '복선-하선':
-            x_offset = -track_distance / 2
-        elif track_type == '복선-상선':
-            x_offset = track_distance / 2
 
         lines = []
         for idx, seg in enumerate(segments, start=1):

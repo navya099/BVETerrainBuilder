@@ -6,6 +6,7 @@ import queue
 import logging
 
 from alignment.calculoatr import AlignmentCalculator
+from alignment.track_input import GeoReference, parse_exclude
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
@@ -27,13 +28,15 @@ class MainGUI:
         self.portal = self._default_portal()
         # 구조물 위치: xlsx 그대로 / xlsx 보정(기본) / 자동 판별
         self.placement = PlacementSpec()
+        # 로컬 좌표 노선의 시점 좌표·방위각 (None = 좌표 파일이 이미 EPSG:5186)
+        self.georef = None
         self.track_width = 8.0
         self.track_type = '단선'
         self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
         self.process_callback = process_callback
         self.root = tk.Tk()
         self.root.title("Railway Terrain Builder v2.0")
-        self.root.geometry("600x500")
+        self.root.geometry("620x540")
 
         self.paths = {
             "coord": tk.StringVar(),
@@ -59,6 +62,12 @@ class MainGUI:
             ttk.Label(frame, text=label).grid(row=i, column=0, sticky="w")
             ttk.Entry(frame, textvariable=self.paths[key]).grid(row=i, column=1, sticky="ew", padx=5)
             ttk.Button(frame, text="찾기", command=lambda k=key: self._browse(k)).grid(row=i, column=2)
+
+        # 사면·터널 객체를 싣는 운반용 레일 등 노반을 만들지 않을 선로
+        self.exclude_rails = tk.StringVar()
+        ttk.Label(frame, text="제외 선로 번호").grid(row=3, column=0, sticky="w")
+        ttk.Entry(frame, textvariable=self.exclude_rails).grid(row=3, column=1, sticky="ew", padx=5)
+        ttk.Label(frame, text="예: 110,200,201", foreground="gray").grid(row=3, column=2, sticky="w")
 
         frame.columnconfigure(1, weight=1)
 
@@ -133,6 +142,8 @@ class MainGUI:
         portal_frame.pack(fill="x", pady=4)
         placement_frame = ttk.LabelFrame(right_col, text="구조물 위치 (교량·터널 시/종점)", padding=8)
         placement_frame.pack(fill="x", pady=(8, 0))
+        geo_frame = ttk.LabelFrame(right_col, text="좌표 기준점 (로컬 좌표 노선)", padding=8)
+        geo_frame.pack(fill="x", pady=(8, 0))
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
@@ -158,6 +169,9 @@ class MainGUI:
         add_entry(track_frame, "formation_slope", "노반 횡단 기울기 (%)", sec.formation_slope)
         ttk.Label(track_frame, text="  중심→바깥, 음수 = 내리막", foreground="gray").grid(
             row=5, column=0, columnspan=2, sticky="w")
+        ttk.Label(track_frame, text="  복선-하선: 상대선이 진행 방향 오른쪽 +D\n  복선-상선: 왼쪽 -D"
+                                    "\n  (rail_info에 상대선이 없는 구간만 생성)", foreground="gray").grid(
+            row=6, column=0, columnspan=2, sticky="w")
 
         # ── 토공 표준횡단 ──
         for key, label in self._SECTION_FIELDS:
@@ -221,6 +235,24 @@ class MainGUI:
         ttk.Label(placement_frame, text="  보정: 기준에 안 맞는 시/종점만 이동\n  자동: 구조물 파일 없이 새로 판별",
                   foreground="gray").grid(row=4, column=0, columnspan=2, sticky="w")
 
+        # ── 좌표 기준점 ──
+        geo = self.georef
+        geo_var = tk.BooleanVar(value=geo is not None)
+        option_win.geo_var = geo_var
+        ttk.Checkbutton(geo_frame, text="BVE 로컬 좌표 → EPSG:5186 변환", variable=geo_var).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        option_win.geo_entries = {}
+        for row, (key, label, value) in enumerate([
+                ("x", "시점 X (m)", "" if geo is None else geo.x),
+                ("y", "시점 Y (m)", "" if geo is None else geo.y),
+                ("z", "시점 Z (m, 비우면 그대로)", "" if geo is None or geo.z is None else geo.z),
+                ("azimuth", "진행 방위각 (도, 동=0 반시계)", "" if geo is None else geo.azimuth)], start=1):
+            ttk.Label(geo_frame, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            entry = ttk.Entry(geo_frame, width=12)
+            entry.insert(0, str(value))
+            entry.grid(row=row, column=1, sticky="e", padx=(8, 0), pady=2)
+            option_win.geo_entries[key] = entry
+
         # 단선이면 중심간격, 측구 미생성이면 측구 치수 입력을 막음
         def refresh_states(*_):
             ent_track_distance.config(state='disabled' if combo_track_type.get() == "단선" else 'normal')
@@ -230,9 +262,12 @@ class MainGUI:
             for e in placement_entries:
                 e.config(state='disabled' if mode == "xlsx" else 'normal')
             ent_max_shift.config(state='normal' if mode == "adjust" else 'disabled')
+            for e in option_win.geo_entries.values():
+                e.config(state='normal' if geo_var.get() else 'disabled')
 
         combo_track_type.bind("<<ComboboxSelected>>", refresh_states)
         combo_placement.bind("<<ComboboxSelected>>", refresh_states)
+        geo_var.trace_add("write", refresh_states)
         ditch_var.trace_add("write", refresh_states)
         refresh_states()
 
@@ -285,7 +320,18 @@ class MainGUI:
                 messagebox.showerror("입력 오류", str(err))
                 return
 
+            georef = None
+            if geo_var.get():
+                g = {k: e.get().strip() for k, e in option_win.geo_entries.items()}
+                try:
+                    georef = GeoReference(x=float(g["x"]), y=float(g["y"]), azimuth=float(g["azimuth"]),
+                                          z=float(g["z"]) if g["z"] else None).validate()
+                except ValueError:
+                    messagebox.showerror("입력 오류", "좌표 기준점의 X, Y, 방위각을 숫자로 입력해주세요.")
+                    return
+
             self.track_width, self.section, self.bridge = values["track_width"], section, bridge
+            self.georef = georef
             self.placement = placement
             self.portal = portal
             self.track_type, self.track_distance = track_type, track_distance
@@ -294,7 +340,8 @@ class MainGUI:
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
                 f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}, "
-                f"{self.placement.describe()}"
+                f"{self.placement.describe()}, "
+                f"{self.georef.describe() if self.georef else '좌표 기준점: 사용 안 함'}"
             )
             option_win.destroy()
 
@@ -421,6 +468,10 @@ class MainGUI:
             raise ValueError("구조물 파일(엑셀)을 선택해주세요. (옵션의 구조물 위치가 '자동 판별'이면 생략 가능)")
         if rail_path and not os.path.isfile(rail_path):
             raise ValueError(f"선로 정보 파일이 존재하지 않습니다: {rail_path}")
+        try:
+            exclude_rails = parse_exclude(self.exclude_rails.get())
+        except ValueError as err:
+            raise ValueError(f"제외 선로 번호는 쉼표로 구분한 1 이상의 정수로 입력해주세요. (예: 110,200) {err}")
 
         try:
             segs = [int(s.strip()) for s in self.seg_input.get().split(",") if s.strip()]
@@ -438,6 +489,8 @@ class MainGUI:
             'bridge': self.bridge,  # 교량
             'portal': self.portal,  # 터널 갱문
             'placement': self.placement,  # 구조물 시/종점 위치 판별
+            'georef': self.georef,  # 로컬 좌표 → EPSG:5186 (None이면 변환 안 함)
+            'exclude_rails': exclude_rails,  # 노반을 만들지 않을 선로 번호
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정
