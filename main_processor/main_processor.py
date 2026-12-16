@@ -16,6 +16,7 @@ from segment.segment_manager import SegmentProcessor
 from structure.bridge import BridgeSpec, create_bridge_builder
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
+from structure.structure_io import StructureWriter
 from util.util import is_bridge_tunnel
 
 
@@ -139,6 +140,10 @@ class MainProcessor:
         placer.log(describe=False)
         path = placer.save_report(os.path.join(config.OUTPUT_ROOT, "structure_placement.csv"))
         logging.info(f"구조물 위치 판별 보고서 저장: {path}")
+        # 판별 결과를 입력과 같은 구조물 xlsx 형식으로 내보냄 (다음 실행 때 'xlsx 그대로'로 재사용 가능)
+        xlsx = StructureWriter().save(self.structure_list,
+                                      os.path.join(config.OUTPUT_ROOT, f"structure_{self.placement.mode}.xlsx"))
+        logging.info(f"구조물표 내보내기: {xlsx}")
         return placer
 
     def _ground_at(self, xy):

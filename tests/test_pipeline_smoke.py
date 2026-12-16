@@ -164,13 +164,20 @@ def test_structure_placement_modes(pipeline_workspace, caplog):
     caplog.set_level(logging.INFO)
     MainAPP()._process({**base, 'struct': '', 'placement': PlacementSpec(mode="auto")})
     assert report.exists()
+    # 판별 결과 구조물표를 입력 형식 xlsx로 내보내고, 그대로 다시 읽을 수 있음
+    from structure.structure_io import StructureLoader
+    exported = ws["out"] / "structure_auto.xlsx"
+    assert set(StructureLoader().load(str(exported))) == {"bridge", "tunnel"}
     assert any(r.message.startswith("구조물 위치: 자동 판별") for r in caplog.records)
 
     report.unlink()
     MainAPP()._process({**base, 'struct': str(ws["struct"]), 'placement': PlacementSpec(mode="adjust")})
     text = report.read_text(encoding="utf-8-sig")
     assert "1교" in text and "1터널" in text
+    names = StructureLoader().load(str(ws["out"] / "structure_adjust.xlsx"))
+    assert [n for n, _, _ in names["bridge"]] == ["1교"] and [n for n, _, _ in names["tunnel"]] == ["1터널"]
 
     report.unlink()
+    (ws["out"] / "structure_adjust.xlsx").unlink()
     MainAPP()._process({**base, 'struct': str(ws["struct"]), 'placement': PlacementSpec(mode="xlsx")})
-    assert not report.exists()
+    assert not report.exists() and not (ws["out"] / "structure_adjust.xlsx").exists()

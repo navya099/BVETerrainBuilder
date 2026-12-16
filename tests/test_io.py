@@ -37,3 +37,29 @@ def test_split_by_station_gap():
     runs = CoordinateProcessor.split_by_station_gap(pts, 100)
     assert [[p[0] for p in r] for r in runs] == [[0, 25, 50, 100], [400, 425], [900]]
     assert CoordinateProcessor.split_by_station_gap([], 100) == []
+
+
+def test_structure_xlsx_round_trip(tmp_path):
+    """내보낸 구조물 xlsx는 입력 형식과 같아 그대로 다시 읽힘 (시트·열 순서, 헤더 없음, 연장)"""
+    import pytest
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    from structure.structure_io import StructureLoader, StructureWriter
+
+    sl = {"bridge": [("Bridge 2", 3275.0, 3638.0), ("Bridge 1", 1450, 3064.5)],
+          "tunnel": [("1터널", 27311, 27850)]}
+    path = StructureWriter().save(sl, str(tmp_path / "out.xlsx"))
+    df = pd.read_excel(path, sheet_name="교량", header=None)
+    assert df.values.tolist() == [["Bridge 1", 1450, 3064.5, 1614.5], ["Bridge 2", 3275, 3638, 363]]
+    loaded = StructureLoader().load(path)
+    assert loaded == {"bridge": [("Bridge 1", 1450, 3064.5), ("Bridge 2", 3275, 3638)],
+                      "tunnel": [("1터널", 27311, 27850)]}
+
+
+def test_structure_xlsx_empty_sheet(tmp_path):
+    import pytest
+    pytest.importorskip("openpyxl")
+    from structure.structure_io import StructureLoader, StructureWriter
+
+    path = StructureWriter().save({"bridge": [("Bridge 1", 100, 200)], "tunnel": []}, str(tmp_path / "e.xlsx"))
+    assert StructureLoader().load(path) == {"bridge": [("Bridge 1", 100, 200)], "tunnel": []}
