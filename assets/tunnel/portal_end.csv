@@ -1,0 +1,2415 @@
+
+;Jeminie SketchUp to CSV
+CreateMeshBuilder
+AddVertex,-3.975, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-28.975, 29.193, 31.056, 0.0, 0.832, -0.555
+AddVertex,-3.975, 29.193, 31.056, 0.0, 0.832, -0.555
+AddVertex,-3.975, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,-28.975, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,-3.975, 29.193, 35.056, 0.0, 0.0, 1.0
+AddVertex,-28.975, -29.667, 35.056, 0.0, 0.0, 1.0
+AddVertex,-3.975, -29.667, 35.056, 0.0, 0.0, 1.0
+AddVertex,-28.975, 29.193, 35.056, 0.0, 0.0, 1.0
+AddVertex,28.425, 29.193, 31.056, -1.0, 0.0, 0.0
+AddVertex,28.425, -29.667, -12.5, -1.0, 0.0, 0.0
+AddVertex,28.425, 0.156, -12.5, -1.0, 0.0, 0.0
+AddVertex,28.425, -29.667, 35.056, -1.0, 0.0, 0.0
+AddVertex,28.425, 29.193, 35.056, -1.0, 0.0, 0.0
+AddVertex,-3.975, 9.268, 1.168, -1.0, 0.0, 0.0
+AddVertex,-3.975, -29.667, -12.5, -1.0, 0.0, 0.0
+AddVertex,-3.975, 0.156, -12.5, -1.0, 0.0, 0.0
+AddVertex,-3.975, -29.667, 35.056, -1.0, 0.0, 0.0
+AddVertex,-3.975, 29.193, 31.056, -1.0, 0.0, 0.0
+AddVertex,-3.975, 29.193, 35.056, -1.0, 0.0, 0.0
+AddVertex,-28.975, -29.667, 35.056, 0.0, -1.0, 0.0
+AddVertex,-3.975, -29.667, -12.5, 0.0, -1.0, 0.0
+AddVertex,-3.975, -29.667, 35.056, 0.0, -1.0, 0.0
+AddVertex,-28.975, -29.667, -12.5, 0.0, -1.0, 0.0
+AddVertex,-28.975, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-3.975, -29.667, -12.5, 0.0, 0.0, -1.0
+AddVertex,-28.975, -29.667, -12.5, 0.0, 0.0, -1.0
+AddVertex,-3.975, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,28.425, 29.193, 35.056, -0.0, -0.0, 1.0
+AddVertex,3.425, -29.667, 35.056, -0.0, -0.0, 1.0
+AddVertex,28.425, -29.667, 35.056, -0.0, -0.0, 1.0
+AddVertex,3.425, 29.193, 35.056, -0.0, -0.0, 1.0
+AddVertex,3.425, 29.193, 31.056, 0.0, 1.0, 0.0
+AddVertex,28.425, 29.193, 35.056, 0.0, 1.0, 0.0
+AddVertex,28.425, 29.193, 31.056, 0.0, 1.0, 0.0
+AddVertex,3.425, 29.193, 35.056, 0.0, 1.0, 0.0
+AddVertex,3.425, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,28.425, 29.193, 31.056, 0.0, 0.832, -0.555
+AddVertex,28.425, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,3.425, 29.193, 31.056, 0.0, 0.832, -0.555
+AddVertex,3.425, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.975, 29.193, 31.056, 0.0, 0.832, -0.555
+AddVertex,-3.975, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.425, -29.667, 35.056, 1.0, 0.0, 0.0
+AddVertex,3.425, 0.156, -12.5, 1.0, 0.0, 0.0
+AddVertex,3.425, -29.667, -12.5, 1.0, 0.0, 0.0
+AddVertex,3.425, 9.268, 1.168, 1.0, 0.0, 0.0
+AddVertex,3.425, 29.193, 31.056, 1.0, 0.0, 0.0
+AddVertex,3.425, 29.193, 35.056, 1.0, 0.0, 0.0
+AddVertex,3.425, -29.667, 35.056, 0.0, -1.0, 0.0
+AddVertex,28.425, -29.667, -12.5, 0.0, -1.0, 0.0
+AddVertex,28.425, -29.667, 35.056, 0.0, -1.0, 0.0
+AddVertex,3.425, -29.667, -12.5, 0.0, -1.0, 0.0
+AddVertex,-28.975, 29.193, 31.056, 0.0, 1.0, 0.0
+AddVertex,-3.975, 29.193, 35.056, 0.0, 1.0, 0.0
+AddVertex,-3.975, 29.193, 31.056, 0.0, 1.0, 0.0
+AddVertex,-28.975, 29.193, 35.056, 0.0, 1.0, 0.0
+AddVertex,-28.975, -29.667, 35.056, 1.0, 0.0, 0.0
+AddVertex,-28.975, 0.156, -12.5, 1.0, 0.0, 0.0
+AddVertex,-28.975, -29.667, -12.5, 1.0, 0.0, 0.0
+AddVertex,-28.975, 29.193, 31.056, 1.0, 0.0, 0.0
+AddVertex,-28.975, 29.193, 35.056, 1.0, 0.0, 0.0
+AddVertex,3.425, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,28.425, -29.667, -12.5, 0.0, 0.0, -1.0
+AddVertex,3.425, -29.667, -12.5, 0.0, 0.0, -1.0
+AddVertex,28.425, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-47.556, 28.407, -25.0, -0.555, 0.832, 0.0
+AddVertex,-4, -0.63, 43.556, -0.555, 0.832, 0.0
+AddVertex,-4, -0.63, -25.0, -0.555, 0.832, 0.0
+AddVertex,-47.556, 28.407, 43.556, -0.555, 0.832, 0.0
+AddVertex,-51.556, 28.407, -25.0, 0.0, 1.0, 0.0
+AddVertex,-47.556, 28.407, 43.556, 0.0, 1.0, 0.0
+AddVertex,-47.556, 28.407, -25.0, 0.0, 1.0, 0.0
+AddVertex,-51.556, 28.407, 43.556, 0.0, 1.0, 0.0
+AddVertex,-47.556, 28.407, 43.556, 0.0, 0.0, 1.0
+AddVertex,-51.556, -0.63, 43.556, 0.0, 0.0, 1.0
+AddVertex,-4, -0.63, 43.556, 0.0, 0.0, 1.0
+AddVertex,-51.556, 28.407, 43.556, 0.0, 0.0, 1.0
+AddVertex,-51.556, 28.407, -25.0, 0.0, 0.0, -1.0
+AddVertex,-4, -0.63, -25.0, 0.0, 0.0, -1.0
+AddVertex,-51.556, -0.63, -25.0, 0.0, 0.0, -1.0
+AddVertex,-47.556, 28.407, -25.0, 0.0, 0.0, -1.0
+AddVertex,-51.556, -0.63, 43.556, 1.0, 0.0, 0.0
+AddVertex,-51.556, 28.407, -25.0, 1.0, 0.0, 0.0
+AddVertex,-51.556, -0.63, -25.0, 1.0, 0.0, 0.0
+AddVertex,-51.556, 28.407, 43.556, 1.0, 0.0, 0.0
+AddVertex,-51.556, -0.63, 43.556, 0.0, -1.0, 0.0
+AddVertex,-4, -0.63, -25.0, 0.0, -1.0, 0.0
+AddVertex,-4, -0.63, 43.556, 0.0, -1.0, 0.0
+AddVertex,-51.556, -0.63, -25.0, 0.0, -1.0, 0.0
+AddVertex,3.418, 3.946, -6.815, 0.0, 0.832, -0.555
+AddVertex,3.425, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,3.235, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.395, 4.182, -6.461, 0.0, 0.832, -0.555
+AddVertex,3.045, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.357, 4.416, -6.11, 0.0, 0.832, -0.555
+AddVertex,2.857, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.304, 4.648, -5.763, 0.0, 0.832, -0.555
+AddVertex,2.67, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.237, 4.875, -5.422, 0.0, 0.832, -0.555
+AddVertex,2.485, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.155, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,2.302, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,3.059, 5.315, -4.762, 0.0, 0.832, -0.555
+AddVertex,2.123, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.949, 5.525, -4.447, 0.0, 0.832, -0.555
+AddVertex,1.947, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.826, 5.728, -4.143, 0.0, 0.832, -0.555
+AddVertex,1.776, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.691, 5.922, -3.851, 0.0, 0.832, -0.555
+AddVertex,1.608, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.543, 6.108, -3.573, 0.0, 0.832, -0.555
+AddVertex,1.446, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.383, 6.283, -3.309, 0.0, 0.832, -0.555
+AddVertex,1.288, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.213, 6.448, -3.062, 0.0, 0.832, -0.555
+AddVertex,1.135, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,2.032, 6.602, -2.831, 0.0, 0.832, -0.555
+AddVertex,0.988, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,1.842, 6.744, -2.619, 0.0, 0.832, -0.555
+AddVertex,0.846, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,1.643, 6.873, -2.424, 0.0, 0.832, -0.555
+AddVertex,0.71, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,1.437, 6.99, -2.25, 0.0, 0.832, -0.555
+AddVertex,0.579, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,1.223, 7.093, -2.095, 0.0, 0.832, -0.555
+AddVertex,0.453, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,1.003, 7.182, -1.962, 0.0, 0.832, -0.555
+AddVertex,0.331, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,0.778, 7.256, -1.85, 0.0, 0.832, -0.555
+AddVertex,0.215, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,0.549, 7.316, -1.76, 0.0, 0.832, -0.555
+AddVertex,0.102, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,0.316, 7.362, -1.692, 0.0, 0.832, -0.555
+AddVertex,-0.008, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,0.081, 7.392, -1.646, 0.0, 0.832, -0.555
+AddVertex,-0.116, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-0.156, 7.407, -1.623, 0.0, 0.832, -0.555
+AddVertex,-0.222, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-0.393, 7.407, -1.623, 0.0, 0.832, -0.555
+AddVertex,-0.327, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-0.433, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-0.63, 7.392, -1.646, 0.0, 0.832, -0.555
+AddVertex,-0.541, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-0.865, 7.362, -1.692, 0.0, 0.832, -0.555
+AddVertex,-0.651, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-1.098, 7.316, -1.76, 0.0, 0.832, -0.555
+AddVertex,-0.764, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-1.327, 7.256, -1.85, 0.0, 0.832, -0.555
+AddVertex,-0.881, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-1.552, 7.182, -1.962, 0.0, 0.832, -0.555
+AddVertex,-1.002, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-1.772, 7.093, -2.095, 0.0, 0.832, -0.555
+AddVertex,-1.128, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-1.986, 6.99, -2.25, 0.0, 0.832, -0.555
+AddVertex,-1.259, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-2.193, 6.873, -2.424, 0.0, 0.832, -0.555
+AddVertex,-1.395, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-2.391, 6.744, -2.619, 0.0, 0.832, -0.555
+AddVertex,-1.537, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-2.581, 6.602, -2.831, 0.0, 0.832, -0.555
+AddVertex,-1.684, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-2.762, 6.448, -3.062, 0.0, 0.832, -0.555
+AddVertex,-1.837, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-2.932, 6.283, -3.309, 0.0, 0.832, -0.555
+AddVertex,-1.995, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.092, 6.108, -3.573, 0.0, 0.832, -0.555
+AddVertex,-2.158, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.24, 5.922, -3.851, 0.0, 0.832, -0.555
+AddVertex,-2.325, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.376, 5.728, -4.143, 0.0, 0.832, -0.555
+AddVertex,-2.497, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.498, 5.525, -4.447, 0.0, 0.832, -0.555
+AddVertex,-2.672, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.608, 5.315, -4.762, 0.0, 0.832, -0.555
+AddVertex,-2.852, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.704, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,-3.034, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.786, 4.875, -5.422, 0.0, 0.832, -0.555
+AddVertex,-3.219, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.854, 4.648, -5.763, 0.0, 0.832, -0.555
+AddVertex,-3.406, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.906, 4.416, -6.11, 0.0, 0.832, -0.555
+AddVertex,-3.595, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.944, 4.182, -6.461, 0.0, 0.832, -0.555
+AddVertex,-3.784, 9.268, 1.168, 0.0, 0.832, -0.555
+AddVertex,-3.967, 3.946, -6.815, 0.0, 0.832, -0.555
+AddVertex,-3.975, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,47.556, 28.407, -25.0, 0.555, 0.832, 0.0
+AddVertex,4, -0.63, 43.556, 0.555, 0.832, 0.0
+AddVertex,4, -0.63, -25.0, 0.555, 0.832, 0.0
+AddVertex,47.556, 28.407, 43.556, 0.555, 0.832, 0.0
+AddVertex,51.556, 28.407, -25.0, 0.0, 1.0, 0.0
+AddVertex,47.556, 28.407, 43.556, 0.0, 1.0, 0.0
+AddVertex,47.556, 28.407, -25.0, 0.0, 1.0, 0.0
+AddVertex,51.556, 28.407, 43.556, 0.0, 1.0, 0.0
+AddVertex,47.556, 28.407, 43.556, 0.0, 0.0, 1.0
+AddVertex,51.556, -0.63, 43.556, 0.0, 0.0, 1.0
+AddVertex,4, -0.63, 43.556, 0.0, 0.0, 1.0
+AddVertex,51.556, 28.407, 43.556, 0.0, 0.0, 1.0
+AddVertex,51.556, 28.407, -25.0, -0.0, 0.0, -1.0
+AddVertex,4, -0.63, -25.0, -0.0, 0.0, -1.0
+AddVertex,51.556, -0.63, -25.0, -0.0, 0.0, -1.0
+AddVertex,47.556, 28.407, -25.0, -0.0, 0.0, -1.0
+AddVertex,51.556, -0.63, 43.556, -1.0, 0.0, 0.0
+AddVertex,51.556, 28.407, -25.0, -1.0, 0.0, 0.0
+AddVertex,51.556, -0.63, -25.0, -1.0, 0.0, 0.0
+AddVertex,51.556, 28.407, 43.556, -1.0, 0.0, 0.0
+AddVertex,51.556, -0.63, 43.556, 0.0, -1.0, 0.0
+AddVertex,4, -0.63, -25.0, 0.0, -1.0, 0.0
+AddVertex,4, -0.63, 43.556, 0.0, -1.0, 0.0
+AddVertex,51.556, -0.63, -25.0, 0.0, -1.0, 0.0
+AddVertex,4, -0.63, -29.535, -0.555, 0.832, 0.0
+AddVertex,47.556, -29.667, -4.535, -0.555, 0.832, 0.0
+AddVertex,47.556, -29.667, -29.535, -0.555, 0.832, 0.0
+AddVertex,4, -0.63, -4.535, -0.555, 0.832, 0.0
+AddVertex,0, -0.63, -29.535, 0.0, 1.0, 0.0
+AddVertex,4, -0.63, -4.535, 0.0, 1.0, 0.0
+AddVertex,4, -0.63, -29.535, 0.0, 1.0, 0.0
+AddVertex,0, -0.63, -4.535, 0.0, 1.0, 0.0
+AddVertex,4, -0.63, -4.535, 0.0, 0.0, 1.0
+AddVertex,0, -29.667, -4.535, 0.0, 0.0, 1.0
+AddVertex,47.556, -29.667, -4.535, 0.0, 0.0, 1.0
+AddVertex,0, -0.63, -4.535, 0.0, 0.0, 1.0
+AddVertex,0, -0.63, -29.535, 0.0, 0.0, -1.0
+AddVertex,47.556, -29.667, -29.535, 0.0, 0.0, -1.0
+AddVertex,0, -29.667, -29.535, 0.0, 0.0, -1.0
+AddVertex,4, -0.63, -29.535, 0.0, 0.0, -1.0
+AddVertex,0, -29.667, -4.535, 1.0, 0.0, 0.0
+AddVertex,0, -0.63, -29.535, 1.0, 0.0, 0.0
+AddVertex,0, -29.667, -29.535, 1.0, 0.0, 0.0
+AddVertex,0, -0.63, -4.535, 1.0, 0.0, 0.0
+AddVertex,0, -29.667, -4.535, 0.0, -1.0, 0.0
+AddVertex,47.556, -29.667, -29.535, 0.0, -1.0, 0.0
+AddVertex,47.556, -29.667, -4.535, 0.0, -1.0, 0.0
+AddVertex,0, -29.667, -29.535, 0.0, -1.0, 0.0
+AddVertex,-4, -0.63, -29.535, 0.555, 0.832, 0.0
+AddVertex,-47.556, -29.667, -4.535, 0.555, 0.832, 0.0
+AddVertex,-47.556, -29.667, -29.535, 0.555, 0.832, 0.0
+AddVertex,-4, -0.63, -4.535, 0.555, 0.832, 0.0
+AddVertex,-4, -0.63, -4.535, 0.0, 1.0, 0.0
+AddVertex,-4, -0.63, -29.535, 0.0, 1.0, 0.0
+AddVertex,-4, -0.63, -4.535, 0.0, 0.0, 1.0
+AddVertex,-47.556, -29.667, -4.535, 0.0, 0.0, 1.0
+AddVertex,-47.556, -29.667, -29.535, -0.0, 0.0, -1.0
+AddVertex,-4, -0.63, -29.535, -0.0, 0.0, -1.0
+AddVertex,0, -29.667, -4.535, -1.0, 0.0, 0.0
+AddVertex,0, -0.63, -29.535, -1.0, 0.0, 0.0
+AddVertex,0, -29.667, -29.535, -1.0, 0.0, 0.0
+AddVertex,0, -0.63, -4.535, -1.0, 0.0, 0.0
+AddVertex,-47.556, -29.667, -29.535, 0.0, -1.0, 0.0
+AddVertex,-47.556, -29.667, -4.535, 0.0, -1.0, 0.0
+AddFace, 1, 2, 0
+AddFace, 0, 3, 1
+AddFace, 3, 4, 1
+AddFace, 6, 7, 5
+AddFace, 5, 8, 6
+AddFace, 10, 11, 9
+AddFace, 9, 12, 10
+AddFace, 9, 13, 12
+AddFace, 15, 16, 14
+AddFace, 14, 17, 15
+AddFace, 14, 18, 17
+AddFace, 18, 19, 17
+AddFace, 21, 22, 20
+AddFace, 20, 23, 21
+AddFace, 25, 26, 24
+AddFace, 24, 27, 25
+AddFace, 29, 30, 28
+AddFace, 28, 31, 29
+AddFace, 33, 34, 32
+AddFace, 32, 35, 33
+AddFace, 37, 38, 36
+AddFace, 36, 39, 37
+AddFace, 36, 40, 39
+AddFace, 41, 39, 40
+AddFace, 40, 42, 41
+AddFace, 44, 45, 43
+AddFace, 43, 46, 44
+AddFace, 43, 47, 46
+AddFace, 43, 48, 47
+AddFace, 50, 51, 49
+AddFace, 49, 52, 50
+AddFace, 54, 55, 53
+AddFace, 53, 56, 54
+AddFace, 58, 59, 57
+AddFace, 57, 60, 58
+AddFace, 57, 61, 60
+AddFace, 63, 64, 62
+AddFace, 62, 65, 63
+AddFace, 67, 68, 66
+AddFace, 66, 69, 67
+AddFace, 71, 72, 70
+AddFace, 70, 73, 71
+AddFace, 75, 76, 74
+AddFace, 74, 77, 75
+AddFace, 79, 80, 78
+AddFace, 78, 81, 79
+AddFace, 83, 84, 82
+AddFace, 82, 85, 83
+AddFace, 87, 88, 86
+AddFace, 86, 89, 87
+AddFace, 40, 91, 90
+AddFace, 90, 92, 40
+AddFace, 92, 90, 93
+AddFace, 93, 94, 92
+AddFace, 94, 93, 95
+AddFace, 95, 96, 94
+AddFace, 96, 95, 97
+AddFace, 97, 98, 96
+AddFace, 98, 97, 99
+AddFace, 99, 100, 98
+AddFace, 100, 99, 101
+AddFace, 101, 102, 100
+AddFace, 102, 101, 103
+AddFace, 103, 104, 102
+AddFace, 104, 103, 105
+AddFace, 105, 106, 104
+AddFace, 106, 105, 107
+AddFace, 107, 108, 106
+AddFace, 108, 107, 109
+AddFace, 109, 110, 108
+AddFace, 110, 109, 111
+AddFace, 111, 112, 110
+AddFace, 112, 111, 113
+AddFace, 113, 114, 112
+AddFace, 114, 113, 115
+AddFace, 115, 116, 114
+AddFace, 116, 115, 117
+AddFace, 117, 118, 116
+AddFace, 118, 117, 119
+AddFace, 119, 120, 118
+AddFace, 120, 119, 121
+AddFace, 121, 122, 120
+AddFace, 122, 121, 123
+AddFace, 123, 124, 122
+AddFace, 124, 123, 125
+AddFace, 125, 126, 124
+AddFace, 126, 125, 127
+AddFace, 127, 128, 126
+AddFace, 128, 127, 129
+AddFace, 129, 130, 128
+AddFace, 130, 129, 131
+AddFace, 131, 132, 130
+AddFace, 132, 131, 133
+AddFace, 133, 134, 132
+AddFace, 134, 133, 135
+AddFace, 135, 136, 134
+AddFace, 136, 135, 137
+AddFace, 137, 138, 136
+AddFace, 138, 137, 139
+AddFace, 139, 140, 138
+AddFace, 141, 140, 139
+AddFace, 139, 142, 141
+AddFace, 143, 141, 142
+AddFace, 142, 144, 143
+AddFace, 145, 143, 144
+AddFace, 144, 146, 145
+AddFace, 147, 145, 146
+AddFace, 146, 148, 147
+AddFace, 149, 147, 148
+AddFace, 148, 150, 149
+AddFace, 151, 149, 150
+AddFace, 150, 152, 151
+AddFace, 153, 151, 152
+AddFace, 152, 154, 153
+AddFace, 155, 153, 154
+AddFace, 154, 156, 155
+AddFace, 157, 155, 156
+AddFace, 156, 158, 157
+AddFace, 159, 157, 158
+AddFace, 158, 160, 159
+AddFace, 161, 159, 160
+AddFace, 160, 162, 161
+AddFace, 163, 161, 162
+AddFace, 162, 164, 163
+AddFace, 165, 163, 164
+AddFace, 164, 166, 165
+AddFace, 167, 165, 166
+AddFace, 166, 168, 167
+AddFace, 169, 167, 168
+AddFace, 168, 170, 169
+AddFace, 171, 169, 170
+AddFace, 170, 172, 171
+AddFace, 173, 171, 172
+AddFace, 172, 174, 173
+AddFace, 175, 173, 174
+AddFace, 174, 176, 175
+AddFace, 177, 175, 176
+AddFace, 176, 178, 177
+AddFace, 179, 177, 178
+AddFace, 178, 180, 179
+AddFace, 181, 179, 180
+AddFace, 180, 182, 181
+AddFace, 183, 181, 182
+AddFace, 182, 184, 183
+AddFace, 185, 183, 184
+AddFace, 184, 186, 185
+AddFace, 42, 185, 186
+AddFace, 186, 187, 42
+AddFace, 189, 188, 190
+AddFace, 188, 189, 191
+AddFace, 193, 192, 194
+AddFace, 192, 193, 195
+AddFace, 197, 196, 198
+AddFace, 196, 197, 199
+AddFace, 201, 200, 202
+AddFace, 200, 201, 203
+AddFace, 205, 204, 206
+AddFace, 204, 205, 207
+AddFace, 209, 208, 210
+AddFace, 208, 209, 211
+AddFace, 213, 214, 212
+AddFace, 212, 215, 213
+AddFace, 217, 218, 216
+AddFace, 216, 219, 217
+AddFace, 221, 222, 220
+AddFace, 220, 223, 221
+AddFace, 225, 226, 224
+AddFace, 224, 227, 225
+AddFace, 229, 230, 228
+AddFace, 228, 231, 229
+AddFace, 233, 234, 232
+AddFace, 232, 235, 233
+AddFace, 237, 236, 238
+AddFace, 236, 237, 239
+AddFace, 240, 216, 241
+AddFace, 216, 240, 219
+AddFace, 221, 242, 243
+AddFace, 242, 221, 223
+AddFace, 244, 224, 226
+AddFace, 224, 244, 245
+AddFace, 247, 246, 248
+AddFace, 246, 247, 249
+AddFace, 250, 232, 251
+AddFace, 232, 250, 235
+LoadTexture, grass2.bmp
+SetColor, 255, 255, 255, 255
+SetTextureCoordinates, 0, -7.984, 2.0
+SetTextureCoordinates, 1, -0.8, -3.0
+SetTextureCoordinates, 2, -0.8, 2.0
+SetTextureCoordinates, 3, -11.27, 2.0
+SetTextureCoordinates, 4, -11.27, -3.0
+SetTextureCoordinates, 5, 0.0, 2.0
+SetTextureCoordinates, 6, 5.0, 13.772
+SetTextureCoordinates, 7, 0.0, 13.772
+SetTextureCoordinates, 8, 5.0, 2.0
+SetTextureCoordinates, 9, -0.8, 2.0
+SetTextureCoordinates, 10, -9.511, 13.772
+SetTextureCoordinates, 11, -9.511, 7.807
+SetTextureCoordinates, 12, 0.0, 13.772
+SetTextureCoordinates, 13, 0.0, 2.0
+SetTextureCoordinates, 14, -6.778, 5.985
+SetTextureCoordinates, 15, -9.511, 13.772
+SetTextureCoordinates, 16, -9.511, 7.807
+SetTextureCoordinates, 17, 0.0, 13.772
+SetTextureCoordinates, 18, -0.8, 2.0
+SetTextureCoordinates, 19, 0.0, 2.0
+SetTextureCoordinates, 20, 0.0, 9.0
+SetTextureCoordinates, 21, -9.511, 4.0
+SetTextureCoordinates, 22, 0.0, 4.0
+SetTextureCoordinates, 23, -9.511, 9.0
+SetTextureCoordinates, 24, -6.98, -2.59
+SetTextureCoordinates, 25, -12.945, 2.41
+SetTextureCoordinates, 26, -12.945, -2.59
+SetTextureCoordinates, 27, -6.98, 2.41
+SetTextureCoordinates, 28, 0.0, 2.0
+SetTextureCoordinates, 29, 5.0, 13.772
+SetTextureCoordinates, 30, 0.0, 13.772
+SetTextureCoordinates, 31, 5.0, 2.0
+SetTextureCoordinates, 32, -0.8, -3.0
+SetTextureCoordinates, 33, 0.0, 2.0
+SetTextureCoordinates, 34, -0.8, 2.0
+SetTextureCoordinates, 35, 0.0, -3.0
+SetTextureCoordinates, 36, -11.27, -3.0
+SetTextureCoordinates, 37, -0.8, 2.0
+SetTextureCoordinates, 38, -11.27, 2.0
+SetTextureCoordinates, 39, -0.8, -3.0
+SetTextureCoordinates, 40, -7.984, -3.0
+SetTextureCoordinates, 41, -0.8, -4.48
+SetTextureCoordinates, 42, -7.984, -4.48
+SetTextureCoordinates, 43, 0.0, 13.772
+SetTextureCoordinates, 44, 9.511, 7.807
+SetTextureCoordinates, 45, 9.511, 13.772
+SetTextureCoordinates, 46, 6.778, 5.985
+SetTextureCoordinates, 47, 0.8, 2.0
+SetTextureCoordinates, 48, 0.0, 2.0
+SetTextureCoordinates, 49, 0.0, 9.0
+SetTextureCoordinates, 50, -9.511, 4.0
+SetTextureCoordinates, 51, 0.0, 4.0
+SetTextureCoordinates, 52, -9.511, 9.0
+SetTextureCoordinates, 53, -0.8, -3.0
+SetTextureCoordinates, 54, 0.0, 2.0
+SetTextureCoordinates, 55, -0.8, 2.0
+SetTextureCoordinates, 56, 0.0, -3.0
+SetTextureCoordinates, 57, 0.0, 13.772
+SetTextureCoordinates, 58, 9.511, 7.807
+SetTextureCoordinates, 59, 9.511, 13.772
+SetTextureCoordinates, 60, 0.8, 2.0
+SetTextureCoordinates, 61, 0.0, 2.0
+SetTextureCoordinates, 62, -6.98, 10.37
+SetTextureCoordinates, 63, -12.945, 15.37
+SetTextureCoordinates, 64, -12.945, 10.37
+SetTextureCoordinates, 65, -6.98, 15.37
+SetTextureCoordinates, 66, -0.8, 2.0
+SetTextureCoordinates, 67, -11.27, -11.711
+SetTextureCoordinates, 68, -11.27, 2.0
+SetTextureCoordinates, 69, -0.8, -11.711
+SetTextureCoordinates, 70, 0.0, 2.0
+SetTextureCoordinates, 71, -0.8, -11.711
+SetTextureCoordinates, 72, -0.8, 2.0
+SetTextureCoordinates, 73, 0.0, -11.711
+SetTextureCoordinates, 74, 0.8, 2.0
+SetTextureCoordinates, 75, 0.0, 7.807
+SetTextureCoordinates, 76, 9.511, 7.807
+SetTextureCoordinates, 77, 0.0, 2.0
+SetTextureCoordinates, 78, 0.0, 2.0
+SetTextureCoordinates, 79, -9.511, 7.807
+SetTextureCoordinates, 80, 0.0, 7.807
+SetTextureCoordinates, 81, -0.8, 2.0
+SetTextureCoordinates, 82, 13.711, 7.807
+SetTextureCoordinates, 83, 0.0, 2.0
+SetTextureCoordinates, 84, 0.0, 7.807
+SetTextureCoordinates, 85, 13.711, 2.0
+SetTextureCoordinates, 86, 0.0, 17.711
+SetTextureCoordinates, 87, -9.511, 4.0
+SetTextureCoordinates, 88, -9.511, 17.711
+SetTextureCoordinates, 89, 0.0, 4.0
+SetTextureCoordinates, 90, -9.903, -3.002
+SetTextureCoordinates, 91, -9.988, -3.0
+SetTextureCoordinates, 92, -7.984, -3.038
+SetTextureCoordinates, 93, -9.818, -3.006
+SetTextureCoordinates, 94, -7.984, -3.076
+SetTextureCoordinates, 95, -9.733, -3.014
+SetTextureCoordinates, 96, -7.984, -3.114
+SetTextureCoordinates, 97, -9.65, -3.024
+SetTextureCoordinates, 98, -7.984, -3.151
+SetTextureCoordinates, 99, -9.568, -3.038
+SetTextureCoordinates, 100, -7.984, -3.188
+SetTextureCoordinates, 101, -9.488, -3.054
+SetTextureCoordinates, 102, -7.984, -3.225
+SetTextureCoordinates, 103, -9.41, -3.073
+SetTextureCoordinates, 104, -7.984, -3.26
+SetTextureCoordinates, 105, -9.334, -3.095
+SetTextureCoordinates, 106, -7.984, -3.296
+SetTextureCoordinates, 107, -9.261, -3.12
+SetTextureCoordinates, 108, -7.984, -3.33
+SetTextureCoordinates, 109, -9.191, -3.147
+SetTextureCoordinates, 110, -7.984, -3.363
+SetTextureCoordinates, 111, -9.124, -3.177
+SetTextureCoordinates, 112, -7.984, -3.396
+SetTextureCoordinates, 113, -9.06, -3.208
+SetTextureCoordinates, 114, -7.984, -3.428
+SetTextureCoordinates, 115, -9.001, -3.243
+SetTextureCoordinates, 116, -7.984, -3.458
+SetTextureCoordinates, 117, -8.945, -3.279
+SetTextureCoordinates, 118, -7.984, -3.488
+SetTextureCoordinates, 119, -8.894, -3.317
+SetTextureCoordinates, 120, -7.984, -3.516
+SetTextureCoordinates, 121, -8.848, -3.356
+SetTextureCoordinates, 122, -7.984, -3.543
+SetTextureCoordinates, 123, -8.806, -3.398
+SetTextureCoordinates, 124, -7.984, -3.569
+SetTextureCoordinates, 125, -8.769, -3.44
+SetTextureCoordinates, 126, -7.984, -3.595
+SetTextureCoordinates, 127, -8.736, -3.484
+SetTextureCoordinates, 128, -7.984, -3.619
+SetTextureCoordinates, 129, -8.71, -3.529
+SetTextureCoordinates, 130, -7.984, -3.642
+SetTextureCoordinates, 131, -8.688, -3.575
+SetTextureCoordinates, 132, -7.984, -3.665
+SetTextureCoordinates, 133, -8.671, -3.622
+SetTextureCoordinates, 134, -7.984, -3.687
+SetTextureCoordinates, 135, -8.661, -3.669
+SetTextureCoordinates, 136, -7.984, -3.708
+SetTextureCoordinates, 137, -8.655, -3.716
+SetTextureCoordinates, 138, -7.984, -3.729
+SetTextureCoordinates, 139, -8.655, -3.764
+SetTextureCoordinates, 140, -7.984, -3.751
+SetTextureCoordinates, 141, -7.984, -3.772
+SetTextureCoordinates, 142, -8.661, -3.811
+SetTextureCoordinates, 143, -7.984, -3.793
+SetTextureCoordinates, 144, -8.671, -3.858
+SetTextureCoordinates, 145, -7.984, -3.815
+SetTextureCoordinates, 146, -8.688, -3.905
+SetTextureCoordinates, 147, -7.984, -3.838
+SetTextureCoordinates, 148, -8.71, -3.951
+SetTextureCoordinates, 149, -7.984, -3.861
+SetTextureCoordinates, 150, -8.736, -3.996
+SetTextureCoordinates, 151, -7.984, -3.885
+SetTextureCoordinates, 152, -8.769, -4.04
+SetTextureCoordinates, 153, -7.984, -3.911
+SetTextureCoordinates, 154, -8.806, -4.082
+SetTextureCoordinates, 155, -7.984, -3.937
+SetTextureCoordinates, 156, -8.848, -4.124
+SetTextureCoordinates, 157, -7.984, -3.964
+SetTextureCoordinates, 158, -8.894, -4.163
+SetTextureCoordinates, 159, -7.984, -3.993
+SetTextureCoordinates, 160, -8.945, -4.201
+SetTextureCoordinates, 161, -7.984, -4.022
+SetTextureCoordinates, 162, -9.001, -4.238
+SetTextureCoordinates, 163, -7.984, -4.052
+SetTextureCoordinates, 164, -9.06, -4.272
+SetTextureCoordinates, 165, -7.984, -4.084
+SetTextureCoordinates, 166, -9.124, -4.303
+SetTextureCoordinates, 167, -7.984, -4.117
+SetTextureCoordinates, 168, -9.191, -4.333
+SetTextureCoordinates, 169, -7.984, -4.15
+SetTextureCoordinates, 170, -9.261, -4.36
+SetTextureCoordinates, 171, -7.984, -4.184
+SetTextureCoordinates, 172, -9.334, -4.385
+SetTextureCoordinates, 173, -7.984, -4.22
+SetTextureCoordinates, 174, -9.41, -4.407
+SetTextureCoordinates, 175, -7.984, -4.255
+SetTextureCoordinates, 176, -9.488, -4.426
+SetTextureCoordinates, 177, -7.984, -4.292
+SetTextureCoordinates, 178, -9.568, -4.442
+SetTextureCoordinates, 179, -7.984, -4.329
+SetTextureCoordinates, 180, -9.65, -4.456
+SetTextureCoordinates, 181, -7.984, -4.366
+SetTextureCoordinates, 182, -9.733, -4.466
+SetTextureCoordinates, 183, -7.984, -4.404
+SetTextureCoordinates, 184, -9.818, -4.474
+SetTextureCoordinates, 185, -7.984, -4.442
+SetTextureCoordinates, 186, -9.903, -4.478
+SetTextureCoordinates, 187, -9.988, -4.48
+SetTextureCoordinates, 188, -0.8, 2.0
+SetTextureCoordinates, 189, -11.27, -11.711
+SetTextureCoordinates, 190, -11.27, 2.0
+SetTextureCoordinates, 191, -0.8, -11.711
+SetTextureCoordinates, 192, 0.0, 2.0
+SetTextureCoordinates, 193, -0.8, -11.711
+SetTextureCoordinates, 194, -0.8, 2.0
+SetTextureCoordinates, 195, 0.0, -11.711
+SetTextureCoordinates, 196, 0.8, 2.0
+SetTextureCoordinates, 197, 0.0, 7.807
+SetTextureCoordinates, 198, 9.511, 7.807
+SetTextureCoordinates, 199, 0.0, 2.0
+SetTextureCoordinates, 200, 0.0, 2.0
+SetTextureCoordinates, 201, -9.511, 7.807
+SetTextureCoordinates, 202, 0.0, 7.807
+SetTextureCoordinates, 203, -0.8, 2.0
+SetTextureCoordinates, 204, 13.711, 7.807
+SetTextureCoordinates, 205, 0.0, 2.0
+SetTextureCoordinates, 206, 0.0, 7.807
+SetTextureCoordinates, 207, 13.711, 2.0
+SetTextureCoordinates, 208, 0.0, 17.711
+SetTextureCoordinates, 209, -9.511, 4.0
+SetTextureCoordinates, 210, -9.511, 17.711
+SetTextureCoordinates, 211, 0.0, 4.0
+SetTextureCoordinates, 212, -0.8, 2.0
+SetTextureCoordinates, 213, -11.27, -3.0
+SetTextureCoordinates, 214, -11.27, 2.0
+SetTextureCoordinates, 215, -0.8, -3.0
+SetTextureCoordinates, 216, 0.0, 2.0
+SetTextureCoordinates, 217, -0.8, -3.0
+SetTextureCoordinates, 218, -0.8, 2.0
+SetTextureCoordinates, 219, 0.0, -3.0
+SetTextureCoordinates, 220, 0.8, 2.0
+SetTextureCoordinates, 221, 0.0, 7.807
+SetTextureCoordinates, 222, 9.511, 7.807
+SetTextureCoordinates, 223, 0.0, 2.0
+SetTextureCoordinates, 224, 0.0, 2.0
+SetTextureCoordinates, 225, -9.511, 7.807
+SetTextureCoordinates, 226, 0.0, 7.807
+SetTextureCoordinates, 227, -0.8, 2.0
+SetTextureCoordinates, 228, 5.0, 7.807
+SetTextureCoordinates, 229, 0.0, 2.0
+SetTextureCoordinates, 230, 0.0, 7.807
+SetTextureCoordinates, 231, 5.0, 2.0
+SetTextureCoordinates, 232, 0.0, 9.0
+SetTextureCoordinates, 233, -9.511, 4.0
+SetTextureCoordinates, 234, -9.511, 9.0
+SetTextureCoordinates, 235, 0.0, 4.0
+SetTextureCoordinates, 236, -0.8, 2.0
+SetTextureCoordinates, 237, -11.27, -3.0
+SetTextureCoordinates, 238, -11.27, 2.0
+SetTextureCoordinates, 239, -0.8, -3.0
+SetTextureCoordinates, 240, -0.8, -3.0
+SetTextureCoordinates, 241, -0.8, 2.0
+SetTextureCoordinates, 242, 0.8, 2.0
+SetTextureCoordinates, 243, 9.511, 7.807
+SetTextureCoordinates, 244, -9.511, 7.807
+SetTextureCoordinates, 245, -0.8, 2.0
+SetTextureCoordinates, 246, 5.0, 7.807
+SetTextureCoordinates, 247, 0.0, 2.0
+SetTextureCoordinates, 248, 0.0, 7.807
+SetTextureCoordinates, 249, 5.0, 2.0
+SetTextureCoordinates, 250, -9.511, 4.0
+SetTextureCoordinates, 251, -9.511, 9.0
+
+;Jeminie SketchUp to CSV
+CreateMeshBuilder
+AddVertex,2.125, -0.647, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.125, -0.733, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.125, -0.803, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.125, 0.156, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.125, 0.156, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.425, -1.053, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.576, 0.156, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.125, -1.053, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.425, 3.709, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.125, 0.156, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.77, 1.332, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.887, 2.518, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.925, 3.709, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.418, 3.946, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.919, 3.914, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.899, 4.118, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.395, 4.182, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.866, 4.321, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.357, 4.416, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.821, 4.521, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.304, 4.648, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.762, 4.718, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.237, 4.875, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.692, 4.91, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.155, 5.098, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.609, 5.098, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.514, 5.279, 0.0, 0.0, 0.0, 1.0
+AddVertex,3.059, 5.315, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.407, 5.455, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.949, 5.525, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.29, 5.623, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.826, 5.728, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.162, 5.784, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.691, 5.922, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.024, 5.935, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.543, 6.108, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.877, 6.078, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.721, 6.211, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.383, 6.283, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.556, 6.334, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.213, 6.448, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.384, 6.446, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.206, 6.546, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.032, 6.602, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.021, 6.635, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.842, 6.744, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.831, 6.712, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.636, 6.777, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.643, 6.873, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.437, 6.829, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.236, 6.868, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.033, 6.894, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.437, 6.99, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.172, 6.908, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.377, 6.908, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.986, 6.99, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.772, 7.093, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.223, 7.093, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.552, 7.182, 0.0, 0.0, 0.0, 1.0
+AddVertex,1.003, 7.182, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.327, 7.256, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.778, 7.256, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.098, 7.316, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.549, 7.316, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.865, 7.362, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.316, 7.362, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.63, 7.392, 0.0, 0.0, 0.0, 1.0
+AddVertex,0.081, 7.392, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.156, 7.407, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.393, 7.407, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.125, -0.888, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.975, -1.053, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.125, -1.053, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.975, 3.709, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.122, -0.887, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.066, -0.886, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.319, 1.332, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.436, 2.518, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.475, 3.709, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.468, 3.914, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.967, 3.946, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.448, 4.118, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.944, 4.182, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.416, 4.321, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.906, 4.416, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.37, 4.521, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.854, 4.648, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.312, 4.718, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.786, 4.875, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.241, 4.91, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.704, 5.098, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.158, 5.098, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.063, 5.279, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.608, 5.315, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.956, 5.455, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.498, 5.525, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.839, 5.623, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.376, 5.728, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.711, 5.784, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.24, 5.922, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.573, 5.935, 0.0, 0.0, 0.0, 1.0
+AddVertex,-3.092, 6.108, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.426, 6.078, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.27, 6.211, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.932, 6.283, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.105, 6.334, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.762, 6.448, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.933, 6.446, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.755, 6.546, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.581, 6.602, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.57, 6.635, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.391, 6.744, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.38, 6.712, 0.0, 0.0, 0.0, 1.0
+AddVertex,-1.185, 6.777, 0.0, 0.0, 0.0, 1.0
+AddVertex,-2.193, 6.873, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.987, 6.829, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.785, 6.868, 0.0, 0.0, 0.0, 1.0
+AddVertex,-0.582, 6.894, 0.0, 0.0, 0.0, 1.0
+AddVertex,2.125, -0.803, -12.5, 0.0, 0.0, -1.0
+AddVertex,3.425, -1.053, -12.5, 0.0, 0.0, -1.0
+AddVertex,2.125, -1.053, -12.5, 0.0, 0.0, -1.0
+AddVertex,3.425, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,2.125, -0.647, -12.5, 0.0, 0.0, -1.0
+AddVertex,2.125, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,2.576, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-1.986, 6.99, -2.25, 0.473, 0.881, 0.0
+AddVertex,-1.772, 7.093, 0.0, 0.405, 0.914, 0.0
+AddVertex,-1.772, 7.093, -2.095, 0.415, 0.91, 0.0
+AddVertex,-1.986, 6.99, 0.0, 0.463, 0.887, 0.0
+AddVertex,-3.944, 4.182, 0.0, 0.992, 0.128, 0.0
+AddVertex,-3.906, 4.416, -6.11, 0.985, 0.172, 0.0
+AddVertex,-3.944, 4.182, -6.461, 0.994, 0.108, 0.0
+AddVertex,-3.906, 4.416, 0.0, 0.982, 0.191, 0.0
+AddVertex,-3.975, 3.709, 0.0, 0.999, 0.032, 0.0
+AddVertex,-3.967, 3.946, -6.815, 0.999, 0.044, 0.0
+AddVertex,-3.975, 3.709, -7.17, 0.999, 0.032, 0.0
+AddVertex,-3.967, 3.946, 0.0, 0.998, 0.064, 0.0
+AddVertex,-3.975, -1.053, 0.0, 0.0, -1.0, 0.0
+AddVertex,-2.125, -1.053, -12.5, 0.0, -1.0, 0.0
+AddVertex,-2.125, -1.053, 0.0, 0.0, -1.0, 0.0
+AddVertex,-3.975, -1.053, -12.5, 0.0, -1.0, 0.0
+AddVertex,-3.854, 4.648, 0.0, 0.967, 0.254, 0.0
+AddVertex,-3.786, 4.875, -5.422, 0.955, 0.297, 0.0
+AddVertex,-3.854, 4.648, -5.763, 0.972, 0.235, 0.0
+AddVertex,-3.786, 4.875, 0.0, 0.949, 0.315, 0.0
+AddVertex,-3.704, 5.098, 0.0, 0.927, 0.375, 0.0
+AddVertex,-3.608, 5.315, -4.762, 0.909, 0.417, 0.0
+AddVertex,-3.704, 5.098, -5.088, 0.934, 0.357, 0.0
+AddVertex,-3.608, 5.315, 0.0, 0.901, 0.434, 0.0
+AddVertex,-3.24, 5.922, 0.0, 0.801, 0.598, 0.0
+AddVertex,-3.092, 6.108, -3.573, 0.772, 0.635, 0.0
+AddVertex,-3.24, 5.922, -3.851, 0.812, 0.584, 0.0
+AddVertex,-3.092, 6.108, 0.0, 0.761, 0.648, 0.0
+AddVertex,-2.122, -0.887, 0.0, -0.02, -1.0, 0.0
+AddVertex,-2.066, -0.886, -12.5, -0.02, -1.0, 0.0
+AddVertex,-2.066, -0.886, 0.0, -0.02, -1.0, 0.0
+AddVertex,-2.122, -0.887, -12.5, -0.02, -1.0, 0.0
+AddVertex,-2.125, -0.888, 0.0, -0.02, -1.0, 0.0
+AddVertex,-2.125, -0.888, -12.5, -0.02, -1.0, 0.0
+AddVertex,-2.762, 6.448, -3.062, 0.684, 0.729, 0.0
+AddVertex,-2.581, 6.602, 0.0, 0.623, 0.782, 0.0
+AddVertex,-2.581, 6.602, -2.831, 0.635, 0.772, 0.0
+AddVertex,-2.762, 6.448, 0.0, 0.672, 0.74, 0.0
+AddVertex,-2.932, 6.283, -3.309, 0.73, 0.684, 0.0
+AddVertex,-2.762, 6.448, 0.0, 0.672, 0.74, 0.0
+AddVertex,-2.762, 6.448, -3.062, 0.684, 0.729, 0.0
+AddVertex,-2.932, 6.283, 0.0, 0.718, 0.696, 0.0
+AddVertex,-3.975, -1.053, -12.5, 1.0, 0.0, 0.0
+AddVertex,-3.975, 3.709, -7.17, 1.0, 0.0, 0.0
+AddVertex,-3.975, 0.156, -12.5, 1.0, 0.0, 0.0
+AddVertex,-3.975, -1.053, 0.0, 1.0, 0.0, 0.0
+AddVertex,-3.975, 3.709, 0.0, 1.0, 0.0, 0.0
+AddVertex,-2.125, -0.733, -12.5, 0.02, 1.0, 0.0
+AddVertex,2.125, -0.647, -10.0, 0.02, 1.0, 0.0
+AddVertex,2.125, -0.647, -12.5, 0.02, 1.0, 0.0
+AddVertex,2.125, -0.647, 0.0, 0.02, 1.0, 0.0
+AddVertex,-2.125, -0.733, 0.0, 0.02, 1.0, 0.0
+AddVertex,-2.391, 6.744, -2.619, 0.584, 0.812, 0.0
+AddVertex,-2.193, 6.873, 0.0, 0.518, 0.855, 0.0
+AddVertex,-2.193, 6.873, -2.424, 0.53, 0.848, 0.0
+AddVertex,-2.391, 6.744, 0.0, 0.572, 0.82, 0.0
+AddVertex,-1.772, 7.093, -2.095, 0.415, 0.91, 0.0
+AddVertex,-1.552, 7.182, 0.0, 0.345, 0.938, 0.0
+AddVertex,-1.552, 7.182, -1.962, 0.354, 0.935, 0.0
+AddVertex,-1.772, 7.093, 0.0, 0.405, 0.914, 0.0
+AddVertex,-2.125, -0.888, 0.0, -1.0, 0.0, 0.0
+AddVertex,-2.125, -1.053, -12.5, -1.0, 0.0, 0.0
+AddVertex,-2.125, -0.888, -12.5, -1.0, 0.0, 0.0
+AddVertex,-2.125, -1.053, 0.0, -1.0, 0.0, 0.0
+AddVertex,-3.498, 5.525, 0.0, 0.871, 0.491, 0.0
+AddVertex,-3.376, 5.728, -4.143, 0.848, 0.53, 0.0
+AddVertex,-3.498, 5.525, -4.447, 0.88, 0.474, 0.0
+AddVertex,-3.376, 5.728, 0.0, 0.838, 0.546, 0.0
+AddVertex,-3.376, 5.728, 0.0, 0.838, 0.546, 0.0
+AddVertex,-3.24, 5.922, -3.851, 0.812, 0.584, 0.0
+AddVertex,-3.376, 5.728, -4.143, 0.848, 0.53, 0.0
+AddVertex,-3.24, 5.922, 0.0, 0.801, 0.598, 0.0
+AddVertex,-2.125, 0.156, 0.0, -1.0, 0.0, 0.0
+AddVertex,-2.125, -0.733, -12.5, -1.0, 0.0, 0.0
+AddVertex,-2.125, 0.156, -12.5, -1.0, 0.0, 0.0
+AddVertex,-2.125, -0.733, 0.0, -1.0, 0.0, 0.0
+AddVertex,2.125, -0.803, -10.0, -0.02, -1.0, 0.0
+AddVertex,2.125, -0.803, 0.0, -0.02, -1.0, 0.0
+AddVertex,2.125, -0.803, -12.5, -0.02, -1.0, 0.0
+AddVertex,-3.906, 4.416, 0.0, 0.982, 0.191, 0.0
+AddVertex,-3.854, 4.648, -5.763, 0.972, 0.235, 0.0
+AddVertex,-3.906, 4.416, -6.11, 0.985, 0.172, 0.0
+AddVertex,-3.854, 4.648, 0.0, 0.967, 0.254, 0.0
+AddVertex,-3.608, 5.315, 0.0, 0.901, 0.434, 0.0
+AddVertex,-3.498, 5.525, -4.447, 0.88, 0.474, 0.0
+AddVertex,-3.608, 5.315, -4.762, 0.909, 0.417, 0.0
+AddVertex,-3.498, 5.525, 0.0, 0.871, 0.491, 0.0
+AddVertex,-3.092, 6.108, 0.0, 0.761, 0.648, 0.0
+AddVertex,-2.932, 6.283, -3.309, 0.73, 0.684, 0.0
+AddVertex,-3.092, 6.108, -3.573, 0.772, 0.635, 0.0
+AddVertex,-2.932, 6.283, 0.0, 0.718, 0.696, 0.0
+AddVertex,-3.967, 3.946, 0.0, 0.998, 0.064, 0.0
+AddVertex,-3.944, 4.182, -6.461, 0.994, 0.108, 0.0
+AddVertex,-3.967, 3.946, -6.815, 0.999, 0.044, 0.0
+AddVertex,-3.944, 4.182, 0.0, 0.992, 0.128, 0.0
+AddVertex,-3.786, 4.875, 0.0, 0.949, 0.315, 0.0
+AddVertex,-3.704, 5.098, -5.088, 0.934, 0.357, 0.0
+AddVertex,-3.786, 4.875, -5.422, 0.955, 0.297, 0.0
+AddVertex,-3.704, 5.098, 0.0, 0.927, 0.375, 0.0
+AddVertex,-2.581, 6.602, -2.831, 0.635, 0.772, 0.0
+AddVertex,-2.391, 6.744, 0.0, 0.572, 0.82, 0.0
+AddVertex,-2.391, 6.744, -2.619, 0.584, 0.812, 0.0
+AddVertex,-2.581, 6.602, 0.0, 0.623, 0.782, 0.0
+AddVertex,-2.193, 6.873, -2.424, 0.53, 0.848, 0.0
+AddVertex,-1.986, 6.99, 0.0, 0.463, 0.887, 0.0
+AddVertex,-1.986, 6.99, -2.25, 0.473, 0.881, 0.0
+AddVertex,-2.193, 6.873, 0.0, 0.518, 0.855, 0.0
+AddVertex,1.003, 7.182, -1.962, -0.354, 0.935, 0.0
+AddVertex,0.778, 7.256, 0.0, -0.285, 0.959, 0.0
+AddVertex,1.003, 7.182, 0.0, -0.345, 0.938, 0.0
+AddVertex,0.778, 7.256, -1.85, -0.292, 0.956, 0.0
+AddVertex,2.949, 5.525, -4.447, -0.88, 0.474, 0.0
+AddVertex,3.059, 5.315, 0.0, -0.901, 0.434, 0.0
+AddVertex,3.059, 5.315, -4.762, -0.909, 0.417, 0.0
+AddVertex,2.949, 5.525, 0.0, -0.871, 0.491, 0.0
+AddVertex,0.778, 7.256, -1.85, -0.292, 0.956, 0.0
+AddVertex,0.549, 7.316, 0.0, -0.223, 0.975, 0.0
+AddVertex,0.778, 7.256, 0.0, -0.285, 0.959, 0.0
+AddVertex,0.549, 7.316, -1.76, -0.229, 0.973, 0.0
+AddVertex,3.418, 3.946, -6.815, -0.999, 0.044, 0.0
+AddVertex,3.425, 3.709, 0.0, -0.999, 0.032, 0.0
+AddVertex,3.425, 3.709, -7.17, -0.999, 0.032, 0.0
+AddVertex,3.418, 3.946, 0.0, -0.998, 0.064, 0.0
+AddVertex,2.691, 5.922, -3.851, -0.812, 0.584, 0.0
+AddVertex,2.826, 5.728, 0.0, -0.838, 0.546, 0.0
+AddVertex,2.826, 5.728, -4.143, -0.848, 0.53, 0.0
+AddVertex,2.691, 5.922, 0.0, -0.801, 0.598, 0.0
+AddVertex,3.155, 5.098, -5.088, -0.934, 0.357, 0.0
+AddVertex,3.237, 4.875, 0.0, -0.949, 0.315, 0.0
+AddVertex,3.237, 4.875, -5.422, -0.955, 0.297, 0.0
+AddVertex,3.155, 5.098, 0.0, -0.927, 0.375, 0.0
+AddVertex,-1.098, 7.316, -1.76, 0.229, 0.973, 0.0
+AddVertex,-0.865, 7.362, 0.0, 0.16, 0.987, 0.0
+AddVertex,-0.865, 7.362, -1.692, 0.164, 0.986, 0.0
+AddVertex,-1.098, 7.316, 0.0, 0.223, 0.975, 0.0
+AddVertex,-1.552, 7.182, -1.962, 0.354, 0.935, 0.0
+AddVertex,-1.327, 7.256, 0.0, 0.285, 0.959, 0.0
+AddVertex,-1.327, 7.256, -1.85, 0.292, 0.956, 0.0
+AddVertex,-1.552, 7.182, 0.0, 0.345, 0.938, 0.0
+AddVertex,0.081, 7.392, -1.646, -0.099, 0.995, 0.0
+AddVertex,0.316, 7.362, 0.0, -0.16, 0.987, 0.0
+AddVertex,0.316, 7.362, -1.692, -0.164, 0.986, 0.0
+AddVertex,0.081, 7.392, 0.0, -0.096, 0.995, 0.0
+AddVertex,0.549, 7.316, -1.76, -0.229, 0.973, 0.0
+AddVertex,0.316, 7.362, 0.0, -0.16, 0.987, 0.0
+AddVertex,0.549, 7.316, 0.0, -0.223, 0.975, 0.0
+AddVertex,0.316, 7.362, -1.692, -0.164, 0.986, 0.0
+AddVertex,-0.865, 7.362, -1.692, 0.164, 0.986, 0.0
+AddVertex,-0.63, 7.392, 0.0, 0.096, 0.995, 0.0
+AddVertex,-0.63, 7.392, -1.646, 0.099, 0.995, 0.0
+AddVertex,-0.865, 7.362, 0.0, 0.16, 0.987, 0.0
+AddVertex,3.304, 4.648, -5.763, -0.972, 0.235, 0.0
+AddVertex,3.357, 4.416, 0.0, -0.982, 0.191, 0.0
+AddVertex,3.357, 4.416, -6.11, -0.985, 0.172, 0.0
+AddVertex,3.304, 4.648, 0.0, -0.967, 0.254, 0.0
+AddVertex,3.395, 4.182, -6.461, -0.994, 0.108, 0.0
+AddVertex,3.418, 3.946, 0.0, -0.998, 0.064, 0.0
+AddVertex,3.418, 3.946, -6.815, -0.999, 0.044, 0.0
+AddVertex,3.395, 4.182, 0.0, -0.992, 0.128, 0.0
+AddVertex,-1.327, 7.256, -1.85, 0.292, 0.956, 0.0
+AddVertex,-1.098, 7.316, 0.0, 0.223, 0.975, 0.0
+AddVertex,-1.098, 7.316, -1.76, 0.229, 0.973, 0.0
+AddVertex,-1.327, 7.256, 0.0, 0.285, 0.959, 0.0
+AddVertex,2.543, 6.108, -3.573, -0.772, 0.635, 0.0
+AddVertex,2.691, 5.922, 0.0, -0.801, 0.598, 0.0
+AddVertex,2.691, 5.922, -3.851, -0.812, 0.584, 0.0
+AddVertex,2.543, 6.108, 0.0, -0.761, 0.648, 0.0
+AddVertex,3.237, 4.875, -5.422, -0.955, 0.297, 0.0
+AddVertex,3.304, 4.648, 0.0, -0.967, 0.254, 0.0
+AddVertex,3.304, 4.648, -5.763, -0.972, 0.235, 0.0
+AddVertex,3.237, 4.875, 0.0, -0.949, 0.315, 0.0
+AddVertex,2.032, 6.602, -2.831, -0.635, 0.772, 0.0
+AddVertex,1.842, 6.744, 0.0, -0.572, 0.82, 0.0
+AddVertex,2.032, 6.602, 0.0, -0.623, 0.782, 0.0
+AddVertex,1.842, 6.744, -2.619, -0.584, 0.812, 0.0
+AddVertex,3.425, 3.709, -7.17, -1.0, 0.0, 0.0
+AddVertex,3.425, -1.053, -12.5, -1.0, 0.0, 0.0
+AddVertex,3.425, 0.156, -12.5, -1.0, 0.0, 0.0
+AddVertex,3.425, -1.053, 0.0, -1.0, 0.0, 0.0
+AddVertex,3.425, 3.709, 0.0, -1.0, 0.0, 0.0
+AddVertex,2.125, -1.053, 0.0, 0.0, -1.0, 0.0
+AddVertex,3.425, -1.053, -12.5, 0.0, -1.0, 0.0
+AddVertex,3.425, -1.053, 0.0, 0.0, -1.0, 0.0
+AddVertex,2.125, -1.053, -12.5, 0.0, -1.0, 0.0
+AddVertex,1.643, 6.873, -2.424, -0.53, 0.848, 0.0
+AddVertex,1.842, 6.744, 0.0, -0.572, 0.82, 0.0
+AddVertex,1.842, 6.744, -2.619, -0.584, 0.812, 0.0
+AddVertex,1.643, 6.873, 0.0, -0.518, 0.855, 0.0
+AddVertex,-0.63, 7.392, -1.646, 0.099, 0.995, 0.0
+AddVertex,-0.393, 7.407, 0.0, 0.032, 0.999, 0.0
+AddVertex,-0.393, 7.407, -1.623, 0.033, 0.999, 0.0
+AddVertex,-0.63, 7.392, 0.0, 0.096, 0.995, 0.0
+AddVertex,-0.156, 7.407, -1.623, -0.033, 0.999, 0.0
+AddVertex,0.081, 7.392, 0.0, -0.096, 0.995, 0.0
+AddVertex,0.081, 7.392, -1.646, -0.099, 0.995, 0.0
+AddVertex,-0.156, 7.407, 0.0, -0.032, 0.999, 0.0
+AddVertex,2.383, 6.283, -3.309, -0.73, 0.684, 0.0
+AddVertex,2.543, 6.108, 0.0, -0.761, 0.648, 0.0
+AddVertex,2.543, 6.108, -3.573, -0.772, 0.635, 0.0
+AddVertex,2.383, 6.283, 0.0, -0.718, 0.696, 0.0
+AddVertex,1.223, 7.093, -2.095, -0.415, 0.91, 0.0
+AddVertex,1.437, 6.99, 0.0, -0.463, 0.887, 0.0
+AddVertex,1.437, 6.99, -2.25, -0.473, 0.881, 0.0
+AddVertex,1.223, 7.093, 0.0, -0.405, 0.914, 0.0
+AddVertex,1.223, 7.093, -2.095, -0.415, 0.91, 0.0
+AddVertex,1.003, 7.182, 0.0, -0.345, 0.938, 0.0
+AddVertex,1.223, 7.093, 0.0, -0.405, 0.914, 0.0
+AddVertex,1.003, 7.182, -1.962, -0.354, 0.935, 0.0
+AddVertex,2.213, 6.448, -3.062, -0.684, 0.729, 0.0
+AddVertex,2.383, 6.283, 0.0, -0.718, 0.696, 0.0
+AddVertex,2.383, 6.283, -3.309, -0.73, 0.684, 0.0
+AddVertex,2.213, 6.448, 0.0, -0.672, 0.74, 0.0
+AddVertex,-0.393, 7.407, -1.623, 0.033, 0.999, 0.0
+AddVertex,-0.156, 7.407, 0.0, -0.032, 0.999, 0.0
+AddVertex,-0.156, 7.407, -1.623, -0.033, 0.999, 0.0
+AddVertex,-0.393, 7.407, 0.0, 0.032, 0.999, 0.0
+AddVertex,2.826, 5.728, -4.143, -0.848, 0.53, 0.0
+AddVertex,2.949, 5.525, 0.0, -0.871, 0.491, 0.0
+AddVertex,2.949, 5.525, -4.447, -0.88, 0.474, 0.0
+AddVertex,2.826, 5.728, 0.0, -0.838, 0.546, 0.0
+AddVertex,3.059, 5.315, -4.762, -0.909, 0.417, 0.0
+AddVertex,3.155, 5.098, 0.0, -0.927, 0.375, 0.0
+AddVertex,3.155, 5.098, -5.088, -0.934, 0.357, 0.0
+AddVertex,3.059, 5.315, 0.0, -0.901, 0.434, 0.0
+AddVertex,1.643, 6.873, -2.424, -0.53, 0.848, 0.0
+AddVertex,1.437, 6.99, 0.0, -0.463, 0.887, 0.0
+AddVertex,1.643, 6.873, 0.0, -0.518, 0.855, 0.0
+AddVertex,1.437, 6.99, -2.25, -0.473, 0.881, 0.0
+AddVertex,3.357, 4.416, -6.11, -0.985, 0.172, 0.0
+AddVertex,3.395, 4.182, 0.0, -0.992, 0.128, 0.0
+AddVertex,3.395, 4.182, -6.461, -0.994, 0.108, 0.0
+AddVertex,3.357, 4.416, 0.0, -0.982, 0.191, 0.0
+AddVertex,2.032, 6.602, -2.831, -0.635, 0.772, 0.0
+AddVertex,2.213, 6.448, 0.0, -0.672, 0.74, 0.0
+AddVertex,2.213, 6.448, -3.062, -0.684, 0.729, 0.0
+AddVertex,2.032, 6.602, 0.0, -0.623, 0.782, 0.0
+AddVertex,2.125, -1.053, 0.0, 1.0, 0.0, 0.0
+AddVertex,2.125, -0.803, -12.5, 1.0, 0.0, 0.0
+AddVertex,2.125, -1.053, -12.5, 1.0, 0.0, 0.0
+AddVertex,2.125, -0.803, -10.0, 1.0, 0.0, 0.0
+AddVertex,2.125, -0.803, 0.0, 1.0, 0.0, 0.0
+AddVertex,2.125, 0.156, -12.5, 0.0, 1.0, 0.0
+AddVertex,2.576, 0.156, 0.0, 0.0, 1.0, 0.0
+AddVertex,2.576, 0.156, -12.5, 0.0, 1.0, 0.0
+AddVertex,2.125, 0.156, 0.0, 0.0, 1.0, 0.0
+AddVertex,2.125, -0.647, -10.0, 1.0, 0.0, 0.0
+AddVertex,2.125, 0.156, -12.5, 1.0, 0.0, 0.0
+AddVertex,2.125, -0.647, -12.5, 1.0, 0.0, 0.0
+AddVertex,2.125, 0.156, 0.0, 1.0, 0.0, 0.0
+AddVertex,2.125, -0.647, 0.0, 1.0, 0.0, 0.0
+AddVertex,-3.975, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.125, -1.053, -12.5, 0.0, 0.0, -1.0
+AddVertex,-3.975, -1.053, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.125, -0.888, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.122, -0.887, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.066, -0.886, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.125, -0.733, -12.5, 0.0, 0.0, -1.0
+AddVertex,-3.125, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-2.125, 0.156, -12.5, 0.0, 0.0, -1.0
+AddVertex,-3.125, 0.156, -12.5, 0.0, 1.0, 0.0
+AddVertex,-2.125, 0.156, 0.0, 0.0, 1.0, 0.0
+AddVertex,-2.125, 0.156, -12.5, 0.0, 1.0, 0.0
+AddVertex,-3.125, 0.156, 0.0, 0.0, 1.0, 0.0
+AddVertex,3.425, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,3.418, 3.946, -6.815, 0.0, 0.832, -0.555
+AddVertex,3.425, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,2.576, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,3.395, 4.182, -6.461, 0.0, 0.832, -0.555
+AddVertex,3.357, 4.416, -6.11, 0.0, 0.832, -0.555
+AddVertex,2.77, 1.332, -10.736, 0.0, 0.832, -0.555
+AddVertex,3.304, 4.648, -5.763, 0.0, 0.832, -0.555
+AddVertex,3.237, 4.875, -5.422, 0.0, 0.832, -0.555
+AddVertex,3.155, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,2.887, 2.518, -8.957, 0.0, 0.832, -0.555
+AddVertex,3.059, 5.315, -4.762, 0.0, 0.832, -0.555
+AddVertex,2.925, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,2.949, 5.525, -4.447, 0.0, 0.832, -0.555
+AddVertex,-3.975, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,-3.319, 1.332, -10.736, 0.0, 0.832, -0.555
+AddVertex,-3.125, 0.156, -12.5, 0.0, 0.832, -0.555
+AddVertex,-3.436, 2.518, -8.957, 0.0, 0.832, -0.555
+AddVertex,-3.475, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,-3.498, 5.525, -4.447, 0.0, 0.832, -0.555
+AddVertex,-3.608, 5.315, -4.762, 0.0, 0.832, -0.555
+AddVertex,-3.704, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,-3.786, 4.875, -5.422, 0.0, 0.832, -0.555
+AddVertex,-3.854, 4.648, -5.763, 0.0, 0.832, -0.555
+AddVertex,-3.906, 4.416, -6.11, 0.0, 0.832, -0.555
+AddVertex,-3.944, 4.182, -6.461, 0.0, 0.832, -0.555
+AddVertex,-3.967, 3.946, -6.815, 0.0, 0.832, -0.555
+AddVertex,-3.975, 3.709, -7.17, 0.0, 0.832, -0.555
+AddVertex,2.919, 3.914, -6.863, 0.0, 0.832, -0.555
+AddVertex,2.826, 5.728, -4.143, 0.0, 0.832, -0.555
+AddVertex,2.899, 4.118, -6.557, 0.0, 0.832, -0.555
+AddVertex,2.866, 4.321, -6.253, 0.0, 0.832, -0.555
+AddVertex,2.821, 4.521, -5.953, 0.0, 0.832, -0.555
+AddVertex,2.691, 5.922, -3.851, 0.0, 0.832, -0.555
+AddVertex,2.762, 4.718, -5.658, 0.0, 0.832, -0.555
+AddVertex,2.692, 4.91, -5.369, 0.0, 0.832, -0.555
+AddVertex,2.609, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,2.543, 6.108, -3.573, 0.0, 0.832, -0.555
+AddVertex,2.514, 5.279, -4.815, 0.0, 0.832, -0.555
+AddVertex,2.383, 6.283, -3.309, 0.0, 0.832, -0.555
+AddVertex,2.407, 5.455, -4.552, 0.0, 0.832, -0.555
+AddVertex,2.29, 5.623, -4.3, 0.0, 0.832, -0.555
+AddVertex,2.213, 6.448, -3.062, 0.0, 0.832, -0.555
+AddVertex,2.162, 5.784, -4.059, 0.0, 0.832, -0.555
+AddVertex,2.032, 6.602, -2.831, 0.0, 0.832, -0.555
+AddVertex,2.024, 5.935, -3.831, 0.0, 0.832, -0.555
+AddVertex,1.842, 6.744, -2.619, 0.0, 0.832, -0.555
+AddVertex,1.877, 6.078, -3.617, 0.0, 0.832, -0.555
+AddVertex,1.721, 6.211, -3.418, 0.0, 0.832, -0.555
+AddVertex,1.643, 6.873, -2.424, 0.0, 0.832, -0.555
+AddVertex,1.556, 6.334, -3.234, 0.0, 0.832, -0.555
+AddVertex,1.437, 6.99, -2.25, 0.0, 0.832, -0.555
+AddVertex,1.384, 6.446, -3.066, 0.0, 0.832, -0.555
+AddVertex,1.223, 7.093, -2.095, 0.0, 0.832, -0.555
+AddVertex,1.206, 6.546, -2.915, 0.0, 0.832, -0.555
+AddVertex,1.003, 7.182, -1.962, 0.0, 0.832, -0.555
+AddVertex,1.021, 6.635, -2.781, 0.0, 0.832, -0.555
+AddVertex,0.831, 6.712, -2.666, 0.0, 0.832, -0.555
+AddVertex,0.778, 7.256, -1.85, 0.0, 0.832, -0.555
+AddVertex,0.636, 6.777, -2.569, 0.0, 0.832, -0.555
+AddVertex,0.549, 7.316, -1.76, 0.0, 0.832, -0.555
+AddVertex,0.437, 6.829, -2.491, 0.0, 0.832, -0.555
+AddVertex,0.316, 7.362, -1.692, 0.0, 0.832, -0.555
+AddVertex,0.236, 6.868, -2.432, 0.0, 0.832, -0.555
+AddVertex,0.081, 7.392, -1.646, 0.0, 0.832, -0.555
+AddVertex,0.033, 6.894, -2.393, 0.0, 0.832, -0.555
+AddVertex,-0.156, 7.407, -1.623, 0.0, 0.832, -0.555
+AddVertex,-0.172, 6.908, -2.373, 0.0, 0.832, -0.555
+AddVertex,-0.393, 7.407, -1.623, 0.0, 0.832, -0.555
+AddVertex,-0.377, 6.908, -2.373, 0.0, 0.832, -0.555
+AddVertex,-0.582, 6.894, -2.393, 0.0, 0.832, -0.555
+AddVertex,-0.63, 7.392, -1.646, 0.0, 0.832, -0.555
+AddVertex,-0.785, 6.868, -2.432, 0.0, 0.832, -0.555
+AddVertex,-0.865, 7.362, -1.692, 0.0, 0.832, -0.555
+AddVertex,-0.987, 6.829, -2.491, 0.0, 0.832, -0.555
+AddVertex,-1.098, 7.316, -1.76, 0.0, 0.832, -0.555
+AddVertex,-1.185, 6.777, -2.569, 0.0, 0.832, -0.555
+AddVertex,-1.327, 7.256, -1.85, 0.0, 0.832, -0.555
+AddVertex,-1.38, 6.712, -2.666, 0.0, 0.832, -0.555
+AddVertex,-1.552, 7.182, -1.962, 0.0, 0.832, -0.555
+AddVertex,-1.57, 6.635, -2.781, 0.0, 0.832, -0.555
+AddVertex,-1.772, 7.093, -2.095, 0.0, 0.832, -0.555
+AddVertex,-1.755, 6.546, -2.915, 0.0, 0.832, -0.555
+AddVertex,-1.933, 6.446, -3.066, 0.0, 0.832, -0.555
+AddVertex,-1.986, 6.99, -2.25, 0.0, 0.832, -0.555
+AddVertex,-2.105, 6.334, -3.234, 0.0, 0.832, -0.555
+AddVertex,-2.193, 6.873, -2.424, 0.0, 0.832, -0.555
+AddVertex,-2.27, 6.211, -3.418, 0.0, 0.832, -0.555
+AddVertex,-2.391, 6.744, -2.619, 0.0, 0.832, -0.555
+AddVertex,-2.426, 6.078, -3.617, 0.0, 0.832, -0.555
+AddVertex,-2.581, 6.602, -2.831, 0.0, 0.832, -0.555
+AddVertex,-2.573, 5.935, -3.831, 0.0, 0.832, -0.555
+AddVertex,-2.711, 5.784, -4.059, 0.0, 0.832, -0.555
+AddVertex,-2.762, 6.448, -3.062, 0.0, 0.832, -0.555
+AddVertex,-2.839, 5.623, -4.3, 0.0, 0.832, -0.555
+AddVertex,-2.932, 6.283, -3.309, 0.0, 0.832, -0.555
+AddVertex,-2.956, 5.455, -4.552, 0.0, 0.832, -0.555
+AddVertex,-3.092, 6.108, -3.573, 0.0, 0.832, -0.555
+AddVertex,-3.063, 5.279, -4.815, 0.0, 0.832, -0.555
+AddVertex,-3.158, 5.098, -5.088, 0.0, 0.832, -0.555
+AddVertex,-3.24, 5.922, -3.851, 0.0, 0.832, -0.555
+AddVertex,-3.241, 4.91, -5.369, 0.0, 0.832, -0.555
+AddVertex,-3.376, 5.728, -4.143, 0.0, 0.832, -0.555
+AddVertex,-3.312, 4.718, -5.658, 0.0, 0.832, -0.555
+AddVertex,-3.37, 4.521, -5.953, 0.0, 0.832, -0.555
+AddVertex,-3.416, 4.321, -6.253, 0.0, 0.832, -0.555
+AddVertex,-3.448, 4.118, -6.557, 0.0, 0.832, -0.555
+AddVertex,-3.468, 3.914, -6.863, 0.0, 0.832, -0.555
+AddFace, 1, 2, 0
+AddFace, 4, 1, 3
+AddFace, 6, 7, 5
+AddFace, 5, 8, 6
+AddFace, 6, 2, 7
+AddFace, 6, 0, 2
+AddFace, 6, 9, 0
+AddFace, 8, 10, 6
+AddFace, 8, 11, 10
+AddFace, 8, 12, 11
+AddFace, 8, 13, 12
+AddFace, 13, 14, 12
+AddFace, 13, 15, 14
+AddFace, 13, 16, 15
+AddFace, 16, 17, 15
+AddFace, 16, 18, 17
+AddFace, 18, 19, 17
+AddFace, 18, 20, 19
+AddFace, 20, 21, 19
+AddFace, 20, 22, 21
+AddFace, 22, 23, 21
+AddFace, 22, 24, 23
+AddFace, 24, 25, 23
+AddFace, 24, 26, 25
+AddFace, 24, 27, 26
+AddFace, 27, 28, 26
+AddFace, 27, 29, 28
+AddFace, 29, 30, 28
+AddFace, 29, 31, 30
+AddFace, 31, 32, 30
+AddFace, 31, 33, 32
+AddFace, 33, 34, 32
+AddFace, 33, 35, 34
+AddFace, 35, 36, 34
+AddFace, 35, 37, 36
+AddFace, 35, 38, 37
+AddFace, 38, 39, 37
+AddFace, 38, 40, 39
+AddFace, 40, 41, 39
+AddFace, 40, 42, 41
+AddFace, 40, 43, 42
+AddFace, 43, 44, 42
+AddFace, 43, 45, 44
+AddFace, 45, 46, 44
+AddFace, 45, 47, 46
+AddFace, 45, 48, 47
+AddFace, 48, 49, 47
+AddFace, 48, 50, 49
+AddFace, 48, 51, 50
+AddFace, 48, 52, 51
+AddFace, 52, 53, 51
+AddFace, 52, 54, 53
+AddFace, 52, 55, 54
+AddFace, 52, 56, 55
+AddFace, 52, 57, 56
+AddFace, 57, 58, 56
+AddFace, 57, 59, 58
+AddFace, 59, 60, 58
+AddFace, 59, 61, 60
+AddFace, 61, 62, 60
+AddFace, 61, 63, 62
+AddFace, 63, 64, 62
+AddFace, 63, 65, 64
+AddFace, 65, 66, 64
+AddFace, 65, 67, 66
+AddFace, 67, 68, 66
+AddFace, 68, 69, 66
+AddFace, 71, 72, 70
+AddFace, 70, 4, 71
+AddFace, 4, 73, 71
+AddFace, 70, 74, 4
+AddFace, 74, 75, 4
+AddFace, 75, 1, 4
+AddFace, 75, 2, 1
+AddFace, 4, 76, 73
+AddFace, 76, 77, 73
+AddFace, 77, 78, 73
+AddFace, 78, 79, 73
+AddFace, 79, 80, 73
+AddFace, 79, 81, 80
+AddFace, 81, 82, 80
+AddFace, 81, 83, 82
+AddFace, 83, 84, 82
+AddFace, 83, 85, 84
+AddFace, 85, 86, 84
+AddFace, 85, 87, 86
+AddFace, 87, 88, 86
+AddFace, 87, 89, 88
+AddFace, 89, 90, 88
+AddFace, 89, 91, 90
+AddFace, 91, 92, 90
+AddFace, 92, 93, 90
+AddFace, 92, 94, 93
+AddFace, 94, 95, 93
+AddFace, 94, 96, 95
+AddFace, 96, 97, 95
+AddFace, 96, 98, 97
+AddFace, 98, 99, 97
+AddFace, 98, 100, 99
+AddFace, 100, 101, 99
+AddFace, 100, 102, 101
+AddFace, 102, 103, 101
+AddFace, 103, 104, 101
+AddFace, 103, 105, 104
+AddFace, 105, 106, 104
+AddFace, 105, 107, 106
+AddFace, 107, 108, 106
+AddFace, 108, 109, 106
+AddFace, 108, 110, 109
+AddFace, 110, 111, 109
+AddFace, 110, 112, 111
+AddFace, 112, 113, 111
+AddFace, 113, 114, 111
+AddFace, 113, 115, 114
+AddFace, 115, 116, 114
+AddFace, 116, 117, 114
+AddFace, 117, 55, 114
+AddFace, 117, 54, 55
+AddFace, 119, 120, 118
+AddFace, 118, 121, 119
+AddFace, 118, 122, 121
+AddFace, 122, 123, 121
+AddFace, 123, 124, 121
+AddFace, 126, 127, 125
+AddFace, 125, 128, 126
+AddFace, 130, 131, 129
+AddFace, 129, 132, 130
+AddFace, 134, 135, 133
+AddFace, 133, 136, 134
+AddFace, 138, 139, 137
+AddFace, 137, 140, 138
+AddFace, 142, 143, 141
+AddFace, 141, 144, 142
+AddFace, 146, 147, 145
+AddFace, 145, 148, 146
+AddFace, 150, 151, 149
+AddFace, 149, 152, 150
+AddFace, 154, 155, 153
+AddFace, 153, 156, 154
+AddFace, 156, 153, 157
+AddFace, 157, 158, 156
+AddFace, 160, 161, 159
+AddFace, 159, 162, 160
+AddFace, 164, 165, 163
+AddFace, 163, 166, 164
+AddFace, 168, 169, 167
+AddFace, 167, 170, 168
+AddFace, 170, 171, 168
+AddFace, 173, 174, 172
+AddFace, 172, 175, 173
+AddFace, 172, 176, 175
+AddFace, 178, 179, 177
+AddFace, 177, 180, 178
+AddFace, 182, 183, 181
+AddFace, 181, 184, 182
+AddFace, 186, 187, 185
+AddFace, 185, 188, 186
+AddFace, 190, 191, 189
+AddFace, 189, 192, 190
+AddFace, 194, 195, 193
+AddFace, 193, 196, 194
+AddFace, 198, 199, 197
+AddFace, 197, 200, 198
+AddFace, 201, 202, 155
+AddFace, 155, 203, 201
+AddFace, 155, 154, 203
+AddFace, 205, 206, 204
+AddFace, 204, 207, 205
+AddFace, 209, 210, 208
+AddFace, 208, 211, 209
+AddFace, 213, 214, 212
+AddFace, 212, 215, 213
+AddFace, 217, 218, 216
+AddFace, 216, 219, 217
+AddFace, 221, 222, 220
+AddFace, 220, 223, 221
+AddFace, 225, 226, 224
+AddFace, 224, 227, 225
+AddFace, 229, 230, 228
+AddFace, 228, 231, 229
+AddFace, 233, 234, 232
+AddFace, 232, 235, 233
+AddFace, 237, 238, 236
+AddFace, 236, 239, 237
+AddFace, 241, 242, 240
+AddFace, 240, 243, 241
+AddFace, 245, 246, 244
+AddFace, 244, 247, 245
+AddFace, 249, 250, 248
+AddFace, 248, 251, 249
+AddFace, 253, 254, 252
+AddFace, 252, 255, 253
+AddFace, 257, 258, 256
+AddFace, 256, 259, 257
+AddFace, 261, 262, 260
+AddFace, 260, 263, 261
+AddFace, 265, 266, 264
+AddFace, 264, 267, 265
+AddFace, 269, 270, 268
+AddFace, 268, 271, 269
+AddFace, 273, 274, 272
+AddFace, 272, 275, 273
+AddFace, 277, 278, 276
+AddFace, 276, 279, 277
+AddFace, 281, 282, 280
+AddFace, 280, 283, 281
+AddFace, 285, 286, 284
+AddFace, 284, 287, 285
+AddFace, 289, 290, 288
+AddFace, 288, 291, 289
+AddFace, 293, 294, 292
+AddFace, 292, 295, 293
+AddFace, 297, 298, 296
+AddFace, 296, 299, 297
+AddFace, 301, 302, 300
+AddFace, 300, 303, 301
+AddFace, 300, 304, 303
+AddFace, 306, 307, 305
+AddFace, 305, 308, 306
+AddFace, 310, 311, 309
+AddFace, 309, 312, 310
+AddFace, 314, 315, 313
+AddFace, 313, 316, 314
+AddFace, 318, 319, 317
+AddFace, 317, 320, 318
+AddFace, 322, 323, 321
+AddFace, 321, 324, 322
+AddFace, 326, 327, 325
+AddFace, 325, 328, 326
+AddFace, 330, 331, 329
+AddFace, 329, 332, 330
+AddFace, 334, 335, 333
+AddFace, 333, 336, 334
+AddFace, 338, 339, 337
+AddFace, 337, 340, 338
+AddFace, 342, 343, 341
+AddFace, 341, 344, 342
+AddFace, 346, 347, 345
+AddFace, 345, 348, 346
+AddFace, 350, 351, 349
+AddFace, 349, 352, 350
+AddFace, 354, 355, 353
+AddFace, 353, 356, 354
+AddFace, 358, 359, 357
+AddFace, 357, 360, 358
+AddFace, 362, 363, 361
+AddFace, 361, 364, 362
+AddFace, 361, 365, 364
+AddFace, 367, 368, 366
+AddFace, 366, 369, 367
+AddFace, 371, 372, 370
+AddFace, 370, 373, 371
+AddFace, 370, 374, 373
+AddFace, 370, 364, 365
+AddFace, 365, 374, 370
+AddFace, 376, 377, 375
+AddFace, 375, 378, 376
+AddFace, 375, 379, 378
+AddFace, 375, 380, 379
+AddFace, 375, 381, 380
+AddFace, 381, 118, 380
+AddFace, 375, 382, 381
+AddFace, 381, 382, 383
+AddFace, 118, 381, 122
+AddFace, 385, 386, 384
+AddFace, 384, 387, 385
+AddFace, 372, 362, 364
+AddFace, 364, 370, 372
+AddFace, 389, 390, 388
+AddFace, 388, 391, 389
+AddFace, 391, 392, 389
+AddFace, 391, 393, 392
+AddFace, 391, 394, 393
+AddFace, 394, 395, 393
+AddFace, 394, 396, 395
+AddFace, 394, 397, 396
+AddFace, 394, 398, 397
+AddFace, 398, 399, 397
+AddFace, 398, 400, 399
+AddFace, 400, 401, 399
+AddFace, 403, 404, 402
+AddFace, 402, 405, 403
+AddFace, 402, 406, 405
+AddFace, 402, 407, 406
+AddFace, 402, 408, 407
+AddFace, 402, 409, 408
+AddFace, 402, 410, 409
+AddFace, 402, 411, 410
+AddFace, 402, 412, 411
+AddFace, 402, 413, 412
+AddFace, 402, 414, 413
+AddFace, 402, 415, 414
+AddFace, 416, 417, 401
+AddFace, 401, 400, 416
+AddFace, 416, 418, 417
+AddFace, 418, 419, 417
+AddFace, 419, 420, 417
+AddFace, 420, 421, 417
+AddFace, 420, 422, 421
+AddFace, 422, 423, 421
+AddFace, 423, 424, 421
+AddFace, 424, 425, 421
+AddFace, 424, 426, 425
+AddFace, 426, 427, 425
+AddFace, 426, 428, 427
+AddFace, 428, 429, 427
+AddFace, 429, 430, 427
+AddFace, 429, 431, 430
+AddFace, 431, 432, 430
+AddFace, 431, 433, 432
+AddFace, 433, 434, 432
+AddFace, 433, 435, 434
+AddFace, 435, 436, 434
+AddFace, 436, 437, 434
+AddFace, 436, 438, 437
+AddFace, 438, 439, 437
+AddFace, 438, 440, 439
+AddFace, 440, 441, 439
+AddFace, 440, 442, 441
+AddFace, 442, 443, 441
+AddFace, 442, 444, 443
+AddFace, 444, 445, 443
+AddFace, 445, 446, 443
+AddFace, 445, 447, 446
+AddFace, 447, 448, 446
+AddFace, 447, 449, 448
+AddFace, 449, 450, 448
+AddFace, 449, 451, 450
+AddFace, 451, 452, 450
+AddFace, 451, 453, 452
+AddFace, 453, 454, 452
+AddFace, 453, 455, 454
+AddFace, 455, 456, 454
+AddFace, 455, 457, 456
+AddFace, 457, 458, 456
+AddFace, 458, 459, 456
+AddFace, 458, 460, 459
+AddFace, 460, 461, 459
+AddFace, 460, 462, 461
+AddFace, 462, 463, 461
+AddFace, 462, 464, 463
+AddFace, 464, 465, 463
+AddFace, 464, 466, 465
+AddFace, 466, 467, 465
+AddFace, 466, 468, 467
+AddFace, 468, 469, 467
+AddFace, 468, 470, 469
+AddFace, 470, 471, 469
+AddFace, 471, 472, 469
+AddFace, 471, 473, 472
+AddFace, 473, 474, 472
+AddFace, 473, 475, 474
+AddFace, 475, 476, 474
+AddFace, 475, 477, 476
+AddFace, 477, 478, 476
+AddFace, 477, 479, 478
+AddFace, 479, 480, 478
+AddFace, 480, 481, 478
+AddFace, 480, 482, 481
+AddFace, 482, 483, 481
+AddFace, 482, 484, 483
+AddFace, 484, 485, 483
+AddFace, 484, 486, 485
+AddFace, 486, 487, 485
+AddFace, 487, 488, 485
+AddFace, 487, 489, 488
+AddFace, 489, 490, 488
+AddFace, 489, 491, 490
+AddFace, 491, 492, 490
+AddFace, 492, 493, 490
+AddFace, 493, 407, 490
+AddFace, 493, 494, 407
+AddFace, 494, 495, 407
+AddFace, 495, 406, 407
+LoadTexture, Polished Concrete New.jpg
+SetColor, 255, 255, 255, 255
+SetTextureCoordinates, 0, 1.395, 1.425
+SetTextureCoordinates, 1, -1.395, 1.481
+SetTextureCoordinates, 2, 1.395, 1.527
+SetTextureCoordinates, 3, -1.395, 0.898
+SetTextureCoordinates, 4, -2.051, 0.898
+SetTextureCoordinates, 5, 2.248, 1.691
+SetTextureCoordinates, 6, 1.69, 0.898
+SetTextureCoordinates, 7, 1.395, 1.691
+SetTextureCoordinates, 8, 2.248, -1.434
+SetTextureCoordinates, 9, 1.395, 0.898
+SetTextureCoordinates, 10, 1.818, 0.126
+SetTextureCoordinates, 11, 1.894, -0.652
+SetTextureCoordinates, 12, 1.92, -1.434
+SetTextureCoordinates, 13, 2.243, -1.589
+SetTextureCoordinates, 14, 1.915, -1.568
+SetTextureCoordinates, 15, 1.902, -1.702
+SetTextureCoordinates, 16, 2.228, -1.744
+SetTextureCoordinates, 17, 1.881, -1.835
+SetTextureCoordinates, 18, 2.203, -1.898
+SetTextureCoordinates, 19, 1.851, -1.966
+SetTextureCoordinates, 20, 2.168, -2.05
+SetTextureCoordinates, 21, 1.813, -2.095
+SetTextureCoordinates, 22, 2.124, -2.199
+SetTextureCoordinates, 23, 1.766, -2.222
+SetTextureCoordinates, 24, 2.07, -2.345
+SetTextureCoordinates, 25, 1.712, -2.345
+SetTextureCoordinates, 26, 1.649, -2.464
+SetTextureCoordinates, 27, 2.007, -2.487
+SetTextureCoordinates, 28, 1.58, -2.579
+SetTextureCoordinates, 29, 1.935, -2.625
+SetTextureCoordinates, 30, 1.503, -2.69
+SetTextureCoordinates, 31, 1.855, -2.758
+SetTextureCoordinates, 32, 1.419, -2.795
+SetTextureCoordinates, 33, 1.766, -2.886
+SetTextureCoordinates, 34, 1.328, -2.895
+SetTextureCoordinates, 35, 1.668, -3.008
+SetTextureCoordinates, 36, 1.231, -2.988
+SetTextureCoordinates, 37, 1.129, -3.075
+SetTextureCoordinates, 38, 1.564, -3.123
+SetTextureCoordinates, 39, 1.021, -3.156
+SetTextureCoordinates, 40, 1.452, -3.231
+SetTextureCoordinates, 41, 0.908, -3.229
+SetTextureCoordinates, 42, 0.791, -3.295
+SetTextureCoordinates, 43, 1.334, -3.332
+SetTextureCoordinates, 44, 0.67, -3.354
+SetTextureCoordinates, 45, 1.209, -3.425
+SetTextureCoordinates, 46, 0.545, -3.404
+SetTextureCoordinates, 47, 0.417, -3.447
+SetTextureCoordinates, 48, 1.078, -3.51
+SetTextureCoordinates, 49, 0.287, -3.481
+SetTextureCoordinates, 50, 0.155, -3.507
+SetTextureCoordinates, 51, 0.021, -3.524
+SetTextureCoordinates, 52, 0.943, -3.586
+SetTextureCoordinates, 53, -0.113, -3.533
+SetTextureCoordinates, 54, -0.247, -3.533
+SetTextureCoordinates, 55, -1.303, -3.586
+SetTextureCoordinates, 56, -1.163, -3.654
+SetTextureCoordinates, 57, 0.803, -3.654
+SetTextureCoordinates, 58, -1.019, -3.712
+SetTextureCoordinates, 59, 0.658, -3.712
+SetTextureCoordinates, 60, -0.871, -3.761
+SetTextureCoordinates, 61, 0.511, -3.761
+SetTextureCoordinates, 62, -0.72, -3.801
+SetTextureCoordinates, 63, 0.36, -3.801
+SetTextureCoordinates, 64, -0.568, -3.831
+SetTextureCoordinates, 65, 0.207, -3.831
+SetTextureCoordinates, 66, -0.413, -3.85
+SetTextureCoordinates, 67, 0.053, -3.85
+SetTextureCoordinates, 68, -0.102, -3.86
+SetTextureCoordinates, 69, -0.258, -3.86
+SetTextureCoordinates, 70, -1.395, 1.582
+SetTextureCoordinates, 71, -2.608, 1.691
+SetTextureCoordinates, 72, -1.395, 1.691
+SetTextureCoordinates, 73, -2.608, -1.434
+SetTextureCoordinates, 74, -1.393, 1.582
+SetTextureCoordinates, 75, -1.356, 1.582
+SetTextureCoordinates, 76, -2.178, 0.126
+SetTextureCoordinates, 77, -2.254, -0.652
+SetTextureCoordinates, 78, -2.28, -1.434
+SetTextureCoordinates, 79, -2.276, -1.568
+SetTextureCoordinates, 80, -2.603, -1.589
+SetTextureCoordinates, 81, -2.263, -1.702
+SetTextureCoordinates, 82, -2.588, -1.744
+SetTextureCoordinates, 83, -2.241, -1.835
+SetTextureCoordinates, 84, -2.563, -1.898
+SetTextureCoordinates, 85, -2.211, -1.966
+SetTextureCoordinates, 86, -2.529, -2.05
+SetTextureCoordinates, 87, -2.173, -2.095
+SetTextureCoordinates, 88, -2.484, -2.199
+SetTextureCoordinates, 89, -2.126, -2.222
+SetTextureCoordinates, 90, -2.431, -2.345
+SetTextureCoordinates, 91, -2.072, -2.345
+SetTextureCoordinates, 92, -2.01, -2.464
+SetTextureCoordinates, 93, -2.368, -2.487
+SetTextureCoordinates, 94, -1.94, -2.579
+SetTextureCoordinates, 95, -2.296, -2.625
+SetTextureCoordinates, 96, -1.863, -2.69
+SetTextureCoordinates, 97, -2.215, -2.758
+SetTextureCoordinates, 98, -1.779, -2.795
+SetTextureCoordinates, 99, -2.126, -2.886
+SetTextureCoordinates, 100, -1.689, -2.895
+SetTextureCoordinates, 101, -2.029, -3.008
+SetTextureCoordinates, 102, -1.592, -2.988
+SetTextureCoordinates, 103, -1.489, -3.075
+SetTextureCoordinates, 104, -1.924, -3.123
+SetTextureCoordinates, 105, -1.381, -3.156
+SetTextureCoordinates, 106, -1.812, -3.231
+SetTextureCoordinates, 107, -1.269, -3.229
+SetTextureCoordinates, 108, -1.151, -3.295
+SetTextureCoordinates, 109, -1.694, -3.332
+SetTextureCoordinates, 110, -1.03, -3.354
+SetTextureCoordinates, 111, -1.569, -3.425
+SetTextureCoordinates, 112, -0.905, -3.404
+SetTextureCoordinates, 113, -0.778, -3.447
+SetTextureCoordinates, 114, -1.439, -3.51
+SetTextureCoordinates, 115, -0.647, -3.481
+SetTextureCoordinates, 116, -0.515, -3.507
+SetTextureCoordinates, 117, -0.382, -3.524
+SetTextureCoordinates, 118, -1.395, 1.527
+SetTextureCoordinates, 119, -2.248, 1.691
+SetTextureCoordinates, 120, -1.395, 1.691
+SetTextureCoordinates, 121, -2.248, 0.898
+SetTextureCoordinates, 122, -1.395, 1.425
+SetTextureCoordinates, 123, -1.395, 0.898
+SetTextureCoordinates, 124, -1.69, 0.898
+SetTextureCoordinates, 125, -1.476, 0.184
+SetTextureCoordinates, 126, 0.0, 0.029
+SetTextureCoordinates, 127, -1.375, 0.029
+SetTextureCoordinates, 128, 0.0, 0.184
+SetTextureCoordinates, 129, 0.0, -1.296
+SetTextureCoordinates, 130, -4.009, -1.452
+SetTextureCoordinates, 131, -4.239, -1.296
+SetTextureCoordinates, 132, 0.0, -1.452
+SetTextureCoordinates, 133, 0.0, -1.349
+SetTextureCoordinates, 134, -4.472, -1.505
+SetTextureCoordinates, 135, -4.705, -1.349
+SetTextureCoordinates, 136, 0.0, -1.505
+SetTextureCoordinates, 137, -2.608, 1.0
+SetTextureCoordinates, 138, -1.395, 9.202
+SetTextureCoordinates, 139, -1.395, 1.0
+SetTextureCoordinates, 140, -2.608, 9.202
+SetTextureCoordinates, 141, 0.0, -1.204
+SetTextureCoordinates, 142, -3.557, -1.36
+SetTextureCoordinates, 143, -3.781, -1.204
+SetTextureCoordinates, 144, 0.0, -1.36
+SetTextureCoordinates, 145, 0.0, -1.075
+SetTextureCoordinates, 146, -3.125, -1.23
+SetTextureCoordinates, 147, -3.338, -1.075
+SetTextureCoordinates, 148, 0.0, -1.23
+SetTextureCoordinates, 149, 0.0, -0.713
+SetTextureCoordinates, 150, -2.344, -0.868
+SetTextureCoordinates, 151, -2.527, -0.713
+SetTextureCoordinates, 152, 0.0, -0.868
+SetTextureCoordinates, 153, 0.0, 2.404
+SetTextureCoordinates, 154, 8.202, 2.367
+SetTextureCoordinates, 155, 0.0, 2.367
+SetTextureCoordinates, 156, 8.202, 2.404
+SetTextureCoordinates, 157, 0.0, 2.406
+SetTextureCoordinates, 158, 8.202, 2.406
+SetTextureCoordinates, 159, -2.009, -0.363
+SetTextureCoordinates, 160, 0.0, -0.518
+SetTextureCoordinates, 161, -1.858, -0.518
+SetTextureCoordinates, 162, 0.0, -0.363
+SetTextureCoordinates, 163, -2.172, -0.486
+SetTextureCoordinates, 164, 0.0, -0.642
+SetTextureCoordinates, 165, -2.009, -0.642
+SetTextureCoordinates, 166, 0.0, -0.486
+SetTextureCoordinates, 167, -8.202, 1.691
+SetTextureCoordinates, 168, -4.705, -1.434
+SetTextureCoordinates, 169, -8.202, 0.898
+SetTextureCoordinates, 170, 0.0, 1.691
+SetTextureCoordinates, 171, 0.0, -1.434
+SetTextureCoordinates, 172, -8.202, 2.404
+SetTextureCoordinates, 173, -6.562, -0.386
+SetTextureCoordinates, 174, -8.202, -0.386
+SetTextureCoordinates, 175, 0.0, -0.386
+SetTextureCoordinates, 176, 0.0, 2.404
+SetTextureCoordinates, 177, -1.718, -0.099
+SetTextureCoordinates, 178, 0.0, -0.255
+SetTextureCoordinates, 179, -1.591, -0.255
+SetTextureCoordinates, 180, 0.0, -0.099
+SetTextureCoordinates, 181, -1.375, 0.331
+SetTextureCoordinates, 182, 0.0, 0.176
+SetTextureCoordinates, 183, -1.287, 0.176
+SetTextureCoordinates, 184, 0.0, 0.331
+SetTextureCoordinates, 185, 0.0, 1.582
+SetTextureCoordinates, 186, 8.202, 1.691
+SetTextureCoordinates, 187, 8.202, 1.582
+SetTextureCoordinates, 188, 0.0, 1.691
+SetTextureCoordinates, 189, 0.0, -0.91
+SetTextureCoordinates, 190, -2.718, -1.066
+SetTextureCoordinates, 191, -2.918, -0.91
+SetTextureCoordinates, 192, 0.0, -1.066
+SetTextureCoordinates, 193, 0.0, -0.815
+SetTextureCoordinates, 194, -2.527, -0.971
+SetTextureCoordinates, 195, -2.718, -0.815
+SetTextureCoordinates, 196, 0.0, -0.971
+SetTextureCoordinates, 197, 0.0, 0.898
+SetTextureCoordinates, 198, 8.202, 1.481
+SetTextureCoordinates, 199, 8.202, 0.898
+SetTextureCoordinates, 200, 0.0, 1.481
+SetTextureCoordinates, 201, 6.562, -0.384
+SetTextureCoordinates, 202, 0.0, -0.384
+SetTextureCoordinates, 203, 8.202, -0.384
+SetTextureCoordinates, 204, 0.0, -1.255
+SetTextureCoordinates, 205, -3.781, -1.411
+SetTextureCoordinates, 206, -4.009, -1.255
+SetTextureCoordinates, 207, 0.0, -1.411
+SetTextureCoordinates, 208, 0.0, -0.997
+SetTextureCoordinates, 209, -2.918, -1.152
+SetTextureCoordinates, 210, -3.125, -0.997
+SetTextureCoordinates, 211, 0.0, -1.152
+SetTextureCoordinates, 212, 0.0, -0.603
+SetTextureCoordinates, 213, -2.172, -0.758
+SetTextureCoordinates, 214, -2.344, -0.603
+SetTextureCoordinates, 215, 0.0, -0.758
+SetTextureCoordinates, 216, 0.0, -1.327
+SetTextureCoordinates, 217, -4.239, -1.483
+SetTextureCoordinates, 218, -4.472, -1.327
+SetTextureCoordinates, 219, 0.0, -1.483
+SetTextureCoordinates, 220, 0.0, -1.144
+SetTextureCoordinates, 221, -3.338, -1.3
+SetTextureCoordinates, 222, -3.557, -1.144
+SetTextureCoordinates, 223, 0.0, -1.3
+SetTextureCoordinates, 224, -1.858, -0.234
+SetTextureCoordinates, 225, 0.0, -0.389
+SetTextureCoordinates, 226, -1.718, -0.389
+SetTextureCoordinates, 227, 0.0, -0.234
+SetTextureCoordinates, 228, -1.591, 0.04
+SetTextureCoordinates, 229, 0.0, -0.115
+SetTextureCoordinates, 230, -1.476, -0.115
+SetTextureCoordinates, 231, 0.0, 0.04
+SetTextureCoordinates, 232, 1.287, 0.14
+SetTextureCoordinates, 233, 0.0, -0.016
+SetTextureCoordinates, 234, 0.0, 0.14
+SetTextureCoordinates, 235, 1.214, -0.016
+SetTextureCoordinates, 236, 2.918, -1.319
+SetTextureCoordinates, 237, 0.0, -1.163
+SetTextureCoordinates, 238, 3.125, -1.163
+SetTextureCoordinates, 239, 0.0, -1.319
+SetTextureCoordinates, 240, 1.214, 0.286
+SetTextureCoordinates, 241, 0.0, 0.131
+SetTextureCoordinates, 242, 0.0, 0.286
+SetTextureCoordinates, 243, 1.155, 0.131
+SetTextureCoordinates, 244, 4.472, -1.516
+SetTextureCoordinates, 245, 0.0, -1.361
+SetTextureCoordinates, 246, 4.705, -1.361
+SetTextureCoordinates, 247, 0.0, -1.516
+SetTextureCoordinates, 248, 2.527, -1.177
+SetTextureCoordinates, 249, 0.0, -1.021
+SetTextureCoordinates, 250, 2.718, -1.021
+SetTextureCoordinates, 251, 0.0, -1.177
+SetTextureCoordinates, 252, 3.338, -1.424
+SetTextureCoordinates, 253, 0.0, -1.269
+SetTextureCoordinates, 254, 3.557, -1.269
+SetTextureCoordinates, 255, 0.0, -1.424
+SetTextureCoordinates, 256, -1.155, 0.789
+SetTextureCoordinates, 257, 0.0, 0.634
+SetTextureCoordinates, 258, -1.11, 0.634
+SetTextureCoordinates, 259, 0.0, 0.789
+SetTextureCoordinates, 260, -1.287, 0.482
+SetTextureCoordinates, 261, 0.0, 0.326
+SetTextureCoordinates, 262, -1.214, 0.326
+SetTextureCoordinates, 263, 0.0, 0.482
+SetTextureCoordinates, 264, 1.08, 0.432
+SetTextureCoordinates, 265, 0.0, 0.588
+SetTextureCoordinates, 266, 1.11, 0.588
+SetTextureCoordinates, 267, 0.0, 0.432
+SetTextureCoordinates, 268, 1.155, 0.436
+SetTextureCoordinates, 269, 0.0, 0.28
+SetTextureCoordinates, 270, 0.0, 0.436
+SetTextureCoordinates, 271, 1.11, 0.28
+SetTextureCoordinates, 272, -1.11, 0.945
+SetTextureCoordinates, 273, 0.0, 0.79
+SetTextureCoordinates, 274, -1.08, 0.79
+SetTextureCoordinates, 275, 0.0, 0.945
+SetTextureCoordinates, 276, 3.781, -1.491
+SetTextureCoordinates, 277, 0.0, -1.335
+SetTextureCoordinates, 278, 4.009, -1.335
+SetTextureCoordinates, 279, 0.0, -1.491
+SetTextureCoordinates, 280, 4.239, -1.518
+SetTextureCoordinates, 281, 0.0, -1.362
+SetTextureCoordinates, 282, 4.472, -1.362
+SetTextureCoordinates, 283, 0.0, -1.518
+SetTextureCoordinates, 284, -1.214, 0.635
+SetTextureCoordinates, 285, 0.0, 0.479
+SetTextureCoordinates, 286, -1.155, 0.479
+SetTextureCoordinates, 287, 0.0, 0.635
+SetTextureCoordinates, 288, 2.344, -1.093
+SetTextureCoordinates, 289, 0.0, -0.937
+SetTextureCoordinates, 290, 2.527, -0.937
+SetTextureCoordinates, 291, 0.0, -1.093
+SetTextureCoordinates, 292, 3.557, -1.462
+SetTextureCoordinates, 293, 0.0, -1.307
+SetTextureCoordinates, 294, 3.781, -1.307
+SetTextureCoordinates, 295, 0.0, -1.462
+SetTextureCoordinates, 296, 1.858, -0.522
+SetTextureCoordinates, 297, 0.0, -0.678
+SetTextureCoordinates, 298, 0.0, -0.522
+SetTextureCoordinates, 299, 1.718, -0.678
+SetTextureCoordinates, 300, 4.705, -1.434
+SetTextureCoordinates, 301, 8.202, 1.691
+SetTextureCoordinates, 302, 8.202, 0.898
+SetTextureCoordinates, 303, 0.0, 1.691
+SetTextureCoordinates, 304, 0.0, -1.434
+SetTextureCoordinates, 305, 1.395, 1.0
+SetTextureCoordinates, 306, 2.248, 9.202
+SetTextureCoordinates, 307, 2.248, 1.0
+SetTextureCoordinates, 308, 1.395, 9.202
+SetTextureCoordinates, 309, 1.591, -0.557
+SetTextureCoordinates, 310, 0.0, -0.401
+SetTextureCoordinates, 311, 1.718, -0.401
+SetTextureCoordinates, 312, 0.0, -0.557
+SetTextureCoordinates, 313, -1.08, 1.102
+SetTextureCoordinates, 314, 0.0, 0.946
+SetTextureCoordinates, 315, -1.065, 0.946
+SetTextureCoordinates, 316, 0.0, 1.102
+SetTextureCoordinates, 317, 1.065, 0.586
+SetTextureCoordinates, 318, 0.0, 0.742
+SetTextureCoordinates, 319, 1.08, 0.742
+SetTextureCoordinates, 320, 0.0, 0.586
+SetTextureCoordinates, 321, 2.172, -1.001
+SetTextureCoordinates, 322, 0.0, -0.845
+SetTextureCoordinates, 323, 2.344, -0.845
+SetTextureCoordinates, 324, 0.0, -1.001
+SetTextureCoordinates, 325, 1.375, -0.296
+SetTextureCoordinates, 326, 0.0, -0.141
+SetTextureCoordinates, 327, 1.476, -0.141
+SetTextureCoordinates, 328, 0.0, -0.296
+SetTextureCoordinates, 329, 1.375, -0.003
+SetTextureCoordinates, 330, 0.0, -0.158
+SetTextureCoordinates, 331, 0.0, -0.003
+SetTextureCoordinates, 332, 1.287, -0.158
+SetTextureCoordinates, 333, 2.009, -0.9
+SetTextureCoordinates, 334, 0.0, -0.745
+SetTextureCoordinates, 335, 2.172, -0.745
+SetTextureCoordinates, 336, 0.0, -0.9
+SetTextureCoordinates, 337, 0.258, 2.065
+SetTextureCoordinates, 338, 0.102, 1.0
+SetTextureCoordinates, 339, 0.102, 2.065
+SetTextureCoordinates, 340, 0.258, 1.0
+SetTextureCoordinates, 341, 2.718, -1.253
+SetTextureCoordinates, 342, 0.0, -1.097
+SetTextureCoordinates, 343, 2.918, -1.097
+SetTextureCoordinates, 344, 0.0, -1.253
+SetTextureCoordinates, 345, 3.125, -1.376
+SetTextureCoordinates, 346, 0.0, -1.221
+SetTextureCoordinates, 347, 3.338, -1.221
+SetTextureCoordinates, 348, 0.0, -1.376
+SetTextureCoordinates, 349, 1.591, -0.274
+SetTextureCoordinates, 350, 0.0, -0.429
+SetTextureCoordinates, 351, 0.0, -0.274
+SetTextureCoordinates, 352, 1.476, -0.429
+SetTextureCoordinates, 353, 4.009, -1.509
+SetTextureCoordinates, 354, 0.0, -1.354
+SetTextureCoordinates, 355, 4.239, -1.354
+SetTextureCoordinates, 356, 0.0, -1.509
+SetTextureCoordinates, 357, 1.858, -0.793
+SetTextureCoordinates, 358, 0.0, -0.637
+SetTextureCoordinates, 359, 2.009, -0.637
+SetTextureCoordinates, 360, 0.0, -0.793
+SetTextureCoordinates, 361, 0.0, 1.691
+SetTextureCoordinates, 362, -8.202, 1.527
+SetTextureCoordinates, 363, -8.202, 1.691
+SetTextureCoordinates, 364, -6.562, 1.527
+SetTextureCoordinates, 365, 0.0, 1.527
+SetTextureCoordinates, 366, -1.395, 9.202
+SetTextureCoordinates, 367, -1.69, 1.0
+SetTextureCoordinates, 368, -1.69, 9.202
+SetTextureCoordinates, 369, -1.395, 1.0
+SetTextureCoordinates, 370, -6.562, 1.425
+SetTextureCoordinates, 371, -8.202, 0.898
+SetTextureCoordinates, 372, -8.202, 1.425
+SetTextureCoordinates, 373, 0.0, 0.898
+SetTextureCoordinates, 374, 0.0, 1.425
+SetTextureCoordinates, 375, 2.608, 0.898
+SetTextureCoordinates, 376, 1.395, 1.691
+SetTextureCoordinates, 377, 2.608, 1.691
+SetTextureCoordinates, 378, 1.395, 1.582
+SetTextureCoordinates, 379, 1.393, 1.582
+SetTextureCoordinates, 380, 1.356, 1.582
+SetTextureCoordinates, 381, 1.395, 1.481
+SetTextureCoordinates, 382, 2.051, 0.898
+SetTextureCoordinates, 383, 1.395, 0.898
+SetTextureCoordinates, 384, 2.051, 9.202
+SetTextureCoordinates, 385, 1.395, 1.0
+SetTextureCoordinates, 386, 1.395, 9.202
+SetTextureCoordinates, 387, 2.051, 1.0
+SetTextureCoordinates, 388, -2.248, 7.768
+SetTextureCoordinates, 389, -2.243, 3.284
+SetTextureCoordinates, 390, -2.248, 3.565
+SetTextureCoordinates, 391, -1.69, 7.768
+SetTextureCoordinates, 392, -2.228, 3.005
+SetTextureCoordinates, 393, -2.203, 2.728
+SetTextureCoordinates, 394, -1.818, 6.377
+SetTextureCoordinates, 395, -2.168, 2.455
+SetTextureCoordinates, 396, -2.124, 2.186
+SetTextureCoordinates, 397, -2.07, 1.922
+SetTextureCoordinates, 398, -1.894, 4.974
+SetTextureCoordinates, 399, -2.007, 1.666
+SetTextureCoordinates, 400, -1.92, 3.565
+SetTextureCoordinates, 401, -1.935, 1.417
+SetTextureCoordinates, 402, 2.608, 7.768
+SetTextureCoordinates, 403, 2.178, 6.377
+SetTextureCoordinates, 404, 2.051, 7.768
+SetTextureCoordinates, 405, 2.254, 4.974
+SetTextureCoordinates, 406, 2.28, 3.565
+SetTextureCoordinates, 407, 2.296, 1.417
+SetTextureCoordinates, 408, 2.368, 1.666
+SetTextureCoordinates, 409, 2.431, 1.922
+SetTextureCoordinates, 410, 2.484, 2.186
+SetTextureCoordinates, 411, 2.529, 2.455
+SetTextureCoordinates, 412, 2.563, 2.728
+SetTextureCoordinates, 413, 2.588, 3.005
+SetTextureCoordinates, 414, 2.603, 3.284
+SetTextureCoordinates, 415, 2.608, 3.565
+SetTextureCoordinates, 416, -1.915, 3.322
+SetTextureCoordinates, 417, -1.855, 1.177
+SetTextureCoordinates, 418, -1.902, 3.081
+SetTextureCoordinates, 419, -1.881, 2.841
+SetTextureCoordinates, 420, -1.851, 2.605
+SetTextureCoordinates, 421, -1.766, 0.947
+SetTextureCoordinates, 422, -1.813, 2.372
+SetTextureCoordinates, 423, -1.766, 2.144
+SetTextureCoordinates, 424, -1.712, 1.922
+SetTextureCoordinates, 425, -1.668, 0.728
+SetTextureCoordinates, 426, -1.649, 1.707
+SetTextureCoordinates, 427, -1.564, 0.52
+SetTextureCoordinates, 428, -1.58, 1.5
+SetTextureCoordinates, 429, -1.503, 1.301
+SetTextureCoordinates, 430, -1.452, 0.325
+SetTextureCoordinates, 431, -1.419, 1.111
+SetTextureCoordinates, 432, -1.334, 0.143
+SetTextureCoordinates, 433, -1.328, 0.931
+SetTextureCoordinates, 434, -1.209, -0.025
+SetTextureCoordinates, 435, -1.231, 0.763
+SetTextureCoordinates, 436, -1.129, 0.605
+SetTextureCoordinates, 437, -1.078, -0.178
+SetTextureCoordinates, 438, -1.021, 0.46
+SetTextureCoordinates, 439, -0.943, -0.316
+SetTextureCoordinates, 440, -0.908, 0.328
+SetTextureCoordinates, 441, -0.803, -0.437
+SetTextureCoordinates, 442, -0.791, 0.209
+SetTextureCoordinates, 443, -0.658, -0.543
+SetTextureCoordinates, 444, -0.67, 0.103
+SetTextureCoordinates, 445, -0.545, 0.012
+SetTextureCoordinates, 446, -0.511, -0.631
+SetTextureCoordinates, 447, -0.417, -0.064
+SetTextureCoordinates, 448, -0.36, -0.702
+SetTextureCoordinates, 449, -0.287, -0.126
+SetTextureCoordinates, 450, -0.207, -0.756
+SetTextureCoordinates, 451, -0.155, -0.172
+SetTextureCoordinates, 452, -0.053, -0.792
+SetTextureCoordinates, 453, -0.021, -0.203
+SetTextureCoordinates, 454, 0.102, -0.81
+SetTextureCoordinates, 455, 0.113, -0.219
+SetTextureCoordinates, 456, 0.258, -0.81
+SetTextureCoordinates, 457, 0.247, -0.219
+SetTextureCoordinates, 458, 0.382, -0.203
+SetTextureCoordinates, 459, 0.413, -0.792
+SetTextureCoordinates, 460, 0.515, -0.172
+SetTextureCoordinates, 461, 0.568, -0.756
+SetTextureCoordinates, 462, 0.647, -0.126
+SetTextureCoordinates, 463, 0.72, -0.702
+SetTextureCoordinates, 464, 0.778, -0.064
+SetTextureCoordinates, 465, 0.871, -0.631
+SetTextureCoordinates, 466, 0.905, 0.012
+SetTextureCoordinates, 467, 1.019, -0.543
+SetTextureCoordinates, 468, 1.03, 0.103
+SetTextureCoordinates, 469, 1.163, -0.437
+SetTextureCoordinates, 470, 1.151, 0.209
+SetTextureCoordinates, 471, 1.269, 0.328
+SetTextureCoordinates, 472, 1.303, -0.316
+SetTextureCoordinates, 473, 1.381, 0.46
+SetTextureCoordinates, 474, 1.439, -0.178
+SetTextureCoordinates, 475, 1.489, 0.605
+SetTextureCoordinates, 476, 1.569, -0.025
+SetTextureCoordinates, 477, 1.592, 0.763
+SetTextureCoordinates, 478, 1.694, 0.143
+SetTextureCoordinates, 479, 1.689, 0.931
+SetTextureCoordinates, 480, 1.779, 1.111
+SetTextureCoordinates, 481, 1.812, 0.325
+SetTextureCoordinates, 482, 1.863, 1.301
+SetTextureCoordinates, 483, 1.924, 0.52
+SetTextureCoordinates, 484, 1.94, 1.5
+SetTextureCoordinates, 485, 2.029, 0.728
+SetTextureCoordinates, 486, 2.01, 1.707
+SetTextureCoordinates, 487, 2.072, 1.922
+SetTextureCoordinates, 488, 2.126, 0.947
+SetTextureCoordinates, 489, 2.126, 2.144
+SetTextureCoordinates, 490, 2.215, 1.177
+SetTextureCoordinates, 491, 2.173, 2.372
+SetTextureCoordinates, 492, 2.211, 2.605
+SetTextureCoordinates, 493, 2.241, 2.841
+SetTextureCoordinates, 494, 2.263, 3.081
+SetTextureCoordinates, 495, 2.276, 3.322
+
+;Jeminie SketchUp to CSV
+CreateMeshBuilder
+AddVertex,2.29, 5.623, 0.0, 0.801, -0.598, 0.0
+AddVertex,2.162, 5.784, -4.059, 0.772, -0.635, 0.0
+AddVertex,2.29, 5.623, -4.3, 0.812, -0.584, 0.0
+AddVertex,2.162, 5.784, 0.0, 0.761, -0.648, 0.0
+AddVertex,2.925, 3.709, 0.0, 0.999, -0.032, 0.0
+AddVertex,2.919, 3.914, -6.863, 0.999, -0.044, 0.0
+AddVertex,2.925, 3.709, -7.17, 0.999, -0.032, 0.0
+AddVertex,2.919, 3.914, 0.0, 0.998, -0.064, 0.0
+AddVertex,2.024, 5.935, -3.831, 0.73, -0.684, 0.0
+AddVertex,2.024, 5.935, 0.0, 0.718, -0.696, 0.0
+AddVertex,1.721, 6.211, 0.0, 0.623, -0.782, 0.0
+AddVertex,1.556, 6.334, -3.234, 0.584, -0.812, 0.0
+AddVertex,1.721, 6.211, -3.418, 0.635, -0.772, 0.0
+AddVertex,1.556, 6.334, 0.0, 0.572, -0.82, 0.0
+AddVertex,2.866, 4.321, 0.0, 0.982, -0.191, 0.0
+AddVertex,2.821, 4.521, -5.953, 0.972, -0.235, 0.0
+AddVertex,2.866, 4.321, -6.253, 0.985, -0.172, 0.0
+AddVertex,2.821, 4.521, 0.0, 0.967, -0.254, 0.0
+AddVertex,1.877, 6.078, -3.617, 0.684, -0.729, 0.0
+AddVertex,1.877, 6.078, 0.0, 0.672, -0.74, 0.0
+AddVertex,1.021, 6.635, 0.0, 0.405, -0.914, 0.0
+AddVertex,1.206, 6.546, -2.915, 0.473, -0.881, 0.0
+AddVertex,1.206, 6.546, 0.0, 0.463, -0.887, 0.0
+AddVertex,1.021, 6.635, -2.781, 0.415, -0.91, 0.0
+AddVertex,0.831, 6.712, 0.0, 0.345, -0.938, 0.0
+AddVertex,0.831, 6.712, -2.666, 0.354, -0.935, 0.0
+AddVertex,2.762, 4.718, 0.0, 0.949, -0.315, 0.0
+AddVertex,2.692, 4.91, -5.369, 0.934, -0.357, 0.0
+AddVertex,2.762, 4.718, -5.658, 0.955, -0.297, 0.0
+AddVertex,2.692, 4.91, 0.0, 0.927, -0.375, 0.0
+AddVertex,1.384, 6.446, -3.066, 0.53, -0.848, 0.0
+AddVertex,1.384, 6.446, 0.0, 0.518, -0.855, 0.0
+AddVertex,2.77, 1.332, 0.0, 0.991, 0.13, 0.0
+AddVertex,2.887, 2.518, -8.957, 0.996, 0.086, 0.0
+AddVertex,2.77, 1.332, -10.736, 0.989, 0.15, 0.0
+AddVertex,2.887, 2.518, 0.0, 0.998, 0.065, 0.0
+AddVertex,0.636, 6.777, 0.0, 0.285, -0.959, 0.0
+AddVertex,0.636, 6.777, -2.569, 0.292, -0.956, 0.0
+AddVertex,2.514, 5.279, 0.0, 0.871, -0.491, 0.0
+AddVertex,2.407, 5.455, -4.552, 0.848, -0.53, 0.0
+AddVertex,2.514, 5.279, -4.815, 0.88, -0.474, 0.0
+AddVertex,2.407, 5.455, 0.0, 0.838, -0.546, 0.0
+AddVertex,0.236, 6.868, 0.0, 0.16, -0.987, 0.0
+AddVertex,0.437, 6.829, -2.491, 0.229, -0.973, 0.0
+AddVertex,0.437, 6.829, 0.0, 0.223, -0.975, 0.0
+AddVertex,0.236, 6.868, -2.432, 0.164, -0.986, 0.0
+AddVertex,2.887, 2.518, 0.0, 0.998, 0.065, 0.0
+AddVertex,2.925, 3.709, -7.17, 0.999, 0.033, 0.0
+AddVertex,2.887, 2.518, -8.957, 0.996, 0.086, 0.0
+AddVertex,2.925, 3.709, 0.0, 0.999, 0.033, 0.0
+AddVertex,2.576, 0.156, 0.0, 0.987, 0.163, 0.0
+AddVertex,2.576, 0.156, -12.5, 0.987, 0.163, 0.0
+AddVertex,2.609, 5.098, 0.0, 0.901, -0.434, 0.0
+AddVertex,2.609, 5.098, -5.088, 0.909, -0.417, 0.0
+AddVertex,2.899, 4.118, -6.557, 0.994, -0.108, 0.0
+AddVertex,2.899, 4.118, 0.0, 0.992, -0.128, 0.0
+AddVertex,-3.312, 4.718, -5.658, -0.955, -0.297, 0.0
+AddVertex,-3.37, 4.521, 0.0, -0.967, -0.254, 0.0
+AddVertex,-3.37, 4.521, -5.953, -0.972, -0.235, 0.0
+AddVertex,-3.312, 4.718, 0.0, -0.949, -0.315, 0.0
+AddVertex,-0.785, 6.868, 0.0, -0.16, -0.987, 0.0
+AddVertex,-0.582, 6.894, -2.393, -0.099, -0.995, 0.0
+AddVertex,-0.582, 6.894, 0.0, -0.096, -0.995, 0.0
+AddVertex,-0.785, 6.868, -2.432, -0.164, -0.986, 0.0
+AddVertex,0.033, 6.894, 0.0, 0.096, -0.995, 0.0
+AddVertex,0.033, 6.894, -2.393, 0.099, -0.995, 0.0
+AddVertex,-3.158, 5.098, -5.088, -0.909, -0.417, 0.0
+AddVertex,-3.241, 4.91, 0.0, -0.927, -0.375, 0.0
+AddVertex,-3.241, 4.91, -5.369, -0.934, -0.357, 0.0
+AddVertex,-3.158, 5.098, 0.0, -0.901, -0.434, 0.0
+AddVertex,-2.839, 5.623, -4.3, -0.812, -0.584, 0.0
+AddVertex,-2.956, 5.455, 0.0, -0.838, -0.546, 0.0
+AddVertex,-2.956, 5.455, -4.552, -0.848, -0.53, 0.0
+AddVertex,-2.839, 5.623, 0.0, -0.801, -0.598, 0.0
+AddVertex,-1.57, 6.635, 0.0, -0.405, -0.914, 0.0
+AddVertex,-1.755, 6.546, -2.915, -0.473, -0.881, 0.0
+AddVertex,-1.57, 6.635, -2.781, -0.415, -0.91, 0.0
+AddVertex,-1.755, 6.546, 0.0, -0.463, -0.887, 0.0
+AddVertex,-3.448, 4.118, -6.557, -0.994, -0.108, 0.0
+AddVertex,-3.468, 3.914, 0.0, -0.998, -0.064, 0.0
+AddVertex,-3.468, 3.914, -6.863, -0.999, -0.044, 0.0
+AddVertex,-3.448, 4.118, 0.0, -0.992, -0.128, 0.0
+AddVertex,-3.063, 5.279, 0.0, -0.871, -0.491, 0.0
+AddVertex,-3.063, 5.279, -4.815, -0.88, -0.474, 0.0
+AddVertex,-0.172, 6.908, 0.0, 0.032, -0.999, 0.0
+AddVertex,-0.172, 6.908, -2.373, 0.033, -0.999, 0.0
+AddVertex,-1.38, 6.712, 0.0, -0.345, -0.938, 0.0
+AddVertex,-1.185, 6.777, -2.569, -0.292, -0.956, 0.0
+AddVertex,-1.185, 6.777, 0.0, -0.285, -0.959, 0.0
+AddVertex,-1.38, 6.712, -2.666, -0.354, -0.935, 0.0
+AddVertex,-2.711, 5.784, -4.059, -0.772, -0.635, 0.0
+AddVertex,-2.711, 5.784, 0.0, -0.761, -0.648, 0.0
+AddVertex,-2.573, 5.935, 0.0, -0.718, -0.696, 0.0
+AddVertex,-2.426, 6.078, -3.617, -0.684, -0.729, 0.0
+AddVertex,-2.426, 6.078, 0.0, -0.672, -0.74, 0.0
+AddVertex,-2.573, 5.935, -3.831, -0.73, -0.684, 0.0
+AddVertex,-2.105, 6.334, 0.0, -0.572, -0.82, 0.0
+AddVertex,-1.933, 6.446, -3.066, -0.53, -0.848, 0.0
+AddVertex,-1.933, 6.446, 0.0, -0.518, -0.855, 0.0
+AddVertex,-2.105, 6.334, -3.234, -0.584, -0.812, 0.0
+AddVertex,-3.436, 2.518, -8.957, -0.996, 0.086, 0.0
+AddVertex,-3.319, 1.332, 0.0, -0.991, 0.13, 0.0
+AddVertex,-3.319, 1.332, -10.736, -0.989, 0.15, 0.0
+AddVertex,-3.436, 2.518, 0.0, -0.998, 0.065, 0.0
+AddVertex,-3.125, 0.156, 0.0, -0.987, 0.163, 0.0
+AddVertex,-3.125, 0.156, -12.5, -0.987, 0.163, 0.0
+AddVertex,-0.987, 6.829, 0.0, -0.223, -0.975, 0.0
+AddVertex,-0.987, 6.829, -2.491, -0.229, -0.973, 0.0
+AddVertex,-0.377, 6.908, 0.0, -0.032, -0.999, 0.0
+AddVertex,-0.377, 6.908, -2.373, -0.033, -0.999, 0.0
+AddVertex,-2.27, 6.211, -3.418, -0.635, -0.772, 0.0
+AddVertex,-2.27, 6.211, 0.0, -0.623, -0.782, 0.0
+AddVertex,-3.416, 4.321, 0.0, -0.982, -0.191, 0.0
+AddVertex,-3.416, 4.321, -6.253, -0.985, -0.172, 0.0
+AddVertex,-3.475, 3.709, 0.0, -0.999, -0.032, 0.0
+AddVertex,-3.475, 3.709, -7.17, -0.999, -0.032, 0.0
+AddVertex,-3.475, 3.709, -7.17, -0.999, 0.033, 0.0
+AddVertex,-3.475, 3.709, 0.0, -0.999, 0.033, 0.0
+AddFace, 1, 2, 0
+AddFace, 0, 3, 1
+AddFace, 5, 6, 4
+AddFace, 4, 7, 5
+AddFace, 8, 1, 3
+AddFace, 3, 9, 8
+AddFace, 11, 12, 10
+AddFace, 10, 13, 11
+AddFace, 15, 16, 14
+AddFace, 14, 17, 15
+AddFace, 18, 19, 10
+AddFace, 10, 12, 18
+AddFace, 21, 22, 20
+AddFace, 20, 23, 21
+AddFace, 23, 20, 24
+AddFace, 24, 25, 23
+AddFace, 27, 28, 26
+AddFace, 26, 29, 27
+AddFace, 30, 31, 22
+AddFace, 22, 21, 30
+AddFace, 33, 34, 32
+AddFace, 32, 35, 33
+AddFace, 25, 24, 36
+AddFace, 36, 37, 25
+AddFace, 39, 40, 38
+AddFace, 38, 41, 39
+AddFace, 43, 44, 42
+AddFace, 42, 45, 43
+AddFace, 28, 15, 17
+AddFace, 17, 26, 28
+AddFace, 47, 48, 46
+AddFace, 46, 49, 47
+AddFace, 11, 13, 31
+AddFace, 31, 30, 11
+AddFace, 43, 37, 36
+AddFace, 36, 44, 43
+AddFace, 34, 51, 50
+AddFace, 50, 32, 34
+AddFace, 40, 53, 52
+AddFace, 52, 38, 40
+AddFace, 8, 9, 19
+AddFace, 19, 18, 8
+AddFace, 53, 27, 29
+AddFace, 29, 52, 53
+AddFace, 54, 5, 7
+AddFace, 7, 55, 54
+AddFace, 16, 54, 55
+AddFace, 55, 14, 16
+AddFace, 2, 39, 41
+AddFace, 41, 0, 2
+AddFace, 57, 58, 56
+AddFace, 56, 59, 57
+AddFace, 61, 62, 60
+AddFace, 60, 63, 61
+AddFace, 45, 42, 64
+AddFace, 64, 65, 45
+AddFace, 67, 68, 66
+AddFace, 66, 69, 67
+AddFace, 59, 56, 68
+AddFace, 68, 67, 59
+AddFace, 71, 72, 70
+AddFace, 70, 73, 71
+AddFace, 75, 76, 74
+AddFace, 74, 77, 75
+AddFace, 79, 80, 78
+AddFace, 78, 81, 79
+AddFace, 82, 83, 72
+AddFace, 72, 71, 82
+AddFace, 65, 64, 84
+AddFace, 84, 85, 65
+AddFace, 87, 88, 86
+AddFace, 86, 89, 87
+AddFace, 73, 70, 90
+AddFace, 90, 91, 73
+AddFace, 93, 94, 92
+AddFace, 92, 95, 93
+AddFace, 97, 98, 96
+AddFace, 96, 99, 97
+AddFace, 101, 102, 100
+AddFace, 100, 103, 101
+AddFace, 104, 105, 102
+AddFace, 102, 101, 104
+AddFace, 89, 86, 74
+AddFace, 74, 76, 89
+AddFace, 63, 60, 106
+AddFace, 106, 107, 63
+AddFace, 85, 84, 108
+AddFace, 108, 109, 85
+AddFace, 97, 75, 77
+AddFace, 77, 98, 97
+AddFace, 110, 111, 94
+AddFace, 94, 93, 110
+AddFace, 91, 90, 95
+AddFace, 95, 92, 91
+AddFace, 112, 113, 58
+AddFace, 58, 57, 112
+AddFace, 81, 78, 113
+AddFace, 113, 112, 81
+AddFace, 110, 99, 96
+AddFace, 96, 111, 110
+AddFace, 114, 115, 80
+AddFace, 80, 79, 114
+AddFace, 109, 108, 62
+AddFace, 62, 61, 109
+AddFace, 103, 100, 116
+AddFace, 116, 117, 103
+AddFace, 69, 66, 83
+AddFace, 83, 82, 69
+AddFace, 107, 106, 88
+AddFace, 88, 87, 107
+LoadTexture, 0011-concrete-bare-clean-texture-seamless_tone.bmp
+SetColor, 255, 255, 255, 255
+SetTextureCoordinates, 0, 0.0, 2.125
+SetTextureCoordinates, 1, -0.328, 2.157
+SetTextureCoordinates, 2, -0.347, 2.125
+SetTextureCoordinates, 3, 0.0, 2.157
+SetTextureCoordinates, 4, 0.0, 1.742
+SetTextureCoordinates, 5, -0.555, 1.783
+SetTextureCoordinates, 6, -0.579, 1.742
+SetTextureCoordinates, 7, 0.0, 1.783
+SetTextureCoordinates, 8, -0.31, 2.187
+SetTextureCoordinates, 9, 0.0, 2.187
+SetTextureCoordinates, 10, 0.0, 2.242
+SetTextureCoordinates, 11, -0.261, 2.267
+SetTextureCoordinates, 12, -0.276, 2.242
+SetTextureCoordinates, 13, 0.0, 2.267
+SetTextureCoordinates, 14, 0.0, 1.864
+SetTextureCoordinates, 15, -0.481, 1.904
+SetTextureCoordinates, 16, -0.505, 1.864
+SetTextureCoordinates, 17, 0.0, 1.904
+SetTextureCoordinates, 18, -0.292, 2.216
+SetTextureCoordinates, 19, 0.0, 2.216
+SetTextureCoordinates, 20, 0.0, 2.327
+SetTextureCoordinates, 21, -0.236, 2.309
+SetTextureCoordinates, 22, 0.0, 2.309
+SetTextureCoordinates, 23, -0.225, 2.327
+SetTextureCoordinates, 24, 0.0, 2.342
+SetTextureCoordinates, 25, -0.215, 2.342
+SetTextureCoordinates, 26, 0.0, 1.944
+SetTextureCoordinates, 27, -0.434, 1.982
+SetTextureCoordinates, 28, -0.457, 1.944
+SetTextureCoordinates, 29, 0.0, 1.982
+SetTextureCoordinates, 30, -0.248, 2.289
+SetTextureCoordinates, 31, 0.0, 2.289
+SetTextureCoordinates, 32, 0.0, 0.647
+SetTextureCoordinates, 33, -0.724, 0.551
+SetTextureCoordinates, 34, -0.867, 0.647
+SetTextureCoordinates, 35, 0.0, 0.551
+SetTextureCoordinates, 36, 0.0, 2.355
+SetTextureCoordinates, 37, -0.208, 2.355
+SetTextureCoordinates, 38, 0.0, 2.056
+SetTextureCoordinates, 39, -0.368, 2.091
+SetTextureCoordinates, 40, -0.389, 2.056
+SetTextureCoordinates, 41, 0.0, 2.091
+SetTextureCoordinates, 42, 0.0, 2.374
+SetTextureCoordinates, 43, -0.201, 2.366
+SetTextureCoordinates, 44, 0.0, 2.366
+SetTextureCoordinates, 45, -0.197, 2.374
+SetTextureCoordinates, 46, 0.0, 0.478
+SetTextureCoordinates, 47, -0.579, 0.239
+SetTextureCoordinates, 48, -0.724, 0.478
+SetTextureCoordinates, 49, 0.0, 0.239
+SetTextureCoordinates, 50, 0.0, 0.885
+SetTextureCoordinates, 51, -1.01, 0.885
+SetTextureCoordinates, 52, 0.0, 2.02
+SetTextureCoordinates, 53, -0.411, 2.02
+SetTextureCoordinates, 54, -0.53, 1.824
+SetTextureCoordinates, 55, 0.0, 1.824
+SetTextureCoordinates, 56, -0.457, 1.944
+SetTextureCoordinates, 57, 0.0, 1.904
+SetTextureCoordinates, 58, -0.481, 1.904
+SetTextureCoordinates, 59, 0.0, 1.944
+SetTextureCoordinates, 60, 0.0, 2.374
+SetTextureCoordinates, 61, -0.193, 2.379
+SetTextureCoordinates, 62, 0.0, 2.379
+SetTextureCoordinates, 63, -0.197, 2.374
+SetTextureCoordinates, 64, 0.0, 2.379
+SetTextureCoordinates, 65, -0.193, 2.379
+SetTextureCoordinates, 66, -0.411, 2.02
+SetTextureCoordinates, 67, 0.0, 1.982
+SetTextureCoordinates, 68, -0.434, 1.982
+SetTextureCoordinates, 69, 0.0, 2.02
+SetTextureCoordinates, 70, -0.347, 2.125
+SetTextureCoordinates, 71, 0.0, 2.091
+SetTextureCoordinates, 72, -0.368, 2.091
+SetTextureCoordinates, 73, 0.0, 2.125
+SetTextureCoordinates, 74, 0.0, 2.327
+SetTextureCoordinates, 75, -0.236, 2.309
+SetTextureCoordinates, 76, -0.225, 2.327
+SetTextureCoordinates, 77, 0.0, 2.309
+SetTextureCoordinates, 78, -0.53, 1.824
+SetTextureCoordinates, 79, 0.0, 1.783
+SetTextureCoordinates, 80, -0.555, 1.783
+SetTextureCoordinates, 81, 0.0, 1.824
+SetTextureCoordinates, 82, 0.0, 2.056
+SetTextureCoordinates, 83, -0.389, 2.056
+SetTextureCoordinates, 84, 0.0, 2.382
+SetTextureCoordinates, 85, -0.192, 2.382
+SetTextureCoordinates, 86, 0.0, 2.342
+SetTextureCoordinates, 87, -0.208, 2.355
+SetTextureCoordinates, 88, 0.0, 2.355
+SetTextureCoordinates, 89, -0.215, 2.342
+SetTextureCoordinates, 90, -0.328, 2.157
+SetTextureCoordinates, 91, 0.0, 2.157
+SetTextureCoordinates, 92, 0.0, 2.187
+SetTextureCoordinates, 93, -0.292, 2.216
+SetTextureCoordinates, 94, 0.0, 2.216
+SetTextureCoordinates, 95, -0.31, 2.187
+SetTextureCoordinates, 96, 0.0, 2.267
+SetTextureCoordinates, 97, -0.248, 2.289
+SetTextureCoordinates, 98, 0.0, 2.289
+SetTextureCoordinates, 99, -0.261, 2.267
+SetTextureCoordinates, 100, -0.724, 1.504
+SetTextureCoordinates, 101, 0.0, 1.266
+SetTextureCoordinates, 102, -0.867, 1.266
+SetTextureCoordinates, 103, 0.0, 1.504
+SetTextureCoordinates, 104, 0.0, 1.031
+SetTextureCoordinates, 105, -1.01, 1.031
+SetTextureCoordinates, 106, 0.0, 2.366
+SetTextureCoordinates, 107, -0.201, 2.366
+SetTextureCoordinates, 108, 0.0, 2.382
+SetTextureCoordinates, 109, -0.192, 2.382
+SetTextureCoordinates, 110, -0.276, 2.242
+SetTextureCoordinates, 111, 0.0, 2.242
+SetTextureCoordinates, 112, 0.0, 1.864
+SetTextureCoordinates, 113, -0.505, 1.864
+SetTextureCoordinates, 114, 0.0, 1.742
+SetTextureCoordinates, 115, -0.579, 1.742
+SetTextureCoordinates, 116, -0.579, 1.742
+SetTextureCoordinates, 117, 0.0, 1.742

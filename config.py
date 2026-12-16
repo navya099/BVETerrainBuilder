@@ -56,3 +56,8 @@ BRIDGE_FOOTING_EMBED_M = 1.0
 # 기본 교량 템플릿 (저장소에 포함된 OpenBVE PSC 거더교 단선 CSV 객체, 텍스처는 같은 폴더)
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 DEFAULT_BRIDGE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_single.csv")
+# 터널 갱문 템플릿 (시점 / 좌우 반전된 종점용)
+DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start.csv")
+DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")
+PORTAL_DEFAULT_COVER_M = 1.0
+PORTAL_SLOPE_REACH_M = 400.0  # 갱문에서 이 거리 안의 세그먼트만 갱구부 사면 클리핑 검사

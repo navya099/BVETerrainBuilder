@@ -1,0 +1,387 @@
+"""터널 갱문 생성: 갱구부 CSV 객체 배치 + 갱구부 사면(압성토 / 절토)
+
+템플릿 (OpenBVE CSV 객체, x=오른쪽 y=위 z=진행, 원점 = 궤도 중심 레일면)
+- z = 0 이 터널 시점 갱구면, 갱문(경사형 후드)은 z < 0 쪽(터널 밖)으로 hood_length 만큼 나옴
+- 시점은 갱구부.csv, 종점은 좌우가 반전된 갱구부M.csv 를 180° 돌려 배치
+- 템플릿에 들어 있는 지형(사면) 덩어리는 완전히 제거
+  (grass 텍스처 또는 폭이 ±15 m 를 넘는 메쉬)
+
+갱구부 사면 (설정 slope_ratio, 기본 1:1.5 = 템플릿 값)
+- 경사형 갱문의 테두리는 갱문 끝(toe)을 지나는 1:n 평면 위에 있습니다.
+  그 평면이 노반 끝 높이와 만나는 측점(힌지)에서 본선 토공이 끝나고,
+  평면은 갱구면 위 토피(cover)를 확보하는 높이(꼭대기 선)까지 올라갑니다.
+  평면 중 갱문 단면 안쪽(갱문 테두리 아래)은 비워 둡니다.
+- 평면 좌/우 끝선과 꼭대기 선에서 바깥으로 지반 단면을 따라 절토/성토 사면
+  (좌 옆 → 좌 1/4 원 → 꼭대기 → 우 1/4 원 → 우 옆, 교대 원추형 사면과 같은 계산)
+  힌지 단면(옆 방향 첫 단면)은 토공 표준횡단으로 계산해 토공 사면 끝 단면과 맞춤
+- 지형은 사면 끝 선으로 둘러싼 범위를 깎음
+
+트랙 좌표 z 는 노반 중심 표고이고 레일면은 그보다 config.RAIL_TO_FORMATION_M 위입니다.
+"""
+import logging
+import math
+import os
+from dataclasses import dataclass, replace
+
+import numpy as np
+from shapely import Polygon
+
+import config
+from corridor.abutment_cone import _ray_ground
+from corridor.cross_section import _first_hit, _ground_at, benched_profile
+from corridor.track_corridor import slope_grid_mesh
+from structure.bridge import TrackPath, _place
+from structure.csv_object import MeshPart, load_csv_object
+
+_TERRAIN_HALF_WIDTH_M = 15.0  # 이보다 넓은 템플릿 메쉬는 지형(사면)으로 보고 제거
+_SIDE_STEP_M = 1.0            # 평면 끝선을 따라 옆 사면 단면 간격
+_TOP_STEP_M = 2.0             # 꼭대기 선을 따라 단면 간격
+_ARC_STEPS = 6                # 1/4 원 분할 수
+_FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
+
+
+@dataclass(frozen=True)
+class PortalSpec:
+    """갱문 생성 설정 (템플릿 경로가 비어 있으면 만들지 않음)"""
+    start_template: str = ""
+    end_template: str = ""
+    cover: float = config.PORTAL_DEFAULT_COVER_M  # 갱구면에서 갱문 꼭대기 위 최소 토피 (m)
+    slope_ratio: float = 1.5  # 갱구부 사면 기울기 1:n (절토/성토 공통, 템플릿 값)
+
+    @property
+    def enabled(self):
+        return bool(self.start_template and self.end_template)
+
+    def validate(self):
+        for name in ("cover", "slope_ratio"):
+            v = getattr(self, name)
+            if not math.isfinite(v) or v < 0 or (name == "slope_ratio" and v == 0):
+                raise ValueError(f"갱문 {name} 값이 올바르지 않습니다: {v}")
+        if self.enabled:
+            for path in (self.start_template, self.end_template):
+                if not os.path.isfile(path):
+                    raise ValueError(f"갱문 템플릿 파일이 없습니다: {path}")
+        return self
+
+    def describe(self):
+        if not self.enabled:
+            return "갱문 생성 안 함"
+        return f"갱문 토피 {self.cover:g} m, 갱구부 사면 1:{self.slope_ratio:g}"
+
+
+def _upper_hull(points):
+    """(x, y) 점들의 위쪽 볼록 껍질 (x 오름차순)"""
+    top = {}
+    for x, y in points:  # 같은 x 는 가장 높은 점만 (np.interp 용 x 오름차순)
+        k = round(float(x), 4)
+        top[k] = max(top.get(k, -np.inf), float(y))
+    pts = sorted(top.items())
+    hull = []
+    for p in pts:
+        while len(hull) >= 2:
+            (ax, ay), (bx, by) = hull[-2], hull[-1]
+            if (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax) >= 0:
+                hull.pop()
+            else:
+                break
+        hull.append(p)
+    return np.array(hull)
+
+
+class PortalTemplate:
+    """지형 덩어리를 뺀 갱문 템플릿과 배치에 필요한 치수"""
+
+    def __init__(self, parts, source_dir="", name=""):
+        self.source_dir = source_dir
+        self.parts, dropped = [], []
+        for p in parts:
+            wide = np.abs(p.vertices[:, 0]).max() > _TERRAIN_HALF_WIDTH_M
+            if "grass" in (p.texture or "").lower() or wide:
+                dropped.append(p)
+            else:
+                self.parts.append(p)
+        if dropped:
+            logging.info(f"갱문 템플릿 {name}: 지형(사면) 메쉬 {len(dropped)}개 제거 "
+                         f"({', '.join(str(p.texture or p.color) for p in dropped)})")
+        if not self.parts:
+            raise ValueError(f"갱문 템플릿에 갱문 메쉬가 없습니다: {name}")
+        v = np.vstack([p.vertices for p in self.parts])
+        self.hood_length = float(max(0.0, -v[:, 2].min()))
+        self.top = float(v[:, 1].max())
+        toe = v[:, 2] < v[:, 2].min() + 0.01
+        self.toe_y = float(v[toe, 1].max())
+        self.x_left, self.x_right = float(v[:, 0].min()), float(v[:, 0].max())
+        # 갱문 바깥 윤곽 (갱구면 쪽 완전한 단면의 위쪽 껍질)
+        ring = v[v[:, 2] > v[:, 2].max() - 0.01]
+        self.outline = _upper_hull(ring[:, :2] if len(ring) >= 3 else v[:, :2])
+
+    def top_at(self, x):
+        """갱문 바깥 윤곽의 높이 (레일면 기준), 갱문 폭 밖은 nan (끝 1 mm 는 허용)"""
+        ox = self.outline[:, 0]
+        x = np.asarray(x, dtype=np.float64)
+        y = np.interp(np.clip(x, ox[0], ox[-1]), ox, self.outline[:, 1])
+        return np.where((x < ox[0] - 1e-3) | (x > ox[-1] + 1e-3), np.nan, y)
+
+    @classmethod
+    def load(cls, path):
+        parts = load_csv_object(path)
+        if not parts:
+            raise ValueError(f"갱문 템플릿에 메쉬가 없습니다: {path}")
+        return cls(parts, os.path.dirname(os.path.abspath(path)), os.path.basename(path))
+
+    def texture_files(self):
+        names = {p.texture for p in self.parts if p.texture}
+        return sorted(os.path.join(self.source_dir, n) for n in names)
+
+
+@dataclass(frozen=True)
+class Portal:
+    tunnel: str
+    station: float  # 갱구면 측점
+    sign: int       # +1 = 시점(터널이 진행 방향 앞), -1 = 종점
+
+
+class PortalBuilder:
+    """터널 목록 → 갱문 배치와 갱구부 사면"""
+
+    def __init__(self, spec, start_template, end_template, path, structure_list, section,
+                 formation_half_width=4.0):
+        self.spec = spec
+        self.templates = {1: start_template, -1: end_template}
+        self.path = path
+        self.height = config.RAIL_TO_FORMATION_M
+        self.section = section
+        self.slope_spec = replace(section, cut_ratio=spec.slope_ratio, fill_ratio=spec.slope_ratio,
+                                  bench_width=0.0, ditch=False)
+        self.half_width = float(formation_half_width)
+        # 노반 끝 높이 (레일면 기준): 힌지 선은 이 높이
+        self.edge_y = -self.height + self.half_width * section.formation_slope / 100.0
+        lo, hi = path.s[0], path.s[-1]
+        self.portals = []
+        for name, s, e in structure_list.get("tunnel", []):
+            s, e = float(s), float(e)
+            if lo < s < hi:
+                self.portals.append(Portal(name, s, 1))
+            if lo < e < hi:
+                self.portals.append(Portal(name, e, -1))
+
+    # ── 치수 ──
+    def face_distance(self, sign):
+        """힌지(토공 끝) ~ 갱구면 거리: 갱문 끝을 지나는 1:n 평면이 노반 끝 높이와 만나는 곳"""
+        t = self.templates[sign]
+        return t.hood_length + max(0.0, t.toe_y - self.edge_y) * self.spec.slope_ratio
+
+    def crest_distance(self, sign):
+        """힌지 ~ 꼭대기 선 거리: 갱구면을 지나고 갱문 위 토피를 확보하는 곳"""
+        t = self.templates[sign]
+        need = (t.top + self.spec.cover - self.edge_y) * self.spec.slope_ratio
+        return max(self.face_distance(sign), need)
+
+    def corridor_structures(self, structure_list):
+        """본선 코리더용 구조물 목록: 갱문이 있는 터널 끝을 힌지까지 늘림 (그 사이는 노반만)"""
+        ends = {(p.tunnel, p.sign): p for p in self.portals}
+        out = dict(structure_list)
+        tunnels = []
+        for name, s, e in structure_list.get("tunnel", []):
+            s2 = float(s) - self.face_distance(1) if (name, 1) in ends else s
+            e2 = float(e) + self.face_distance(-1) if (name, -1) in ends else e
+            tunnels.append((name, s2, e2))
+        out["tunnel"] = tunnels
+        return out
+
+    def _frame(self, portal, d):
+        """힌지에서 터널 쪽으로 d 만큼 간 곳의 (위치 (n,3), 터널 쪽 방향 (n,2), 오른쪽 (n,2))"""
+        hinge = portal.station - portal.sign * self.face_distance(portal.sign)
+        pos, tan = self.path.frames(hinge + portal.sign * np.atleast_1d(d))
+        fwd = tan * portal.sign
+        right = np.column_stack([fwd[:, 1], -fwd[:, 0]])
+        return pos, fwd, right
+
+    def _point(self, portal, d, lateral, y):
+        """갱문 기준 좌표 (힌지에서 거리 d, 오른쪽 lateral, 레일면 기준 높이 y) → 세계좌표 (n,3)"""
+        d, lateral, y = np.broadcast_arrays(np.atleast_1d(d), np.atleast_1d(lateral), np.atleast_1d(y))
+        pos, _, right = self._frame(portal, d)
+        out = pos.copy()
+        out[:, :2] += right * lateral[:, None]
+        out[:, 2] += y + self.height
+        return out
+
+    def footprint_center(self, portal):
+        return self._point(portal, self.face_distance(portal.sign), 0.0, 0.0)[0]
+
+    # ── 세그먼트 소유 (갱구면 위치를 포함하는 세그먼트 중 중심이 가장 가까운 곳) ──
+    def assign_segments(self, boxes, centers):
+        boxes = np.asarray(boxes, dtype=np.float64)
+        centers = np.asarray(centers, dtype=np.float64)[:, :2]
+        owners = {}
+        for portal in self.portals:
+            x, y, _ = self.footprint_center(portal)
+            inside = (boxes[:, 0] <= x) & (x <= boxes[:, 2]) & (boxes[:, 1] <= y) & (y <= boxes[:, 3])
+            cand = np.flatnonzero(inside) if inside.any() else np.arange(len(boxes))
+            best = cand[np.argmin(np.hypot(centers[cand, 0] - x, centers[cand, 1] - y))]
+            owners.setdefault(int(best) + 1, []).append(portal)
+        return owners
+
+    # ── 갱문 ──
+    def build_hood(self, portal):
+        """갱문 메쉬 (재질별 MeshPart 목록). 정점은 측점을 따라 휘어 배치"""
+        t = self.templates[portal.sign]
+        out = []
+        for part in t.parts:
+            v = part.vertices
+            # 시점: 측점 = 갱구면 + z, 종점(180° 회전): 측점 = 갱구면 - z, 횡 = -x
+            origin, tangent = self.path.frames(portal.station + portal.sign * v[:, 2])
+            local = np.column_stack([portal.sign * v[:, 0], v[:, 1], np.zeros(len(v))])
+            out.append(part.copy_with(_place(local, origin, tangent, self.height)))
+        return out
+
+    # ── 갱구부 사면 ──
+    def _plane_y(self, d):
+        return self.edge_y + np.asarray(d, dtype=np.float64) / self.spec.slope_ratio
+
+    def side_width(self, portal, side, d):
+        """평면 좌(-1)/우(+1) 끝선의 횡 거리: 힌지에서는 노반 끝, 갱문 끝(toe)부터는 갱문 바깥 벽
+        (노반이 갱문보다 넓으면 노반 끝 그대로)"""
+        t = self.templates[portal.sign]
+        full = max(self.half_width, -t.x_left if side < 0 else t.x_right)
+        d_toe = self.face_distance(portal.sign) - t.hood_length
+        k = np.clip(np.asarray(d, dtype=np.float64) / d_toe, 0.0, 1.0) if d_toe > 1e-6 else 1.0
+        return self.half_width + (full - self.half_width) * k
+
+    def face_mesh(self, portal):
+        """1:n 평면 (힌지 ~ 꼭대기 선, 좌우 끝선 사이). 갱문 테두리 아래(갱문 단면 안)는 비움
+
+        열(column)마다 (힌지에서 거리 d → 횡 위치, 시작 거리): 갱문 폭 안은 테두리에서 시작
+        """
+        t = self.templates[portal.sign]
+        w, d_top = self.half_width, self.crest_distance(portal.sign)
+        ratio = self.spec.slope_ratio
+        cols = []
+        if t.x_left > -w:  # 갱문 왼쪽 노반 (힌지부터)
+            for a in np.linspace(0.0, 1.0, max(2, int(np.ceil((t.x_left + w) / 0.5)) + 1)):
+                cols.append((lambda d, a=a: -self.side_width(portal, -1, d) * (1 - a) + t.x_left * a, 0.0))
+        for x in np.linspace(t.x_left, t.x_right, max(2, int(np.ceil((t.x_right - t.x_left) / _FACE_X_STEP_M)) + 1)):
+            start = (t.top_at(x) - self.edge_y) * ratio
+            cols.append((lambda d, x=x: np.full_like(d, x), min(max(start, 0.0), d_top)))
+        if t.x_right < w:
+            for a in np.linspace(0.0, 1.0, max(2, int(np.ceil((w - t.x_right) / 0.5)) + 1)):
+                cols.append((lambda d, a=a: t.x_right * (1 - a) + self.side_width(portal, 1, d) * a, 0.0))
+        n_rows = max(2, int(np.ceil(d_top / _SIDE_STEP_M)) + 1)
+        sections = []
+        for x_of, start in cols:
+            d = np.linspace(start, d_top, n_rows)
+            sections.append(list(self._point(portal, d, x_of(d), self._plane_y(d))))
+        return slope_grid_mesh(sections)
+
+    def _section(self, origin, direction, spec, ground_fn, flat=0.0):
+        """원점에서 방향으로 지반 단면을 따라 사면 꺾은점 (세계좌표 목록)과 수평부 길이. 지반이 없으면 None"""
+        ground = _ray_ground(ground_fn, origin[:2], direction, origin[2])
+        if not ground:
+            return None, 0.0
+        local, flat = _portal_profile(spec, ground, flat)
+        return [(origin[0] + d * direction[0], origin[1] + d * direction[1], origin[2] + z)
+                for d, z in local], flat
+
+    def build_slopes(self, portal, ground_fn):
+        """갱구부 사면 (평면 메쉬, 둘레 사면 메쉬 또는 None, 지형 클리핑 폴리곤 또는 None)
+
+        둘레 단면 순서: 좌 옆(힌지 → 꼭대기 선) → 좌 1/4 원 → 꼭대기 → 우 1/4 원 → 우 옆(꼭대기 선 → 힌지)
+        - 옆 단면: 평면 끝선에서 바깥으로. 절토면 힌지로부터 거리만큼 평면 높이로 되메운 뒤 절토 사면
+          (= 토공 절토 사면이 그대로 이어지고, 갱문 옆은 평면 높이까지 묻힘), 성토면 바로 성토 사면
+        - 힌지 단면은 토공 표준횡단으로 계산해 토공 사면 끝 단면과 맞춤
+        - 1/4 원과 꼭대기 단면은 옆 단면의 수평부 끝(되메움 모서리)에서 시작
+        """
+        face = self.face_mesh(portal)
+        w, d_top = self.half_width, self.crest_distance(portal.sign)
+        ds = np.linspace(0.0, d_top, max(2, int(np.ceil(d_top / _SIDE_STEP_M)) + 1))
+        sides, reach = {}, {}
+        for side in (-1, 1):
+            secs, flat = [], 0.0
+            for i, d in enumerate(ds):
+                _, _, r = self._frame(portal, d)
+                origin = self._point(portal, d, side * self.side_width(portal, side, d), self._plane_y(d))[0]
+                spec = self.section if i == 0 else self.slope_spec
+                sec, flat = self._section(origin, side * r[0], spec, ground_fn, flat=d)
+                if sec is not None:
+                    secs.append(sec)
+            # 꼭대기 선 높이의 되메움 모서리 (횡 위치)
+            sides[side], reach[side] = secs, float(self.side_width(portal, side, d_top)) + flat
+        y_top = float(self._plane_y(d_top))
+        _, f, r = self._frame(portal, d_top)
+        f, r = f[0], r[0]
+        top = []
+        corner_l = self._point(portal, d_top, -reach[-1], y_top)[0]
+        corner_r = self._point(portal, d_top, reach[1], y_top)[0]
+        for th in np.linspace(0.0, np.pi / 2, _ARC_STEPS + 1)[1:]:
+            top.append((corner_l, np.cos(th) * -r + np.sin(th) * f))
+        width = reach[-1] + reach[1]
+        n = max(1, int(np.ceil(width / _TOP_STEP_M)))
+        for u in np.linspace(-reach[-1], reach[1], n + 1)[1:-1]:
+            top.append((self._point(portal, d_top, u, y_top)[0], f))
+        for th in np.linspace(np.pi / 2, 0.0, _ARC_STEPS + 1)[:-1]:
+            top.append((corner_r, np.cos(th) * r + np.sin(th) * f))
+        top_secs = [sec for sec, _ in (self._section(o, dr, self.slope_spec, ground_fn) for o, dr in top)
+                    if sec is not None]
+        sections = sides[-1] + top_secs + sides[1][::-1]
+        if len(sections) < 2:
+            logging.warning(f"갱문 {portal.tunnel} ({portal.station:.0f}): 지반을 찾지 못해 사면 생략")
+            return face, None, None
+        outer = slope_grid_mesh(sections)
+        daylight = np.array([s[-1][:2] for s in sections])
+        hinge = self._point(portal, [0.0, 0.0], [w, -w], self.edge_y)[:, :2]
+        poly = Polygon(np.concatenate([daylight, hinge]))
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        return face, outer, poly
+
+    @staticmethod
+    def merge(parts):
+        """재질이 같은 MeshPart 를 합침"""
+        groups = {}
+        for part in parts:
+            groups.setdefault((part.texture, part.color, part.uv is not None), []).append(part)
+        merged = []
+        for (texture, color, has_uv), ps in groups.items():
+            off, faces = 0, []
+            for p in ps:
+                faces.append(p.faces + off)
+                off += len(p.vertices)
+            merged.append(MeshPart(np.vstack([p.vertices for p in ps]), np.vstack(faces),
+                                   np.concatenate([p.face2 for p in ps]),
+                                   np.vstack([p.uv for p in ps]) if has_uv else None, color, texture))
+        return merged
+
+    def texture_files(self):
+        return sorted({f for t in self.templates.values() for f in t.texture_files()})
+
+
+def _portal_profile(spec, ground, flat=0.0):
+    """힌지(0, 0) 바깥쪽 사면 꺾은점 [(d, z)] 와 실제 수평부 길이
+
+    지반이 힌지보다 높으면(절토) 먼저 flat 만큼 수평(되메움 윗면)으로 가고 그 끝에서 절토 사면,
+    수평부에서 지반을 만나면 거기서 끝. 낮으면(성토) 바로 benched_profile.
+    """
+    g0 = _ground_at(ground, 0.0)
+    if flat > 0 and g0 is not None and g0 > 0:
+        t = _first_hit((0.0, 0.0), (flat, 0.0), ground)
+        if t is not None:
+            return [(0.0, 0.0), (t * flat, 0.0)], t * flat
+        shifted = [((a - flat, za), (b - flat, zb)) for (a, za), (b, zb) in ground]
+        profile, _hit, _cut = benched_profile(spec, shifted)
+        return [(0.0, 0.0)] + [(flat + d, z) for d, z, _code in profile], flat
+    profile, _hit, _cut = benched_profile(spec, ground)
+    return [(d, z) for d, z, _code in profile], 0.0
+
+
+def create_portal_builder(spec, alignment, structure_list, section, formation_half_width=4.0):
+    """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)"""
+    if spec is None or not spec.enabled or not structure_list.get("tunnel"):
+        return None
+    spec.validate()
+    rails = [r for r in alignment.raildata if r]
+    path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
+    builder = PortalBuilder(spec, PortalTemplate.load(spec.start_template), PortalTemplate.load(spec.end_template),
+                            path, structure_list, section, formation_half_width)
+    logging.info(f"갱문: 터널 {len(structure_list['tunnel'])}개, 갱문 {len(builder.portals)}개 "
+                 f"(힌지~갱구면 {builder.face_distance(1):.1f} m, 꼭대기 선 {builder.crest_distance(1):.1f} m)")
+    return builder
