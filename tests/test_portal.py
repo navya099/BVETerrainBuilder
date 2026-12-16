@@ -46,6 +46,22 @@ def test_upper_hull_keeps_highest_per_x():
     assert hull.tolist() == [[-1, 2], [0, 3], [1, 2]]
 
 
+def test_backfill_plane_is_set_back_from_hood_slope():
+    """갱문 경사면(테두리)보다 되메우기 평면이 터널 쪽으로 1 m 뒤: 같은 높이에서 수평 1 m 차이"""
+    b = _builder()
+    t = b.templates[1]
+    portal = b.portals[0]
+    # 갱문 끝 윗면(0.16) 높이에서 평면 위치 = 갱문 끝 + 1 m
+    d_toe_height = (t.toe_y - b.edge_y) * 1.5
+    station = portal.station - b.face_distance(1) + d_toe_height
+    assert station == pytest.approx(portal.station - t.hood_length + 1.0, abs=1e-6)
+    # 갱문 꼭대기는 평면보다 1 m 앞(진행 반대쪽)으로 나옴: 갱문 꼭대기 높이에서 평면 측점
+    hv = np.vstack([p.vertices for p in b.build_hood(portal)])
+    crown_station = hv[hv[:, 2] > hv[:, 2].max() - 0.01, 0].min()
+    plane_station = portal.station - b.face_distance(1) + (t.top - b.edge_y) * 1.5
+    assert plane_station - crown_station == pytest.approx(1.0, abs=0.05)
+
+
 def test_spec_validation(tmp_path):
     assert not PortalSpec().enabled and PortalSpec().validate()
     assert PortalSpec(START, END).enabled
@@ -53,6 +69,8 @@ def test_spec_validation(tmp_path):
         PortalSpec(slope_ratio=0).validate()
     with pytest.raises(ValueError):
         PortalSpec(cover=float("nan")).validate()
+    with pytest.raises(ValueError):
+        PortalSpec(setback=-1).validate()
     with pytest.raises(ValueError):
         PortalSpec(str(tmp_path / "x.csv"), END).validate()
     assert "1:1.5" in PortalSpec(START, END).describe()
@@ -64,9 +82,12 @@ def test_portals_and_corridor_extension():
     assert [(p.tunnel, p.station, p.sign) for p in b.portals] == [
         ("T1", 200.0, 1), ("T1", 500.0, -1), ("T0", 100.0, -1)]
     d = b.face_distance(1)
-    # 갱문 끝(0.16)을 지나는 1:1.5 평면이 노반 끝 높이(-0.68 - 4 * 3%)와 만나는 곳
-    assert d == pytest.approx(12.5 + (0.156 + 0.68 + 0.12) * 1.5, abs=0.01)
-    assert b.crest_distance(1) >= d
+    # 갱문 경사 시점(갱문 끝 윗면 0.16)에서 1 m 물린 1:1.5 되메우기 평면이 노반 끝 높이(-0.68 - 4 * 3%)와 만나는 곳
+    assert d == pytest.approx(12.5 - 1.0 + (0.156 + 0.68 + 0.12) * 1.5, abs=0.01)
+    # 갱구면에서 평면 높이 = 갱문 꼭대기 + 토피 1 m 가 되도록 꼭대기 선은 갱구면보다 터널 쪽
+    assert b.crest_distance(1) == pytest.approx((7.407 + 1.0 + 0.68 + 0.12) * 1.5, abs=0.01)
+    assert b.crest_distance(1) > d
+    assert _builder(setback=0.0).face_distance(1) == pytest.approx(d + 1.0)
     sl = b.corridor_structures({"tunnel": [("T1", 200.0, 500.0), ("T0", -50.0, 100.0)], "bridge": [("B", 1, 2)]})
     name, s0, e0 = sl["tunnel"][0]
     assert name == "T1" and s0 == pytest.approx(200.0 - d) and e0 == pytest.approx(500.0 + d)
@@ -119,7 +140,7 @@ def test_slopes_meet_ground_and_cover_hood(ground_z, cut):
     assert np.allclose(day[:, 2], ground(day[:, :2]), atol=0.05)  # 사면 끝은 지반 위
     # 평면 꼭대기 선은 갱문 꼭대기 + 토피 이상
     rail = 100.68
-    assert np.asarray(face.points)[:, 2].max() >= rail + 7.41 + 1.0 - 1e-6
+    assert np.asarray(face.points)[:, 2].max() >= rail + b.templates[1].top + 1.0 - 1e-6
     # 평면은 갱문 단면 안쪽을 비움: 궤도 중심 ±2 m, 레일면 위 1~6 m 에는 면이 없음
     fp = np.asarray(face.points)
     tri = fp[face.cells[0].data].mean(axis=1)

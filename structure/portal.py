@@ -7,8 +7,9 @@
   (grass 텍스처 또는 폭이 ±15 m 를 넘는 메쉬)
 
 갱구부 사면 (설정 slope_ratio, 기본 1:1.5 = 템플릿 값)
-- 경사형 갱문의 테두리는 갱문 끝(toe)을 지나는 1:n 평면 위에 있습니다.
-  그 평면이 노반 끝 높이와 만나는 측점(힌지)에서 본선 토공이 끝나고,
+- 경사형 갱문의 테두리는 갱문 끝(toe)을 지나는 1:n 평면 위에 있습니다. 되메우기 평면은 이 평면을
+  터널 쪽으로 setback(기본 1 m) 물린 평면이라 갱문 테두리가 그만큼 밖으로 나옵니다.
+  되메우기 평면이 노반 끝 높이와 만나는 측점(힌지)에서 본선 토공이 끝나고,
   평면은 갱구면 위 토피(cover)를 확보하는 높이(꼭대기 선)까지 올라갑니다.
   평면 중 갱문 단면 안쪽(갱문 테두리 아래)은 비워 둡니다.
 - 평면 좌/우 끝선과 꼭대기 선에서 바깥으로 지반 단면을 따라 절토/성토 사면
@@ -46,6 +47,7 @@ class PortalSpec:
     start_template: str = ""
     end_template: str = ""
     cover: float = config.PORTAL_DEFAULT_COVER_M  # 갱구면에서 갱문 꼭대기 위 최소 토피 (m)
+    setback: float = config.PORTAL_DEFAULT_SETBACK_M  # 되메우기 사면을 갱문 경사 시점에서 터널 쪽으로 물린 거리 (m)
     slope_ratio: float = 1.5  # 갱구부 사면 기울기 1:n (절토/성토 공통, 템플릿 값)
 
     @property
@@ -53,7 +55,7 @@ class PortalSpec:
         return bool(self.start_template and self.end_template)
 
     def validate(self):
-        for name in ("cover", "slope_ratio"):
+        for name in ("cover", "slope_ratio", "setback"):
             v = getattr(self, name)
             if not math.isfinite(v) or v < 0 or (name == "slope_ratio" and v == 0):
                 raise ValueError(f"갱문 {name} 값이 올바르지 않습니다: {v}")
@@ -66,7 +68,8 @@ class PortalSpec:
     def describe(self):
         if not self.enabled:
             return "갱문 생성 안 함"
-        return f"갱문 토피 {self.cover:g} m, 갱구부 사면 1:{self.slope_ratio:g}"
+        return (f"갱문 토피 {self.cover:g} m, 갱구부 사면 1:{self.slope_ratio:g}, "
+                f"되메우기 이격 {self.setback:g} m")
 
 
 def _upper_hull(points):
@@ -167,9 +170,14 @@ class PortalBuilder:
 
     # ── 치수 ──
     def face_distance(self, sign):
-        """힌지(토공 끝) ~ 갱구면 거리: 갱문 끝을 지나는 1:n 평면이 노반 끝 높이와 만나는 곳"""
+        """힌지(토공 끝) ~ 갱구면 거리: 되메우기 평면이 노반 끝 높이와 만나는 곳
+
+        되메우기 평면은 갱문 경사 시점(갱문 끝 윗면)에서 터널 쪽으로 setback 만큼 물린 점을 지나는 1:n 평면.
+        갱문 테두리는 그만큼 평면 밖으로 나옵니다(setback = 0 이면 테두리가 평면 위).
+        """
         t = self.templates[sign]
-        return t.hood_length + max(0.0, t.toe_y - self.edge_y) * self.spec.slope_ratio
+        setback = min(self.spec.setback, t.hood_length)
+        return max(0.5, t.hood_length - setback + max(0.0, t.toe_y - self.edge_y) * self.spec.slope_ratio)
 
     def crest_distance(self, sign):
         """힌지 ~ 꼭대기 선 거리: 갱구면을 지나고 갱문 위 토피를 확보하는 곳"""
