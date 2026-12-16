@@ -170,8 +170,8 @@ class PortalBuilder:
             if lo < e < hi:
                 self.portals.append(Portal(name, e, -1))
         # 터널 내부: 시점 템플릿 단면 (종점 템플릿은 좌우 반전 + 180° 회전이라 진행 방향 단면이 같음)
-        self.lining_section = (tunnel_section(start_template, formation_half_width=self.half_width)
-                               if spec.lining else [])
+        # 터널 안에는 트랙이 없으므로 템플릿 궤도 바닥 전체를 씀
+        self.lining_section = tunnel_section(start_template, formation_half_width=0.0) if spec.lining else []
         self.lining = []
         if self.lining_section:
             for name, s, e in structure_list.get("tunnel", []):
@@ -204,6 +204,15 @@ class PortalBuilder:
             e2 = float(e) + self.face_distance(-1) if (name, -1) in ends else e
             tunnels.append((name, s2, e2))
         out["tunnel"] = tunnels
+        return out
+
+    def track_structures(self, structure_list):
+        """트랙(노반 면)을 만들지 않는 구간: 갱문이 있는 터널 끝을 갱문 길이만큼 늘림 (갱문 바닥이 대신함)"""
+        ends = {(p.tunnel, p.sign) for p in self.portals}
+        out = dict(structure_list)
+        out["tunnel"] = [(name, float(s) - (self.templates[1].hood_length if (name, 1) in ends else 0.0),
+                          float(e) + (self.templates[-1].hood_length if (name, -1) in ends else 0.0))
+                         for name, s, e in structure_list.get("tunnel", [])]
         return out
 
     def _frame(self, portal, d):

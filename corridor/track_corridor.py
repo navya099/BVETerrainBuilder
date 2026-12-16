@@ -5,7 +5,7 @@
 - 종단: (측점, 표고) 접선 연결
 - 구간(Region): 구조물 목록으로 토공 / 교량 / 터널을 나눔
   - 토공: 노반 + BenchedSlope (절토/성토 판별, 소단, 측구; 지형 TIN과 만나는 점까지 사면)
-  - 교량·터널: 노반만 (구조물 형상은 이후 단계에서 추가)
+  - 교량·터널: 사면 없음. 트랙(노반 면)도 구조물 구간(교량, 터널 + 갱문)에서는 만들지 않음
 - 단면 결과를 meshio 트랙 메쉬와 좌/우 사면 메쉬로 변환합니다.
   사면 메쉬는 단면 꺾은점 열(column)마다 측점 n개씩 이어 붙인 격자이며
   (0열 = 노반 끝, 마지막 열 = 사면 끝), 열 번호를 point_data["slope_col"]에 담습니다.
@@ -80,7 +80,7 @@ class TrackCorridor:
     """한 트랙 연속 구간의 코리더 (노반 + 토공 사면)"""
 
     def __init__(self, name, stations, coords, structure_list, track_width, section, terrain_mesh,
-                 tin_radius=None):
+                 tin_radius=None, track_structure_list=None):
         stations = np.asarray(stations, dtype=np.float64)
         coords = np.asarray(coords, dtype=np.float64)
         # 같은 위치가 반복된 점은 선형을 만들 수 없으므로 제거
@@ -90,6 +90,10 @@ class TrackCorridor:
         if len(self.stations) < 2:
             raise ValueError(f"{name}: 코리더를 만들 점이 부족합니다.")
         self.structure_list = structure_list
+        # 트랙(노반 면)을 만들지 않는 구조물 구간 (BVE 측점). 기본은 코리더 구조물 구간
+        track_sl = structure_list if track_structure_list is None else track_structure_list
+        self.no_track = sorted((float(s), float(e)) for kind in ("bridge", "tunnel")
+                               for _, s, e in track_sl.get(kind, []) if float(e) > float(s))
         self.half_width = track_width / 2
         self.section = (section or CrossSectionSpec()).validate()
         self.terrain_points = np.asarray(terrain_mesh.points, dtype=np.float64)
@@ -141,9 +145,19 @@ class TrackCorridor:
 
     def _region_stations(self, region):
         """구간 경계 + 그 안의 선형 측점(25 m 점)"""
-        inside = self.axis_stations[(self.axis_stations > region.start_station + 1e-6)
-                                    & (self.axis_stations < region.end_station - 1e-6)]
+        cuts = [self._to_axis(v) for r in self.no_track for v in r]  # 트랙 끊는 위치도 단면으로
+        st = np.unique(np.r_[self.axis_stations, cuts])
+        inside = st[(st > region.start_station + 1e-6) & (st < region.end_station - 1e-6)]
         return [region.start_station, *inside.tolist(), region.end_station]
+
+    def _has_track(self, axis_stations):
+        """측점 사이 구간마다 트랙을 만드는지 (구간 중앙이 구조물 구간 밖)"""
+        a = np.asarray(axis_stations, dtype=np.float64)
+        mid = np.interp((a[:-1] + a[1:]) / 2, self.axis_stations, self.stations)
+        keep = np.ones(len(mid), dtype=bool)
+        for s, e in self.no_track:
+            keep &= ~((mid > s) & (mid < e))
+        return keep
 
     def _section(self, region, station, with_slope):
         """반환: (좌측 노반 끝, 우측 노반 끝, 사면 {L/R: (꺾은점, 교차 여부)} 또는 None, 중심)"""
@@ -175,8 +189,11 @@ class TrackCorridor:
 
     # ── 결과 ─────────────────────────────────────────────────
     def build(self):
-        """반환: (트랙 메쉬 3열, [좌측 사면 메쉬], [우측 사면 메쉬]) — 토공 구간마다 사면 1쌍"""
-        lefts, centers, rights, slope_lefts, slope_rights = [], [], [], [], []
+        """반환: (트랙 메쉬 3열, [좌측 사면 메쉬], [우측 사면 메쉬]) — 토공 구간마다 사면 1쌍
+
+        트랙 메쉬 점은 전 구간(외곽선 계산용)이지만 면은 구조물(교량·터널) 구간 밖에만 만듭니다.
+        """
+        lefts, centers, rights, slope_lefts, slope_rights, used = [], [], [], [], [], []
         last_station = None
         for region, r in zip(self.corridor.regions, self.ranges):
             with_slope = r.kind == EARTHWORK
@@ -187,6 +204,7 @@ class TrackCorridor:
                     lefts.append(le)
                     centers.append(center)
                     rights.append(re_)
+                    used.append(station)
                     last_station = station
                 if slope:
                     for side in sections:
@@ -194,7 +212,7 @@ class TrackCorridor:
             if with_slope and len(sections["L"]) >= 2:
                 slope_lefts.append(slope_grid_mesh(_fill_missed(sections["L"], "좌")))
                 slope_rights.append(slope_grid_mesh(_fill_missed(sections["R"], "우")))
-        return track_grid_mesh(lefts, centers, rights), slope_lefts, slope_rights
+        return track_grid_mesh(lefts, centers, rights, self._has_track(used)), slope_lefts, slope_rights
 
 
 def _fill_missed(sections, side):
@@ -221,9 +239,12 @@ def _fill_missed(sections, side):
     return result
 
 
-def track_grid_mesh(lefts, centers, rights):
-    """트랙(노반) 메쉬: 좌측 가장자리 · 중심 · 우측 가장자리 3열 (노반 기울기가 있으면 중심이 솟음)"""
-    mesh = _grid_mesh([np.asarray(lefts), np.asarray(centers), np.asarray(rights)])
+def track_grid_mesh(lefts, centers, rights, keep=None):
+    """트랙(노반) 메쉬: 좌측 가장자리 · 중심 · 우측 가장자리 3열 (노반 기울기가 있으면 중심이 솟음)
+
+    keep: 측점 사이 구간(n-1)마다 면을 만들지 여부 (None 이면 전부)
+    """
+    mesh = _grid_mesh([np.asarray(lefts), np.asarray(centers), np.asarray(rights)], keep)
     mesh.point_data["track_col"] = np.repeat(np.arange(3), len(lefts))
     return mesh
 
@@ -244,14 +265,19 @@ def _strip_mesh(a, b):
     return _grid_mesh([np.asarray(a), np.asarray(b)])
 
 
-def _grid_mesh(columns):
-    """열(column) k개 × 측점 n개 격자 메쉬. 점 순서 = 0열 n개, 1열 n개, …"""
+def _grid_mesh(columns, keep=None):
+    """열(column) k개 × 측점 n개 격자 메쉬. 점 순서 = 0열 n개, 1열 n개, …
+
+    keep: 측점 사이 구간(n-1)마다 면을 만들지 여부 (None 이면 전부)
+    """
     n = len(columns[0])
     vertices = np.vstack(columns).astype(np.float64)
     faces = []
     for c in range(len(columns) - 1):
         o = c * n
         for i in range(n - 1):
+            if keep is not None and not keep[i]:
+                continue
             for f in ([o + i, o + i + n, o + i + 1], [o + i + n, o + i + 1 + n, o + i + 1]):
                 p, q, r = vertices[f]
                 if np.linalg.norm(np.cross(q - p, r - p)) > 1e-9:

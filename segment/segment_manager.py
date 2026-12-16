@@ -24,7 +24,7 @@ from terrain.terrain_builder import TerrainBuilder
 class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
-                 main_structure_list=None, portal_builder=None, portal_items=None):
+                 main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -39,6 +39,8 @@ class SegmentProcessor:
         self.bridge_pieces = bridge_pieces or []
         # 본선(첫 트랙)용 구조물 목록: 교대 쪽 토공 끝을 원추형 사면 자리만큼 물린 것
         self.main_structure_list = main_structure_list or structure_list
+        # 본선 트랙(노반 면)을 만들지 않는 구조물 구간 (교량, 터널 + 갱문)
+        self.main_track_structure_list = main_track_structure_list or structure_list
         # 갱문: {"owned": [갱문·사면을 이 세그먼트에 저장], "near": [지형 클리핑만], "ground_fn": DEM 지반고}
         self.portal_builder = portal_builder
         self.portal_items = portal_items or {}
@@ -84,8 +86,9 @@ class SegmentProcessor:
                     track_coords = [(x, y, z) for (station, x, y, z) in run]
                     track_stations = [station for (station, x, y, z) in run]
                     structures = self.main_structure_list if track_idx == 0 else self.structure_list
+                    no_track = self.main_track_structure_list if track_idx == 0 else self.structure_list
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, label, track_stations, track_coords, terrain_mesh, structures)
+                        idx, label, track_stations, track_coords, terrain_mesh, structures, no_track)
                     if track_idx == 0:
                         main_slopes.extend(range(len(all_slope_lefts), len(all_slope_lefts) + len(slope_lefts)))
                     slope_owners.extend([len(track_meshes)] * len(slope_lefts))
@@ -326,6 +329,8 @@ class SegmentProcessor:
             (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain", terrain_uvs)
         ]
         for tm, name in zip(track_meshes, track_names):
+            if not len(tm.cells[0].data):
+                continue  # 전 구간이 구조물(교량·터널)이라 트랙 면 없음
             save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}", tm.point_data.get("uv", None)))
         for i, sl in enumerate(fixed_slope_lefts, start=1):
             save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
@@ -378,14 +383,16 @@ class SegmentProcessor:
 
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
-    def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh, structure_list=None):
+    def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh, structure_list=None,
+                                track_structure_list=None):
         """
         단일 트랙을 코리더로 만들어 트랙 메쉬와 토공 구간별 사면을 반환.
         지형 생성/클리핑은 하지 않음 (process_segment에서 통합 처리).
         반환: (track_mesh, slope_lefts, slope_rights)
         """
         corridor = TrackCorridor(label, stations, seg_coords, structure_list or self.structure_list,
-                                 self.track_width, self.section, terrain_mesh)
+                                 self.track_width, self.section, terrain_mesh,
+                                 track_structure_list=track_structure_list)
         kinds = ", ".join(f"{r.kind} {r.start:.0f}~{r.end:.0f}" for r in corridor.ranges)
         logging.info(f"Segment {idx} [{label}] 코리더 구간: {kinds}")
         track_mesh, slope_lefts, slope_rights = corridor.build()

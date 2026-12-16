@@ -137,6 +137,18 @@ def test_tunnel_section_from_template():
     assert (concrete.segments[:, :, 1].max(axis=1) >= -0.5).all()
 
 
+def test_lining_uses_full_track_bed_and_track_structures():
+    b = _builder()
+    concrete = [sp for sp in b.lining_section if "Polished" in sp.texture][0]
+    bed = concrete.segments[concrete.segments[:, :, 1].max(axis=1) < -0.5]
+    # 터널 안은 트랙이 없으므로 궤도 바닥 전체(연석 사이)를 씀
+    assert bed[:, :, 0].min() == pytest.approx(-2.125, abs=0.01) and bed[:, :, 0].max() == pytest.approx(2.125, abs=0.01)
+    # 트랙 없는 구간 = 터널 + 갱문 길이 (갱문 바닥이 트랙을 대신함)
+    assert b.track_structures({"tunnel": [("T1", 200.0, 500.0)]})["tunnel"] == [("T1", 187.5, 512.5)]
+    b = _builder(tunnels=(("T1", -50.0, 500.0),))  # 시점 갱문은 노선 밖 → 시점은 늘리지 않음
+    assert b.track_structures({"tunnel": [("T1", -50.0, 500.0)]})["tunnel"] == [("T1", -50.0, 512.5)]
+
+
 def test_lining_pieces_split():
     assert lining_pieces("T", 0.0, 200.0) == [("T", 0.0, 100.0), ("T", 100.0, 200.0)]
     assert len(lining_pieces("T", 0.0, 250.0)) == 3  # 100 m 이하로 고르게
