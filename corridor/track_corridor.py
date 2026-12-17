@@ -34,6 +34,7 @@ from myalignment.target.mapping import TargetMapping
 from myalignment.target.reference import TargetReference
 
 from corridor.cross_section import BenchedSlope, CrossSectionSpec
+from corridor.track_group import VALUE_KEY, GroupFormation, padded_side_profile
 
 EARTHWORK, BRIDGE, TUNNEL = "토공", "교량", "터널"
 _SURFACE = "EG"
@@ -82,7 +83,7 @@ class TrackCorridor:
     """한 트랙 연속 구간의 코리더 (노반 + 토공 사면)"""
 
     def __init__(self, name, stations, coords, structure_list, track_width, section, terrain_mesh,
-                 tin_radius=None, track_structure_list=None):
+                 tin_radius=None, track_structure_list=None, groups=None):
         stations = np.asarray(stations, dtype=np.float64)
         coords = np.asarray(coords, dtype=np.float64)
         # 같은 위치가 반복된 점은 선형을 만들 수 없으므로 제거
@@ -117,6 +118,12 @@ class TrackCorridor:
         self.axis_stations[-1] = self.axis.end_station
         self.profile = Profile.from_points(
             [(float(s), float(z)) for s, z in zip(self.axis_stations, self.coords[:, 2])], name=f"{name} FG")
+        # 복선 노반 묶음 (본선만): 측점별로 묶인 옆 선로까지 노반을 넓힘
+        self.groups = groups if groups is not None and groups.enabled else None
+        self.group_counts = (self.groups.max_counts(self.stations[0], self.stations[-1])
+                             if self.groups is not None else (0, 0))
+        if self.group_counts == (0, 0):
+            self.groups = None
         self.corridor = self._build_corridor()
 
     # ── 코리더 구성 ───────────────────────────────────────────
@@ -126,7 +133,10 @@ class TrackCorridor:
     def _assembly(self, with_slope):
         builder = AssemblyBuilder()
         for side, add in ((-1, builder.add_left), (1, builder.add_right)):
-            add(BasicLane(width=self.half_width, slope=self.section.formation_slope / 100, side=side))
+            if self.groups is not None:
+                add(GroupFormation(side=side, half_width=self.half_width, slope=self.section.formation_slope / 100))
+            else:
+                add(BasicLane(width=self.half_width, slope=self.section.formation_slope / 100, side=side))
             if with_slope:
                 add(BenchedSlope(side=side, spec=self.section, target=_SURFACE))
         return builder.build()
@@ -177,12 +187,19 @@ class TrackCorridor:
         return keep
 
     def _section(self, region, station, with_slope):
-        """반환: (좌측 노반 끝, 우측 노반 끝, 사면 {L/R: (꺾은점, 교차 여부)} 또는 None, 중심)"""
+        """반환: (노반 꺾은점 열 [왼쪽 끝 … 중심 … 오른쪽 끝], 사면 {L/R: (꺾은점, 교차 여부)} 또는 None)"""
         context = None
-        if with_slope:
-            tin = self._local_tin(station)
-            surfaces = {_SURFACE: tin} if tin is not None else None
-            context = SectionContext.from_alignment(self.axis, station, profile=self.profile, surfaces=surfaces)
+        values = None
+        if self.groups is not None:
+            left, right = self.groups.offsets_at(float(np.interp(station, self.axis_stations, self.stations)))
+            values = {VALUE_KEY[-1]: left, VALUE_KEY[1]: right}
+        if with_slope or values:
+            surfaces = None
+            if with_slope:
+                tin = self._local_tin(station)
+                surfaces = {_SURFACE: tin} if tin is not None else None
+            context = SectionContext.from_alignment(self.axis, station, profile=self.profile, surfaces=surfaces,
+                                                    values=values)
         points, links = (region.cross_section_at(station, context=context) if context
                          else region.cross_section_at(station))
         base = self.profile.elevation_at(station)
@@ -193,6 +210,13 @@ class TrackCorridor:
 
         lanes = [p for p in points if p.code is PointCode.LANE_EDGE]
         left_edge, right_edge = min(lanes, key=lambda p: p.x), max(lanes, key=lambda p: p.x)
+        if values is not None:
+            slope_ratio = self.section.formation_slope / 100
+            lp = padded_side_profile(values[VALUE_KEY[-1]], self.half_width, slope_ratio, self.group_counts[0])
+            rp = padded_side_profile(values[VALUE_KEY[1]], self.half_width, slope_ratio, self.group_counts[1])
+            formation = [(-d, z) for d, z in lp[::-1]] + rp[1:]
+        else:
+            formation = [(left_edge.x, left_edge.z), (0.0, 0.0), (right_edge.x, right_edge.z)]
         slope = None
         if with_slope:
             slope = {}
@@ -201,8 +225,11 @@ class TrackCorridor:
                          if link.code is LinkCode.SLOPE and np.sign(link.start.x + link.end.x) == sign]
                 profile = [chain[0].start] + [link.end for link in chain]
                 slope[side] = ([world(p) for p in profile], profile[-1].is_parametric)
-        c = self.axis.point_at(station, 0.0)
-        return world(left_edge), world(right_edge), slope, np.array([c.x, c.y, base])
+        columns = []
+        for x, z in formation:
+            w = self.axis.point_at(station, x)
+            columns.append(np.array([w.x, w.y, base + z]))
+        return columns, slope
 
     # ── 결과 ─────────────────────────────────────────────────
     def build(self):
@@ -210,17 +237,15 @@ class TrackCorridor:
 
         트랙 메쉬 점은 전 구간(외곽선 계산용)이지만 면은 구조물(교량·터널) 구간 밖에만 만듭니다.
         """
-        lefts, centers, rights, slope_lefts, slope_rights, used = [], [], [], [], [], []
+        columns, slope_lefts, slope_rights, used = [], [], [], []
         last_station = None
         for region, r in zip(self.corridor.regions, self.ranges):
             with_slope = r.kind == EARTHWORK
             sections = {"L": [], "R": []}
             for station in self._region_stations(region):
-                le, re_, slope, center = self._section(region, station, with_slope)
+                formation, slope = self._section(region, station, with_slope)
                 if last_station is None or station > last_station + 1e-6:
-                    lefts.append(le)
-                    centers.append(center)
-                    rights.append(re_)
+                    columns.append(formation)
                     used.append(station)
                     last_station = station
                 if slope:
@@ -229,7 +254,9 @@ class TrackCorridor:
             if with_slope and len(sections["L"]) >= 2:
                 slope_lefts.append(slope_grid_mesh(_fill_missed(sections["L"], "좌")))
                 slope_rights.append(slope_grid_mesh(_fill_missed(sections["R"], "우")))
-        return track_grid_mesh(lefts, centers, rights, self._has_track(used)), slope_lefts, slope_rights
+        center = self.group_counts[0] * 2 + 1 if self.groups is not None else 1
+        cols = [np.array(c) for c in zip(*columns)]
+        return formation_grid_mesh(cols, center, self._has_track(used)), slope_lefts, slope_rights
 
 
 def _fill_missed(sections, side):
@@ -263,6 +290,20 @@ def track_grid_mesh(lefts, centers, rights, keep=None):
     """
     mesh = _grid_mesh([np.asarray(lefts), np.asarray(centers), np.asarray(rights)], keep)
     mesh.point_data["track_col"] = np.repeat(np.arange(3), len(lefts))
+    return mesh
+
+
+def formation_grid_mesh(columns, center, keep=None):
+    """노반 메쉬: 꺾은점 열 k개 (0 = 왼쪽 끝, center = 본선 중심, k-1 = 오른쪽 끝)
+
+    track_col: 왼쪽 끝 0, 중심 1, 오른쪽 끝 2, 그 밖의 꺾은점(묶인 선로·마루) 3
+    """
+    if len(columns) == 3 and center == 1:
+        return track_grid_mesh(*columns, keep=keep)
+    mesh = _grid_mesh([np.asarray(c) for c in columns], keep)
+    labels = np.full(len(columns), 3)
+    labels[0], labels[center], labels[-1] = 0, 1, 2
+    mesh.point_data["track_col"] = np.repeat(labels, len(columns[0]))
     return mesh
 
 

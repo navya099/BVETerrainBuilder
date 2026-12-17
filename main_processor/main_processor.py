@@ -13,6 +13,7 @@ from util.coordinate_utils import convert_coordinates
 from dem.dem import DEMProcessor
 from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
+from corridor.track_group import TrackGroups
 from structure.bridge import BridgeSpec, create_bridge_builder
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
@@ -38,6 +39,7 @@ class MainProcessor:
         self.elevation_offset = elevation_offset
         self.bridge = bridge or BridgeSpec()
         self.bridge_builder = None
+        self.track_groups = None
         self.bridge_owners = {}
         self.portal = portal or PortalSpec()
         self.portal_builder = None
@@ -80,6 +82,7 @@ class MainProcessor:
         try:
             self._check_elevation_offset(main_al)
             self._place_structures(main_al)
+            self.track_groups = TrackGroups(self.tracks, self.track_width) if len(self.tracks) > 1 else None
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
             # 메인 파이프 실행
@@ -158,11 +161,12 @@ class MainProcessor:
                                                     ground_fn=self._ground_at,
                                                     formation_half_width=self.track_width / 2,
                                                     fill_ratio=self.section.fill_ratio,
-                                                    formation_slope=self.section.formation_slope)
+                                                    formation_slope=self.section.formation_slope,
+                                                    tracks=self.tracks, groups=self.track_groups)
         if self.bridge_builder is None:
             return
         self.bridge_owners = self.bridge_builder.assign_segments(segments, self.xyz_list)
-        _copy_textures(self.bridge_builder.template.texture_files(), "교량")
+        _copy_textures(self.bridge_builder.texture_files(), "교량")
 
     def _prepare_portals(self, main_al, segments):
         """본선 터널 갱문 배치를 만들고 세그먼트에 배분, 템플릿 텍스처 복사"""
@@ -223,6 +227,7 @@ class MainProcessor:
             main_track_structure_list=self._main_track_structures(),
             portal_builder=self.portal_builder,
             portal_items=self._portal_items(idx, seg),
+            track_groups=self.track_groups,
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
 

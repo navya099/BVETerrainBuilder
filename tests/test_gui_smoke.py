@@ -433,6 +433,17 @@ def test_option_dialog_bridge_settings(make_gui, dialogs, tmp_path):
     assert gui.bridge == BridgeSpec(template_path=str(template), span=30.0, abutment=False)
 
 
+def test_option_dialog_hsr_bridge_kind(make_gui):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert win.combo_bridge.get() == BridgeSpec.KINDS["single"]
+    win.combo_bridge.set(BridgeSpec.KINDS["hsr"])
+    win.bridge_path.set("")  # 고속철도 복선은 내장 템플릿을 쓰므로 비워도 됨
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.bridge.kind == "hsr" and gui.bridge.enabled
+
+
 def test_option_dialog_single_track_resets_distance(make_gui):
     gui = make_gui()
     gui.track_type, gui.track_distance = "복선-하선", 4.3

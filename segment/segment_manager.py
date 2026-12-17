@@ -7,6 +7,7 @@ import numpy as np
 
 import config
 from corridor.track_corridor import TrackCorridor, slope_edge_and_daylight
+from corridor.track_group import ungrouped_runs
 from coord.coord_sampler import CoordinateProcessor
 import logging
 
@@ -24,7 +25,8 @@ from terrain.terrain_builder import TerrainBuilder
 class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
-                 main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None):
+                 main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None,
+                 track_groups=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -44,6 +46,8 @@ class SegmentProcessor:
         # 갱문: {"owned": [갱문·사면을 이 세그먼트에 저장], "near": [지형 클리핑만], "ground_fn": DEM 지반고}
         self.portal_builder = portal_builder
         self.portal_items = portal_items or {}
+        # 복선 노반 묶음 (corridor/track_group.TrackGroups): 본선에 묶인 선로는 자체 노반을 만들지 않음
+        self.track_groups = track_groups
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -75,6 +79,13 @@ class SegmentProcessor:
                 # (기존: 범위 밖으로 나갔다 들어온 두 구간을 범위 밖을 가로지르는 면으로 이어 붙임)
                 runs = [r for r in CoordinateProcessor.split_by_station_gap(
                     seg_coords, config.MAX_TRACK_STATION_GAP_M) if len(r) >= 2]
+                if track_idx > 0 and self.track_groups is not None and runs:
+                    total = len(runs)
+                    runs = [part for r in runs for part in ungrouped_runs(
+                        r, self.track_groups.grouped(track_idx, [p[0] for p in r]))]
+                    if total and not runs:
+                        logging.info(f'트랙: {track_name} - Segment {idx} 전 구간이 본선 노반에 묶임 → 스킵')
+                        continue
                 if not runs:
                     logging.info(f'트랙: {track_name} - Segment {idx} 범위 내 좌표 부족 → 스킵')
                     continue
@@ -88,7 +99,8 @@ class SegmentProcessor:
                     structures = self.main_structure_list if track_idx == 0 else self.structure_list
                     no_track = self.main_track_structure_list if track_idx == 0 else self.structure_list
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
-                        idx, label, track_stations, track_coords, terrain_mesh, structures, no_track)
+                        idx, label, track_stations, track_coords, terrain_mesh, structures, no_track,
+                        groups=self.track_groups if track_idx == 0 else None)
                     if track_idx == 0:
                         main_slopes.extend(range(len(all_slope_lefts), len(all_slope_lefts) + len(slope_lefts)))
                     slope_owners.extend([len(track_meshes)] * len(slope_lefts))
@@ -390,7 +402,7 @@ class SegmentProcessor:
         logging.info(f"Segment {idx} 모든 작업 완료!")
 
     def _build_slopes_for_track(self, idx, label, stations, seg_coords, terrain_mesh, structure_list=None,
-                                track_structure_list=None):
+                                track_structure_list=None, groups=None):
         """
         단일 트랙을 코리더로 만들어 트랙 메쉬와 토공 구간별 사면을 반환.
         지형 생성/클리핑은 하지 않음 (process_segment에서 통합 처리).
@@ -398,7 +410,7 @@ class SegmentProcessor:
         """
         corridor = TrackCorridor(label, stations, seg_coords, structure_list or self.structure_list,
                                  self.track_width, self.section, terrain_mesh,
-                                 track_structure_list=track_structure_list)
+                                 track_structure_list=track_structure_list, groups=groups)
         kinds = ", ".join(f"{r.kind} {r.start:.0f}~{r.end:.0f}" for r in corridor.ranges)
         logging.info(f"Segment {idx} [{label}] 코리더 구간: {kinds}")
         track_mesh, slope_lefts, slope_rights = corridor.build()
