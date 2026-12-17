@@ -162,7 +162,18 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
                              end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
         'placement': PlacementSpec(),
+        'georef': None, 'exclude_rails': set(),
     }
+
+
+def test_collect_inputdata_exclude_rails(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file)
+    gui.exclude_rails.set("110, 200,201")
+    assert gui._collect_inputdata()['exclude_rails'] == {110, 200, 201}
+    gui.exclude_rails.set("1,a")
+    with pytest.raises(ValueError, match="제외 선로 번호"):
+        gui._collect_inputdata()
 
 
 def test_struct_file_optional_only_in_auto_mode(make_gui, coord_file):
@@ -373,6 +384,33 @@ def test_option_dialog_placement_xlsx_disables_entries(make_gui):
         assert str(e[k].cget("state")) == "disabled"
     apply_btn.invoke()
     assert gui.placement.mode == "xlsx"
+
+
+def test_option_dialog_georeference(make_gui, dialogs):
+    from alignment.track_input import GeoReference
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    g = win.geo_entries
+    assert not win.geo_var.get() and str(g["x"].cget("state")) == "disabled"
+    win.geo_var.set(True)
+    gui.root.update()
+    assert str(g["x"].cget("state")) == "normal"
+    _set_entry(g["x"], "229266.2832")
+    _set_entry(g["y"], "abc")
+    _set_entry(g["azimuth"], "312.2875")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+    _set_entry(g["y"], "446967.3307")
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.georef == GeoReference(x=229266.2832, y=446967.3307, azimuth=312.2875, z=None)
+
+    # 다시 열면 값 유지, 끄면 None
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert win.geo_var.get() and win.geo_entries["azimuth"].get() == "312.2875"
+    win.geo_var.set(False)
+    apply_btn.invoke()
+    assert gui.georef is None
 
 
 def test_option_dialog_bridge_settings(make_gui, dialogs, tmp_path):
