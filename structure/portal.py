@@ -51,9 +51,17 @@ _FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
 
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
+# 파일 경로는 dir 기준 (다른 세트 파일도 "../세트/파일" 로 재사용 가능)
+# fit: 갱문을 라이닝 단면에 맞추는 변형 (x 꺾은선 대응점 원본→대상, y 배율). 없으면 그대로
+_TUNNEL_DIR = os.path.join(config.ASSETS_DIR, "tunnel")
 TUNNEL_SETS = {
-    "hsr_d5": dict(label="고속철도 복선 D=5.0 (경부)", dir=os.path.join(config.ASSETS_DIR, "tunnel", "hsr_d5"),
+    "hsr_d5": dict(label="고속철도 복선 D=5.0 (경부)", dir=os.path.join(_TUNNEL_DIR, "hsr_d5"),
                    portal="portal.csv", lining="lining.csv", texture="Polished Concrete New.jpg", spacing=5.0),
+    # 호남: 경부 갱문을 호남 라이닝 안쪽 단면(벽 -4.23 / 9.03, 아치 꼭대기 8.75, D=4.8)에 맞춰 줄여 씀
+    "hsr_d48": dict(label="고속철도 복선 D=4.8 (호남)", dir=os.path.join(_TUNNEL_DIR, "hsr_d48"),
+                    portal="../hsr_d5/portal.csv", lining="lining.csv",
+                    texture="../hsr_d5/Polished Concrete New.jpg", spacing=4.8,
+                    fit=(((-4.6, 0.0, 5.0, 9.6), (-4.23, 0.0, 4.8, 9.03)), 8.75 / 9.09)),
 }
 
 
@@ -71,6 +79,7 @@ class PortalSpec:
     mirror_end: bool = False   # 종점 갱문 = 시점 템플릿 좌우 반전
     texture: str = ""          # 모든 부재 텍스처를 이 파일로 덮어씀
     track_spacing: float = 0.0  # 복선 템플릿의 선로 간격 D (0 = 단선 템플릿, 넓힘 없음)
+    portal_fit: tuple = ()     # 갱문 변형 ((x 원본점, x 대상점), y 배율), TUNNEL_SETS 의 fit
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -82,11 +91,14 @@ class PortalSpec:
         if kind not in TUNNEL_SETS:
             raise ValueError(f"터널 형식이 올바르지 않습니다: {kind}")
         t = TUNNEL_SETS[kind]
-        portal = os.path.join(t["dir"], t["portal"])
+
+        def path(name):
+            return os.path.normpath(os.path.join(t["dir"], name))
+        portal = path(t["portal"])
         kwargs = {k: v for k, v in kwargs.items() if k not in ("start_template", "end_template")}
         return cls(start_template=portal, end_template=portal, kind=kind, mirror_end=True,
-                   lining_template=os.path.join(t["dir"], t["lining"]),
-                   texture=os.path.join(t["dir"], t["texture"]), track_spacing=t["spacing"], **kwargs)
+                   lining_template=path(t["lining"]), texture=path(t["texture"]),
+                   track_spacing=t["spacing"], portal_fit=t.get("fit", ()), **kwargs)
 
     @property
     def enabled(self):
@@ -190,6 +202,24 @@ class PortalTemplate:
 
     def mirrored(self):
         return self.transformed(lambda x: -x, True)
+
+    def fitted(self, x_src, x_dst, y_scale):
+        """x 는 대응점 사이 꺾은선(양 끝 바깥은 끝 구간 기울기로 연장), y 는 배율 (레일면 0 고정)"""
+        xs, xd = np.asarray(x_src, dtype=np.float64), np.asarray(x_dst, dtype=np.float64)
+        if len(xs) < 2 or len(xs) != len(xd) or np.any(np.diff(xs) <= 0) or np.any(np.diff(xd) <= 0):
+            raise ValueError(f"갱문 변형 대응점이 올바르지 않습니다: {x_src} → {x_dst}")
+        k0, k1 = (xd[1] - xd[0]) / (xs[1] - xs[0]), (xd[-1] - xd[-2]) / (xs[-1] - xs[-2])
+
+        def fx(x):
+            return np.where(x < xs[0], xd[0] + (x - xs[0]) * k0,
+                            np.where(x > xs[-1], xd[-1] + (x - xs[-1]) * k1, np.interp(x, xs, xd)))
+        parts = []
+        for p in self.parts:
+            v = p.vertices.copy()
+            v[:, 0] = fx(v[:, 0])
+            v[:, 1] *= y_scale
+            parts.append(replace(p, vertices=v))
+        return self.with_parts(parts)
 
     def texture_files(self):
         names = {p.texture for p in self.parts if p.texture}
@@ -547,6 +577,9 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     rails = [r for r in alignment.raildata if r]
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
     start = PortalTemplate.load(spec.start_template)
+    if spec.portal_fit:
+        (x_src, x_dst), y_scale = spec.portal_fit
+        start = start.fitted(x_src, x_dst, y_scale)
     end = start.mirrored() if spec.mirror_end else PortalTemplate.load(spec.end_template)
     lining = LiningTemplate.load(spec.lining_template) if spec.lining_template and spec.lining else None
     if spec.texture:  # 모든 부재를 기본 콘크리트 텍스처로 (템플릿의 같은 텍스처 축척 유지)
