@@ -16,7 +16,9 @@ def test_full_pipeline_runs_and_writes_outputs(pipeline_workspace):
     for idx in (1, 2):
         assert (out / "obj" / f"segment_{idx}.obj").stat().st_size > 0
         csv_text = (out / "csv" / f"segment_{idx}.csv").read_text(encoding="utf-8")
-        assert "AddFace2" in csv_text and "Track 선로1" in csv_text and "Slope Left" in csv_text
+        assert "AddFace2" in csv_text and "Track 자선" in csv_text and "Slope Left" in csv_text
+        # 우측 4.3 m 병행 선로는 본선 노반에 묶여 따로 트랙/사면을 만들지 않음
+        assert "Track 선로1" not in csv_text
         assert (out / "DEM" / f"terrain_part_{idx}.tif").exists()
     assert (out / "shp" / "segment_1.shp").exists()
     freeobj = (out / "obj" / "freeobjfile.txt").read_text(encoding="utf-8").splitlines()
@@ -139,17 +141,17 @@ def test_pipeline_with_bveparser_outputs(pipeline_workspace, tmp_path):
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
     groups = re.split(r"; ─── GROUP: (.*) ───\n", text)[1:]
     tracks = {name: body for name, body in zip(groups[::2], groups[1::2]) if name.startswith("Track")}
-    assert set(tracks) == {"Track 자선", "Track 선로1"}
+    # 4.3 m 병행 선로는 본선 노반에 묶여 자체 트랙이 없음
+    assert set(tracks) == {"Track 자선"}
 
-    def centers(body):
-        v = np.array([[float(t) for t in l.split(",")[1:4]] for l in body.splitlines() if l.startswith("AddVertex")])
-        n = len(v) // 3  # 트랙 메쉬 = 좌측 n · 중심 n · 우측 n
-        return v[n:2 * n]
-
-    main_c, side_c = centers(tracks["Track 자선"]), centers(tracks["Track 선로1"])
-    # 병행 선로는 자선에서 4.3 m 떨어져 있어야 함 (좌표를 그대로 사용)
-    d = [np.min(np.linalg.norm(main_c[:, [0, 2]] - p[[0, 2]], axis=1)) for p in side_c]
-    assert np.allclose(d, 4.3, atol=0.3)
+    v = np.array([[float(t) for t in l.split(",")[1:4]] for l in tracks["Track 자선"].splitlines()
+                  if l.startswith("AddVertex")])
+    cols = v.reshape(5, -1, 3)  # 왼쪽 끝 · 중심 · 마루 · 선로1 · 오른쪽 끝
+    side = np.linalg.norm(cols[3][:, [0, 2]] - cols[1][:, [0, 2]], axis=1)
+    edge = np.linalg.norm(cols[4][:, [0, 2]] - cols[3][:, [0, 2]], axis=1)
+    # 선로1 이 그려진 곳은 중심에서 4.3 m (좌표 그대로), 끝난 곳은 중심으로 접힘. 바깥 노반 끝은 반폭 4 m
+    assert np.all(np.isclose(side, 4.3, atol=0.3) | (side < 1e-6)) and (side > 4).sum() > len(side) / 2
+    assert np.allclose(edge, 4.0, atol=0.05)
 
 
 def test_structure_placement_modes(pipeline_workspace, caplog):
@@ -227,11 +229,14 @@ def test_local_coordinates_with_georeference_match_world(pipeline_workspace, tmp
     assert np.abs(restored - world).max() < 1e-3
 
 
-def test_double_track_virtual_counterpart(pipeline_workspace):
-    """복선-하선, rail_info 없음 → 선로0 오른쪽에 가상 상대선 트랙 생성"""
+def test_double_track_virtual_counterpart(pipeline_workspace, caplog):
+    """복선-하선, rail_info 없음 → 선로0 오른쪽에 가상 상대선 트랙 생성 (본선 노반에 묶임)"""
     ws = pipeline_workspace
+    caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
                         'segs': [1], 'is_visible': False,
                         'track_width': 4.0, 'track_type': '복선-하선', 'track_distance': 4.3})
     text = (ws["out"] / "csv" / "segment_1.csv").read_text(encoding="utf-8")
-    assert "Track 자선" in text and "Track 선로1" in text
+    # 가상 상대선(4.3 m)은 본선 노반에 묶임 → 노반은 하나
+    assert "Track 자선" in text and "Track 선로1" not in text
+    assert any("복선 노반 묶음" in r.message for r in caplog.records)

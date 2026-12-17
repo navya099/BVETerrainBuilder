@@ -43,6 +43,10 @@ def ensure_output_dirs():
 
 # 옆 트랙과 겹치는 사면을 줄일 때 같은 노반으로 볼 높이 차이 (m). 이보다 높이가 다르면(입체교차 등) 사면을 그대로 둠
 SLOPE_TRACK_LEVEL_TOL_M = 2.0
+# 복선 노반 묶음: 본선과 옆 선로 노반 끝 사이 틈이 이 값 이하(선로 간격 <= 트랙 폭 + 이 값)면 노반 하나로 합침 (m)
+TRACK_GROUP_GAP_M = 4.0
+# 옆 선로를 찾는 최대 횡거 (m): 교량 형식 선택 등에서 상대 선로로 볼 범위
+TRACK_PAIR_MAX_M = 200.0
 
 # 코리더 사면 계산 시 측점마다 넘기는 지형 TIN 반경 (m). 가장 넓은 사면보다 커야 함
 CORRIDOR_TIN_RADIUS_M = 200.0
@@ -56,6 +60,9 @@ BRIDGE_FOOTING_EMBED_M = 1.0
 # 기본 교량 템플릿 (저장소에 포함된 OpenBVE PSC 거더교 단선 CSV 객체, 텍스처는 같은 폴더)
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 DEFAULT_BRIDGE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_single.csv")
+# 고속철도 복선 교량 템플릿 폴더 (복선교 / 단선교 L·R, 복선교 선로 간격 4.8 m)
+HSR_BRIDGE_DIR = os.path.join(ASSETS_DIR, "bridge", "hsr")
+HSR_BRIDGE_SPACING_M = 4.8
 # 터널 갱문 템플릿 (시점 / 좌우 반전된 종점용)
 DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start.csv")
 DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")

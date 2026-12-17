@@ -204,6 +204,17 @@ class MainGUI:
         option_win.abutment_var = abutment_var
         ttk.Checkbutton(bridge_frame, text="교대 생성", variable=abutment_var).grid(
             row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        # 교량 형식: 단선 템플릿(위 CSV) / 고속철도 복선(내장 복선교·단선교 L·R, 상대 선로 간격으로 선택)
+        bridge_kinds = list(BridgeSpec.KINDS)
+        ttk.Label(bridge_frame, text="교량 형식").grid(row=4, column=0, sticky="w", pady=2)
+        combo_bridge = ttk.Combobox(bridge_frame, values=[BridgeSpec.KINDS[k] for k in bridge_kinds],
+                                    state="readonly", width=14)
+        combo_bridge.set(BridgeSpec.KINDS[self.bridge.kind])
+        combo_bridge.grid(row=4, column=1, sticky="e", padx=(8, 0), pady=2)
+        option_win.combo_bridge = combo_bridge
+        ttk.Label(bridge_frame, text="고속철도 복선: 상·하선 간격이 좁으면 복선교,\n"
+                                     "벌어지면 단선교 L·R (위 템플릿 CSV 는 쓰지 않음)",
+                  foreground="gray").grid(row=5, column=0, columnspan=2, sticky="w")
 
         # ── 터널 갱문 ──
         portal_var = tk.BooleanVar(value=self.portal.enabled)
@@ -297,7 +308,8 @@ class MainGUI:
                 return
             try:
                 bridge = BridgeSpec(template_path=bridge_path.get().strip(), span=values["bridge_span"],
-                                    abutment=abutment_var.get()).validate()
+                                    abutment=abutment_var.get(),
+                                    kind=bridge_kinds[combo_bridge.current()]).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return

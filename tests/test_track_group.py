@@ -1,0 +1,66 @@
+"""복선 노반 묶음 (corridor/track_group.py)"""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from corridor.track_group import (TrackGroups, lateral_offsets, padded_side_profile, side_profile,
+                                  ungrouped_runs)
+
+
+def _track(points):
+    rails = [SimpleNamespace(station=s, coord=SimpleNamespace(x=x, y=y, z=z)) for s, x, y, z in points]
+    return SimpleNamespace(raildata=rails, name="t")
+
+
+def _straight(offset_fn, n=41, z=100.0):
+    """북쪽(+y)으로 가는 직선. offset_fn(측점) = 오른쪽(+x) 횡거"""
+    return [(25.0 * i, offset_fn(25.0 * i), 25.0 * i, z) for i in range(n)]
+
+
+def test_side_profile_crown_between_tracks():
+    pts = side_profile((4.8,), half_width=4.0, slope=-0.03)
+    assert [(round(d, 3), round(z, 4)) for d, z, _ in pts] == [(0, 0), (2.4, 0.072), (4.8, 0), (8.8, -0.12)]
+    single = side_profile((), half_width=4.0, slope=-0.03)
+    assert [(d, round(z, 4)) for d, z, _ in single] == [(0, 0), (4.0, -0.12)]
+
+
+def test_padded_profile_collapses_missing_tracks():
+    pts = padded_side_profile((), 4.0, -0.03, count=1)
+    assert len(pts) == 4 and pts[1] == pts[2] == (0.0, 0.0) and pts[-1][0] == 4.0
+
+
+def test_lateral_offsets_sign_and_extent():
+    main = np.array(_straight(lambda s: 0.0))[:, 1:]
+    right = np.array(_straight(lambda s: 4.8, n=21))[:, 1:]          # 0~500 m 만
+    left = np.array(_straight(lambda s: -5.0))[:, 1:]
+    high = np.array(_straight(lambda s: 4.8, z=110.0))[:, 1:]         # 입체교차
+    r = lateral_offsets(main, right)
+    assert np.allclose(r[:21], 4.8) and np.isnan(r[22:]).all()
+    assert np.allclose(lateral_offsets(main, left), -5.0)
+    assert np.isnan(lateral_offsets(main, high)).all()
+
+
+def test_groups_split_where_tracks_diverge():
+    main = _track(_straight(lambda s: 0.0))
+    # 0~400 m 간격 4.8, 그 뒤로 벌어져 1000 m 에서 40 m
+    other = _track(_straight(lambda s: 4.8 if s <= 400 else 4.8 + (s - 400) * 0.06))
+    g = TrackGroups([main, other], track_width=8.0, gap=4.0)
+    assert g.offsets_at(200.0) == ((), (pytest.approx(4.8),))
+    assert g.offsets_at(1000.0) == ((), ())
+    mask = g.grouped(1, [25.0 * i for i in range(41)])
+    limit_station = 400 + (12.0 - 4.8) / 0.06  # 간격 12 m (트랙 폭 8 + 틈 4) 까지 묶음
+    assert mask[np.array([25.0 * i for i in range(41)]) <= limit_station - 1].all()
+    assert not mask[np.array([25.0 * i for i in range(41)]) > limit_station + 1].any()
+    assert g.max_counts(0, 1000) == (0, 1)
+    tracks, lat = g.partner([100.0, 1000.0])
+    assert list(tracks) == [1, 1] and lat[0] == pytest.approx(4.8) and lat[1] == pytest.approx(40.8)
+
+
+def test_ungrouped_runs_overlap_one_point():
+    run = [(25.0 * i, 0, 0, 0) for i in range(10)]
+    mask = np.array([True] * 4 + [False] * 6)
+    parts = ungrouped_runs(run, mask)
+    assert len(parts) == 1 and parts[0][0][0] == 75.0 and parts[0][-1][0] == 225.0
+    assert ungrouped_runs(run, np.ones(10, dtype=bool)) == []
+    assert ungrouped_runs(run, np.zeros(10, dtype=bool)) == [run]
