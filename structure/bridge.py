@@ -627,12 +627,7 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
     else:
         template = BridgeTemplate.load(spec.template_path, spec.block_length)
     path = _track_path(alignment)
-    pairing = None
-    if variants is not None and tracks is not None and groups is not None:
-        st = path.s
-        partner, lateral = groups.partner(st)
-        paths = {int(k): _track_path(tracks[int(k)]) for k in np.unique(partner) if k > 0}
-        pairing = BridgePairing(st, partner, lateral, paths, groups.limit)
+    pairing = make_pairing(path, tracks, groups) if variants is not None else None
     builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width, fill_ratio,
                             formation_slope, variants=variants, pairing=pairing)
     n_deck = sum(p.kind == "deck" for p in builder.pieces)
@@ -648,6 +643,15 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
                  "left": "단선교 L", "right": "단선교 R"}
         logging.info("고속철도 교량 형식: " + ", ".join(f"{names[k]} {v}경간" for k, v in sorted(counts.items())))
     return builder
+
+
+def make_pairing(path, tracks, groups):
+    """본선 측점별 상대 선로 (TrackGroups.partner) → BridgePairing (터널 갱문·라이닝도 같이 씀)"""
+    if tracks is None or groups is None:
+        return None
+    partner, lateral = groups.partner(path.s)
+    paths = {int(k): _track_path(tracks[int(k)]) for k in np.unique(partner) if k > 0}
+    return BridgePairing(path.s, partner, lateral, paths, groups.limit)
 
 
 def _track_path(alignment):
