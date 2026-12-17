@@ -33,6 +33,22 @@ class MeshPart:
                         self.uv, self.color, self.texture)
 
 
+def retexture(part, texture, uv_per_m=0.5):
+    """부재 텍스처를 바꾸고 UV 를 다시 계산 (면 법선의 주축을 뺀 두 축으로 투영, 1 m 당 uv_per_m)
+
+    스케치업 내보내기처럼 면(다각형)마다 정점을 따로 두면 면마다 투영이 맞습니다.
+    """
+    v, f = part.vertices, part.faces
+    normal = np.zeros_like(v)
+    if len(f):
+        n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+        for k in range(3):
+            np.add.at(normal, f[:, k], n)
+    axis = np.argmax(np.abs(normal), axis=1)
+    uv = np.where(axis[:, None] == 0, v[:, [2, 1]], np.where(axis[:, None] == 1, v[:, [0, 2]], v[:, [0, 1]]))
+    return MeshPart(v, f, part.face2, uv * uv_per_m, (255, 255, 255, 255), texture)
+
+
 @dataclass
 class _Builder:
     vertices: list = field(default_factory=list)

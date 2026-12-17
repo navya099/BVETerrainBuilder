@@ -171,7 +171,8 @@ class MainProcessor:
     def _prepare_portals(self, main_al, segments):
         """본선 터널 갱문 배치를 만들고 세그먼트에 배분, 템플릿 텍스처 복사"""
         self.portal_builder = create_portal_builder(self.portal, main_al, self.structure_list, self.section,
-                                                    formation_half_width=self.track_width / 2)
+                                                    formation_half_width=self.track_width / 2,
+                                                    tracks=self.tracks, groups=self.track_groups)
         self._portal_cache = {}
         self.portal_owners, self.lining_owners = {}, {}
         if self.portal_builder is None:

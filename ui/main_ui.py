@@ -228,6 +228,15 @@ class MainGUI:
         option_win.lining_var = lining_var
         ttk.Checkbutton(portal_frame, text="터널 내부(라이닝) 생성", variable=lining_var).grid(
             row=len(portal_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w", pady=(2, 0))
+        # 터널 형식: 기본 템플릿(시/종점 갱문 + 단면 늘림) / 내장 터널 세트(갱문 + 라이닝 블록)
+        tunnel_kinds = list(PortalSpec.KINDS)
+        tunnel_row = len(portal_frame.grid_slaves(column=0))
+        ttk.Label(portal_frame, text="터널 형식").grid(row=tunnel_row, column=0, sticky="w", pady=2)
+        combo_tunnel = ttk.Combobox(portal_frame, values=[PortalSpec.KINDS[k] for k in tunnel_kinds],
+                                    state="readonly", width=22)
+        combo_tunnel.set(PortalSpec.KINDS.get(self.portal.kind, PortalSpec.KINDS["single"]))
+        combo_tunnel.grid(row=tunnel_row, column=1, sticky="e", padx=(8, 0), pady=2)
+        option_win.combo_tunnel = combo_tunnel
 
         # ── 구조물 위치 ──
         ttk.Label(placement_frame, text="판별 방식").grid(row=0, column=0, sticky="w", pady=2)
@@ -318,7 +327,8 @@ class MainGUI:
                 portal = self._default_portal(portal_var.get(), cover=values["portal_cover"],
                                               slope_ratio=values["portal_slope"],
                                               setback=values["portal_setback"],
-                                              lining=lining_var.get()).validate()
+                                              lining=lining_var.get(),
+                                              kind=tunnel_kinds[combo_tunnel.current()]).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return
@@ -361,8 +371,13 @@ class MainGUI:
         option_win.apply_button.grid(row=1, column=0, columnspan=2, pady=10)
 
     @staticmethod
-    def _default_portal(enabled=True, **kwargs):
-        """저장소 기본 갱문 템플릿 설정 (템플릿 파일이 없거나 끄면 미생성)"""
+    def _default_portal(enabled=True, kind="single", **kwargs):
+        """저장소 기본 갱문 템플릿 설정 (템플릿 파일이 없거나 끄면 미생성)
+
+        kind 가 터널 세트 이름이면 그 세트의 갱문·라이닝을 쓴다 (끄면 형식만 기억).
+        """
+        if kind != "single":
+            return PortalSpec.from_set(kind, **kwargs) if enabled else PortalSpec(kind=kind, **kwargs)
         start, end = config.DEFAULT_PORTAL_START_TEMPLATE, config.DEFAULT_PORTAL_END_TEMPLATE
         if enabled and os.path.isfile(start) and os.path.isfile(end):
             return PortalSpec(start_template=start, end_template=end, **kwargs)

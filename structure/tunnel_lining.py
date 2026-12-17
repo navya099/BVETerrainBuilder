@@ -12,12 +12,13 @@
 단면은 시점 템플릿 기준(진행 방향 x=오른쪽)입니다. 종점 템플릿은 좌우 반전 + 180° 회전이라
 진행 방향 기준 단면이 시점과 같습니다.
 """
+import os
 from dataclasses import dataclass
 
 import numpy as np
 
 from structure.bridge import _place
-from structure.csv_object import MeshPart
+from structure.csv_object import MeshPart, load_csv_object, retexture
 
 _SECTION_Z_M = -0.5      # 단면을 자르는 템플릿 z (갱구면 바로 바깥, 경사 절단 전)
 _STEP_M = 10.0           # 진행 방향 분할 간격
@@ -203,4 +204,82 @@ def sweep(section, path, start, end, height, step=_STEP_M):
         u = (np.abs(pts[:, 0]) + pts[:, 1]) * k
         uv = np.column_stack([np.tile(u, n), np.repeat((stations - start) * k, m)]) if sp.texture else None
         out.append(MeshPart(verts, faces, np.zeros(len(faces), dtype=bool), uv, sp.color, sp.texture))
+    return out
+
+
+# ── 라이닝 블록 템플릿 (예: 고속철도 복선 NATM) ─────────────────
+class LiningTemplate:
+    """진행 방향 0 ~ block_length 한 블록짜리 터널 내부 객체 (OpenBVE 에서 블록마다 놓던 CSV)
+
+    블록 양 끝 면(z = 0 / block_length 평면 위의 면, 라이닝 두께 단면)은 블록끼리 맞닿는 곳이라 버리고,
+    바깥(땅속)을 향한 면(라이닝 바깥 껍질, 바닥 슬래브 밑면)도 버립니다. 토피가 얇은 곳에서 지형 위로 비치지 않게.
+    """
+
+    def __init__(self, parts, block_length=25.0, source_dir="", name=""):
+        self.block_length = float(block_length)
+        self.source_dir = source_dir
+        self.name = name
+        tol = 0.01
+        self.parts = []
+        allv = np.vstack([p.vertices for p in parts])
+        center = (allv[:, :2].min(axis=0) + allv[:, :2].max(axis=0)) / 2  # 단면 가운데 (x, y)
+        dropped = 0
+        for part in parts:
+            tri = part.vertices[part.faces]
+            z = tri[:, :, 2]
+            cap = (np.abs(z) < tol).all(axis=1) | (np.abs(z - self.block_length) < tol).all(axis=1)
+            # 바깥(땅속)을 향한 면: 면 법선(감은 방향)이 단면 가운데에서 멀어지는 쪽 — 라이닝 바깥 껍질, 슬래브 밑면
+            normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, :2]
+            outward = np.einsum("ij,ij->i", normal, tri.mean(axis=1)[:, :2] - center) > 0
+            keep = ~cap & ~outward
+            dropped += int((~cap & outward).sum())
+            if keep.any():
+                self.parts.append(MeshPart(part.vertices, part.faces[keep], part.face2[keep], part.uv,
+                                           part.color, part.texture))
+        if not self.parts:
+            raise ValueError(f"라이닝 템플릿에 메쉬가 없습니다: {name}")
+
+    @classmethod
+    def load(cls, path, block_length=25.0):
+        parts = load_csv_object(path)
+        return cls(parts, block_length, os.path.dirname(os.path.abspath(path)), os.path.basename(path))
+
+    def retextured(self, texture, uv_per_m):
+        out = object.__new__(LiningTemplate)
+        out.__dict__.update(self.__dict__)
+        out.parts = [retexture(p, texture, uv_per_m) for p in self.parts]
+        return out
+
+    def texture_files(self):
+        return sorted({os.path.join(self.source_dir, p.texture) for p in self.parts if p.texture})
+
+
+def place_blocks(template, path, start, end, height, transform=None):
+    """측점 start~end 를 블록 길이에 가장 가까운 정수 개로 나눠 블록을 선형을 따라 휘어 배치
+
+    transform(local (n,3), stations (n,)) → (local, 면 뒤집기 여부): 좌우 반전·넓힘 등 (선택)
+    """
+    length = end - start
+    if length <= 0.5:
+        return []
+    n = max(1, int(round(length / template.block_length)))
+    edges = np.linspace(start, end, n + 1)
+    out = []
+    for part in template.parts:
+        verts, faces, uvs, off = [], [], [], 0
+        flip = False
+        for a, b in zip(edges[:-1], edges[1:]):
+            v = part.vertices
+            stations = a + v[:, 2] * (b - a) / template.block_length
+            local = np.column_stack([v[:, 0], v[:, 1], np.zeros(len(v))])
+            if transform is not None:
+                local, flip = transform(local, stations)
+            origin, tangent = path.frames(stations)
+            verts.append(_place(local, origin, tangent, height))
+            faces.append((part.faces[:, ::-1] if flip else part.faces) + off)
+            if part.uv is not None:
+                uvs.append(part.uv)
+            off += len(v)
+        out.append(MeshPart(np.vstack(verts), np.vstack(faces), np.tile(part.face2, n),
+                            np.vstack(uvs) if part.uv is not None else None, part.color, part.texture))
     return out

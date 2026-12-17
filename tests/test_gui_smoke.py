@@ -668,3 +668,24 @@ def test_option_dialog_portal_settings(make_gui, dialogs):
     assert not win.winfo_exists()
     assert gui.portal == PortalSpec(cover=2.0, slope_ratio=1.2, setback=0.5, lining=False)
     assert not gui.portal.enabled
+
+
+def test_option_dialog_tunnel_kind(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert win.combo_tunnel.get() == PortalSpec.KINDS["single"]
+    win.combo_tunnel.set(PortalSpec.KINDS["hsr_d5"])
+    _set_entry(e["portal_cover"], "2")
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    p = gui.portal
+    assert p.kind == "hsr_d5" and p.enabled and p.cover == 2.0
+    assert p.mirror_end and p.track_spacing == 5.0
+    assert os.path.isfile(p.lining_template) and os.path.isfile(p.texture)
+
+    # 다시 열면 형식 유지, 갱문을 끄면 형식만 기억
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert win.combo_tunnel.get() == PortalSpec.KINDS["hsr_d5"]
+    win.portal_var.set(False)
+    apply_btn.invoke()
+    assert gui.portal.kind == "hsr_d5" and not gui.portal.enabled
