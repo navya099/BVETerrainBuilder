@@ -283,3 +283,23 @@ def test_widened_tunnel_arch_grows_with_width():
     capped = TunnelEnvelope(runs, [], 4.8, (spring, half, top), crown_max=10.0)
     assert capped.crown(14.8) == pytest.approx(10.0)
     assert TunnelEnvelope(runs, [], 4.8, (spring, half, top)).crown(4.8) == pytest.approx(top)  # 보통 폭은 그대로
+
+
+def test_stepped_widening_blocks_cover_tracks():
+    """계단식 확폭: 넓힌 양을 단계 폭으로 올림해 같은 값이 이어지는 곳을 일정 단면 블록으로, 블록은 선로를 모두 덮음"""
+    from structure.portal import _step_blocks
+    st = np.arange(4000.0, 4101.0, 5.0)
+    left = np.minimum(0.0, -10.0 + (st - 4000.0) * 0.1)  # -10 → 0 으로 좁아짐
+    right = np.full(len(st), 4.8)
+    l0, r0 = np.zeros(len(st)), np.full(len(st), 4.8)
+    blocks = _step_blocks(4000.0, 4100.0, st, left, right, l0, r0, 2.0)
+    assert blocks[0][0] == 4000.0 and blocks[-1][1] == 4100.0
+    assert all(b1[1] == b2[0] for b1, b2 in zip(blocks[:-1], blocks[1:]))  # 빈틈 없이 이어짐
+    assert len(blocks) == 5
+    for s, e, _, l, r in blocks:
+        assert l[0] == l[1] and r[0] == r[1]  # 블록 안은 일정 단면
+        inside = (st >= s) & (st <= e)
+        assert l[0] <= left[inside].min() + 1e-9 and r[0] >= 4.8  # 선로를 덮음
+        assert abs(l[0] / 2.0 - round(l[0] / 2.0)) < 1e-9  # 단계 폭 배수
+    widths = [b[3][0] for b in blocks]
+    assert widths == sorted(widths)  # 선로가 다가올수록 한 단씩 좁아짐

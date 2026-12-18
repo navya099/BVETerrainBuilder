@@ -109,6 +109,7 @@ class PortalSpec:
     portal_bevel: bool = False  # 갱문 = 시점 템플릿(라이닝 블록)을 1:slope_ratio 경사면으로 자른 것
     single_set: str = ""        # 상·하선이 벌어진 터널에 선로마다 놓을 단선 세트 (TUNNEL_SETS 이름)
     widen_crown_max: float = 0.0  # 확폭 터널 최대 천장 높이 (레일면 기준 안쪽 꼭대기, 0 = 제한 없음)
+    widen_step: float = config.TUNNEL_WIDEN_STEP_M  # 계단식 확폭: 단면 폭이 이만큼 바뀔 때마다 단차 (0 = 연속 확폭)
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -136,7 +137,7 @@ class PortalSpec:
         return bool(self.start_template and self.end_template)
 
     def validate(self):
-        for name in ("cover", "slope_ratio", "setback", "widen_crown_max"):
+        for name in ("cover", "slope_ratio", "setback", "widen_crown_max", "widen_step"):
             v = getattr(self, name)
             if not math.isfinite(v) or v < 0 or (name == "slope_ratio" and v == 0):
                 raise ValueError(f"갱문 {name} 값이 올바르지 않습니다: {v}")
@@ -850,7 +851,7 @@ class PortalGroup:
             ends = [(i, piece) for i, b in enumerate(builders) for piece in b.lining
                     if abs(piece[2] - j) <= _JOIN_TOL_M]
             if ends:
-                i, piece = min(ends, key=lambda x: x[0])
+                i, piece = min(ends, key=lambda x: (round(abs(x[1][2] - j), 3), x[0]))  # 경계에 가장 가까운 끝
                 self._wall_at[(i, piece)] = float(piece[2])
 
     def _of(self, portal):
@@ -1042,6 +1043,33 @@ def _arch_profile(template, spacing):
     return spring, half, float(mid.min())
 
 
+def _step_blocks(a, b, st, left, right, l0, r0, step):
+    """확폭 구간 a~b → 일정 단면 블록 [(시작, 끝, 측점, 왼쪽, 오른쪽)] (계단식 확폭)
+
+    보통 복선 단면(l0, r0)에서 바깥으로 넓힌 양을 step 단위로 올림해 같은 값이 이어지는 곳을 한 블록으로 묶고,
+    블록 폭 = 블록 안(경계 앞뒤 한 측점 포함) 선로를 모두 덮는 가장 바깥 값 (짧은 블록은 앞 블록에 붙임)"""
+    m = (st >= a - 1e-6) & (st <= b + 1e-6)
+    if m.sum() < 2:
+        m = np.abs(st - (a + b) / 2) <= np.sort(np.abs(st - (a + b) / 2))[min(1, len(st) - 1)]
+    sm, lm, rm, l0m, r0m = st[m], left[m], right[m], l0[m], r0[m]
+
+    def q_left(x, ref):
+        return ref - np.ceil(np.round((ref - x) / step, 6)) * step
+
+    def q_right(x, ref):
+        return ref + np.ceil(np.round((x - ref) / step, 6)) * step
+    ref_l, ref_r = float(np.max(l0m)), float(np.min(r0m))
+    states = [(float(q_left(x, ref_l)), float(q_right(y, ref_r))) for x, y in zip(lm, rm)]
+    out = []
+    for _, s, e in _state_runs(states, sm, _BRANCH_MIN_RUN_M):
+        s, e = (a if s == sm[0] else s), (b if e == sm[-1] else e)
+        near = (st >= s - _BRANCH_STEP_M) & (st <= e + _BRANCH_STEP_M) & (st >= a - 1e-6) & (st <= b + 1e-6)
+        l = float(q_left(left[near].min(), ref_l))
+        r = float(q_right(right[near].max(), ref_r))
+        out.append((s, e, np.array([s, e]), np.array([l, l]), np.array([r, r])))
+    return out
+
+
 def _state_runs(states, stations, min_len):
     """측점별 상태 → [(상태, 시작 측점, 끝 측점)] (경계 = 상태가 바뀌는 두 측점 가운데, 짧은 구간은 앞에 붙임)"""
     runs = []
@@ -1142,9 +1170,13 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
                 m = (st >= a) & (st <= b)  # 구간 안 값만 (경계 밖은 끝 값 유지: 경계에서 바로 넓어짐)
                 if not m.any():
                     m = np.abs(st - (a + b) / 2) == np.abs(st - (a + b) / 2).min()
-                runs.append((a, b, st[m], left[m], right[m]))
+                blocks = (_step_blocks(a, b, st, left, right, l0, r0, spec.widen_step) if spec.widen_step > 0
+                          else [(a, b, st[m], left[m], right[m])])
+                runs += blocks
+                breaks |= {x for blk in blocks for x in blk[:2] if s0 < x < e0}
+                steps = f", 계단식 {len(blocks)}단 (단계 폭 {spec.widen_step:g} m)" if spec.widen_step > 0 else ""
                 logging.info(f"터널 {name}: 확폭 {a:.0f}~{b:.0f} (안 선로 0, {', '.join(label(k) for k in sorted(key))}, "
-                             f"본선 기준 폭 {left[m].min():+.1f} ~ {right[m].max():+.1f} m)")
+                             f"본선 기준 폭 {left[m].min():+.1f} ~ {right[m].max():+.1f} m{steps})")
             for k in sep:
                 if k in pieces and abs(pieces[k][-1][1] - a) < 1e-6:
                     pieces[k][-1][1] = b

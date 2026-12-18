@@ -364,6 +364,7 @@ def test_branch_track_in_tunnel_gets_single_bore_then_widened(pipeline_workspace
     wide = next(m for m in msgs if "확폭" in m)
     w0, w1 = map(float, re.search(r"확폭 (\d+)~(\d+)", wide).groups())
     assert w0 == b and w1 >= 3190 and "선로 0, 1, 2" in wide
+    assert "계단식" in wide  # 기본: 단계 폭 2 m 마다 일정 단면 블록
     walls = [m for m in msgs if m.startswith("터널 전이 벽체")]
     assert any(f"({b:.0f})" in m for m in walls)  # 단선 + 복선 → 확폭
     assert any(f"({a:.0f})" in m for m in walls)  # 분기 선로 시작: 단선 터널 끝을 막음

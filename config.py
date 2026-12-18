@@ -75,4 +75,5 @@ DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start
 DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")
 PORTAL_DEFAULT_COVER_M = 1.0
 PORTAL_DEFAULT_SETBACK_M = 1.0  # 되메우기 사면을 갱문 경사 시점에서 터널 쪽으로 물린 거리
+TUNNEL_WIDEN_STEP_M = 2.0  # 계단식 확폭: 확폭 터널 단면 폭이 이만큼 바뀔 때마다 단차 (0 = 연속 확폭)
 PORTAL_SLOPE_REACH_M = 400.0  # 갱문에서 이 거리 안의 세그먼트만 갱구부 사면 클리핑 검사
