@@ -63,6 +63,9 @@ DEFAULT_BRIDGE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_single.
 # 고속철도 복선 교량 템플릿 폴더 (복선교 / 단선교 L·R, 복선교 선로 간격 4.8 m)
 HSR_BRIDGE_DIR = os.path.join(ASSETS_DIR, "bridge", "hsr")
 HSR_BRIDGE_SPACING_M = 4.8
+# 일반철도 복선 교량 (PSC 거더 복선교, 원점 = 왼쪽 선로, 선로 간격 4.3 m). 단선교는 기본 단선 템플릿(L)과 그 반전(R)
+GEN_BRIDGE_DOUBLE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_double.csv")
+GEN_BRIDGE_SPACING_M = 4.3
 # 터널 갱문 템플릿 (시점 / 좌우 반전된 종점용)
 DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start.csv")
 DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")

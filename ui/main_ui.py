@@ -212,7 +212,7 @@ class MainGUI:
         combo_bridge.set(BridgeSpec.KINDS[self.bridge.kind])
         combo_bridge.grid(row=4, column=1, sticky="e", padx=(8, 0), pady=2)
         option_win.combo_bridge = combo_bridge
-        ttk.Label(bridge_frame, text="고속철도 복선: 상·하선 간격이 좁으면 복선교,\n"
+        ttk.Label(bridge_frame, text="고속철도/일반철도 복선: 상·하선 간격이 좁으면 복선교,\n"
                                      "벌어지면 단선교 L·R (위 템플릿 CSV 는 쓰지 않음)",
                   foreground="gray").grid(row=5, column=0, columnspan=2, sticky="w")
 

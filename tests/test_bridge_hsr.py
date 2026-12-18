@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 import config
-from structure.bridge import BridgeBuilder, BridgePairing, BridgeSpec, BridgeTemplate, TrackPath
+from structure.bridge import BridgeBuilder, BridgePairing, BridgeSpec, TrackPath
 
 
 def _path(offset=0.0, length=600.0, z=50.0):
@@ -16,7 +16,7 @@ def _path(offset=0.0, length=600.0, z=50.0):
 @pytest.fixture(scope="module")
 def hsr():
     spec = BridgeSpec(kind="hsr").validate()
-    return spec, {k: BridgeTemplate.load(v) for k, v in spec.hsr_paths.items()}
+    return spec, spec.load_variants()
 
 
 def _builder(hsr, lateral_fn, bridge=(100, 500), formation_half_width=4.0):
@@ -119,3 +119,42 @@ def test_build_merges_hsr_parts(hsr):
     assert {"concrete.bmp", "이미지 210.png"} <= textures
     files = {f.split("/")[-1] for f in b.texture_files()}
     assert {"concrete.bmp", "이미지 210.png", "Blacktop Old 01.jpg", "Metal_Corrogated_Shiny.jpg"} <= files
+
+
+# ── 일반철도 복선 (PSC 거더 복선교 4.3 m + 단선교 L / 반전 R) ──
+@pytest.fixture(scope="module")
+def gen():
+    spec = BridgeSpec(kind="gen").validate()
+    return spec, spec.load_variants()
+
+
+def test_gen_templates(gen):
+    spec, t = gen
+    assert spec.track_spacing == pytest.approx(4.3)
+    assert "일반철도 복선" in spec.describe()
+    double = t["double"]
+    assert double.deck_left == pytest.approx(3.3, abs=0.01) and double.deck_right == pytest.approx(7.6, abs=0.01)
+    assert double.pier and double.pier_foot_y == pytest.approx(-29.6, abs=0.01)
+    # R = 단선 템플릿(L) 반전
+    assert t["right"].deck_left == pytest.approx(t["left"].deck_right)
+    assert t["right"].deck_right == pytest.approx(t["left"].deck_left)
+
+
+def test_gen_double_and_widening(gen):
+    b = _builder(gen, lambda s: np.full_like(np.asarray(s, dtype=float), 4.3))
+    assert b.overlap_spacing == pytest.approx(2 * gen[1]["left"].deck_right)
+    decks = [p for p in b.pieces if p.kind == "deck"]
+    assert {p.variant for p in decks} == {"double"}
+    ab = next(p for p in b.pieces if p.kind == "abutment")
+    assert ab.left == pytest.approx(4.0) and ab.right == pytest.approx(4.3 + 4.0)
+    b = _builder(gen, lambda s: np.full_like(np.asarray(s, dtype=float), 5.0))
+    y = np.concatenate([p.vertices[:, 1] for p in b._deck(next(p for p in b.pieces if p.kind == "deck"))])
+    assert -y.min() == pytest.approx(7.6 + 0.7, abs=0.02) and y.max() == pytest.approx(3.3, abs=0.02)
+
+
+def test_gen_single_left_right_where_tracks_diverge(gen):
+    b = _builder(gen, lambda s: np.full_like(np.asarray(s, dtype=float), 12.0))
+    decks = [p for p in b.pieces if p.kind == "deck"]
+    assert {(p.variant, p.track) for p in decks} == {("left", 0), ("right", 1)}
+    files = {f.split("/")[-1] for f in b.texture_files()}
+    assert {"프로젝트 교량배치2.png", "이미지 222.png", "Polished Concrete New.jpg"} <= files
