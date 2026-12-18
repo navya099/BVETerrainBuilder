@@ -1,0 +1,81 @@
+# CLAUDE.md — BVE 지형 빌더 작업 메모
+
+이 파일은 세션이 끊기거나 요약돼도 유지해야 할 사항을 적어 둡니다. 사용자에게는 **한국어로** 답합니다.
+
+## 관련 저장소
+
+| 저장소 | 용도 |
+| --- | --- |
+| `navya099/BVETerrainBuilder` (이 저장소) | OpenBVE 노선용 지형·노반·사면·구조물(교량·갱문·라이닝) 객체 생성 |
+| `navya099/bveparser` (BVEParser) | OpenBVE `route.csv` 파서. 이 빌더의 입력 `bve_alignment.txt`, `rail_info.txt` 등을 만듦 |
+| `navya099/MyAlignment` | 코리더·사면 계산 라이브러리 (`requirements.txt`에 커밋 고정) |
+| `navya099/myopenbveroutes` (**비공개**) | 테스트 노선 모음. 저장소 루트에 노선 폴더가 있음 (예: `호남고속철도`, `수도권고속철도`, `경부고속철도`, `가상노선/충남선` …) |
+
+- 세션에 없으면 `add_repo`로 붙여 clone 합니다.
+- **myopenbveroutes의 노선 데이터와 그로부터 만든 산출물(좌표, rail_info, 구조물표, DEM, 출력 결과)은 이 저장소에 절대 커밋하지 않습니다.** 스크래치패드에만 두고, 사용자의 myopenbveroutes 복사본은 수정하지 않습니다.
+
+### BVEParser로 테스트 입력 만들기
+
+```bash
+mkdir -p $SCRATCH/bveparser_run && cd $SCRATCH/bveparser_run
+echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/bveparser/main_cui.py
+```
+
+- 필요 패키지: `chardet`, `tqdm`. 노선이 길면 수십 분 걸립니다.
+- 출력은 Windows 경로를 그대로 써서 리눅스에서는 현재 폴더에 `c:\temp\bve_alignment.txt`, `c:\temp\rail_info.txt` 같은 **이름의 파일**로 생깁니다.
+- 방향 비교·승강장 저장 크래시와 Form 출력 버그는 bveparser PR #4로 main에 반영됨.
+- 구조물표(엑셀 `교량`/`터널` 시트)는 노선 폴더의 `교량.txt`/`터널.txt` 블록 주석(`,;이름`)과 측점으로 뽑아 `StructureWriter`로 저장합니다.
+
+### 검증에 쓰는 노선과 좌표 기준점 (EPSG:5186, 방위각 = 동쪽 0 반시계)
+
+| 노선 | 시점 X | 시점 Y | Z | 방위각 | 비고 |
+| --- | --- | --- | --- | --- | --- |
+| 호남고속철도 | 229266.2832 | 446967.3307 | 146.08 | 312.2875 | 주 검증 노선. 복선-하선, 중심간격 4.8 m, 트랙 폭 8, 시공기면 경사 -3, 제외 선로 110,200,201 (사면·터널 운반용 레일) |
+| 수도권고속철도 | 209190.7259 | 542976.6425 | 105.17 | 297.5641 | 대심도 지하 고속선 (지형 검증에는 부적합) |
+
+- 횡단 확인 그림은 로컬 좌표가 아니라 **좌표 변환된 geo 정렬 파일**로 그려야 맞습니다.
+- DEM: SRTM 1arc 타일 (n36_e126, n36_e127, n37_e127 등).
+
+## 개발 환경 / 규칙
+
+- 테스트: `xvfb-run -a python -m pytest -q tests -p no:cacheprovider` (GUI 테스트에 tkinter 필요). 정적 검사: `pyflakes`.
+- 한글 폰트가 없는 환경이면 matplotlib 그림 라벨은 영어로.
+- 작업 브랜치에서 커밋·푸시. **PR 생성·병합은 사용자가 요청할 때만** (squash 병합 후 작업 브랜치를 main으로 리셋).
+- 커밋·PR에 모델 이름을 쓰지 않습니다. 사용자 개인 정보(이메일 등)를 외부로 보내지 않습니다.
+
+## 좌표·구조 결정 사항
+
+- OpenBVE CSV 객체 좌표: x 오른쪽, y 위, z 진행 방향. 노반 = 레일면 − 0.68 m (`RAIL_TO_FORMATION_M`).
+- **복선 구조 = "2번 구조"**: 좌표 파일 = 선로 중심선, 선로0 = 본선(하선), 상대선(상선)은 진행 방향 오른쪽(+). 선로마다 독립 객체.
+  - "복선-하선"/"복선-상선"은 rail_info에 상대선이 없는 구간만 가상 상대선을 만듦.
+- **노반 묶음** (`corridor/track_group.py`, PR #18): 옆 선로가 같은 높이(±2 m)이고 간격 ≤ 트랙 폭 + 4 m(`TRACK_GROUP_GAP_M`)이면 선로0 노반을 넓혀 공용 노반 하나로 만들고 사면은 바깥에만. 간격은 측점마다 선로0 법선과 옆 선로의 교점으로 잼(벌어지는 구간 대응). 묶음 밖 구간은 그 선로가 자기 노반·사면을 만듦.
+- **구조물 위치 판별** (`structure/placement.py`): xlsx 그대로 / xlsx 보정(기본) / 자동. 기준 기본값: 교량 성토고 10 m, 터널 절토고 20 m, 최대 이동 200 m. 결과는 `structure_adjust.xlsx` / `structure_auto.xlsx`로 내보냄.
+- 사면·지형: 사면끼리 겹치면 정리, DEM nodata는 보간, 표고 보정(+100 등)은 옵션.
+
+## 구조물 템플릿
+
+템플릿은 사용자가 OpenBVE에서 쓰던 CSV 객체를 올려 주면 `assets/` 아래에 넣습니다. 고속철도용을 먼저, **일반철도용은 사용자가 요청하면 제공**.
+
+- 템플릿 안의 **지형(사면) 메쉬는 제거** (폭 > 15 m 텍스처 부재 → 로그 "지형(사면) 메쉬 제거"). 사면은 빌더가 만듦.
+- **그림자(SHADOWED) 텍스처는 쓰지 않음**: OpenBVE 자체 그림자 지원. 필요하면 모든 부재를 기본 콘크리트 `Polished Concrete New.jpg`로 덮어씀(`csv_object.retexture`, 면 법선 주축 투영).
+
+### 교량 (`structure/bridge.py`)
+- 단선 템플릿(`psc_girder_single.csv`) 또는 "고속철도 복선"(`assets/bridge/hsr`, PR #18):
+  - 복선교 `hsr_double.csv`(원점 = 왼쪽 선로, 오른쪽 +4.8 m) — 단선교 L·R이 겹치는 간격(< 5.42 m)에서 사용. 간격이 4.8 m와 다르면 x > 2.4 부분을 이동, 선로0이 오른쪽 선로면 반전.
+  - 그 밖은 선로마다 단선교 L(`hsr_single_left.csv`)/R(`hsr_single_right.csv`), 상대 선로 없으면 L.
+  - 교대: 묶음이면 묶음 폭, 아니면 선로마다. 상대 선로 탐색은 `make_pairing`(교량·터널 공용).
+
+### 터널 (`structure/portal.py`, `structure/tunnel_lining.py`)
+- "기본 템플릿": `assets/tunnel/portal_start.csv`/`portal_end.csv`, 내부는 갱문 단면을 늘려 만듦.
+- **터널 세트** (`TUNNEL_SETS`, 옵션 "터널 형식", PR #19): 갱문 1개 + 25 m 라이닝 블록 1개. 종점 갱문 = 시점 갱문 반전. 종류가 여러 개 올 예정이라 세트 목록에 추가하는 방식으로 확장.
+  - `hsr_d5` — 경부고속 복선 D=5.0 (`assets/tunnel/hsr_d5`: `portal.csv` 경사형 23.25 m, `lining.csv` NATM). 원점 = 왼쪽 선로, 오른쪽 +5.0 m. 상대 선로가 왼쪽이면 반전, 간격이 다르면 상대 선로 쪽 절반 이동. 라이닝 블록은 끝 단면·땅속 바깥 면 제거.
+  - `hsr_d48` — 호남고속 복선 D=4.8 (`assets/tunnel/hsr_d48/lining.csv`). 사용자 판단: 형상이 경부와 거의 같아 **갱문은 경부 것을 재사용**하되, 세트의 `fit`으로 호남 라이닝 안쪽 단면(벽 -4.23/9.03, 아치 8.75, D=4.8)에 맞춰 줄임. 세트 경로는 `"../hsr_d5/…"`처럼 다른 세트 파일을 가리킬 수 있음.
+- 갱구부 사면: 토피 1 m, 1:1.5, 되메우기 이격 1 m (옵션).
+
+## 남은 일 / 보류
+
+- 다른 고속철도 터널 세트(사용자가 추가로 올릴 예정), 단선 터널 세트가 오면 선로마다 갱문 배치.
+- 일반철도용 교량·터널 템플릿 (요청 시 제공받음).
+- OSM 건물 (사용자가 .osm/.pbf 제공 필요).
+- DXF 지형 (보류).
+- 상대 선로 쪽 교대 원추형 사면, 측구-수로 연결 (README "보류 사항" 참고).

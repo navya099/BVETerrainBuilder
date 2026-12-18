@@ -156,3 +156,27 @@ def test_double_portal_without_partner_warns(caplog):
     assert ext == {-1: 4.0, 1: 4.0}
     assert t.x_right == pytest.approx(10.35, abs=0.05)
     assert "상대 선로가 없어" in caplog.text
+
+
+def test_honam_set_reuses_fitted_gyeongbu_portal():
+    s = PortalSpec.from_set("hsr_d48").validate()
+    assert s.track_spacing == 4.8 and s.start_template == os.path.join(SET["dir"], SET["portal"])
+    assert os.path.dirname(s.lining_template).endswith("hsr_d48")
+    (x_src, x_dst), y_scale = s.portal_fit
+    raw = PortalTemplate.load(s.start_template)
+    fit = raw.fitted(x_src, x_dst, y_scale)
+    # 대응점: 왼쪽 선로 0 고정, 오른쪽 선로 5.0 → 4.8, 안쪽 벽 -4.6 / 9.6 → -4.23 / 9.03
+    v0, v1 = np.vstack([p.vertices for p in raw.parts]), np.vstack([p.vertices for p in fit.parts])
+    for a, b in ((0.0, 0.0), (5.0, 4.8), (-4.6, -4.23), (9.6, 9.03)):
+        m = np.abs(v0[:, 0] - a) < 1e-6
+        if m.any():
+            assert np.allclose(v1[m, 0], b)
+    assert fit.top == pytest.approx(raw.top * 8.75 / 9.09)
+    assert fit.hood_length == pytest.approx(raw.hood_length)
+    assert fit.x_left > raw.x_left and fit.x_right < raw.x_right  # 바깥 벽도 끝 구간 기울기로 줄어듦
+    lining = LiningTemplate.load(s.lining_template)
+    v = np.vstack([p.vertices[p.faces].reshape(-1, 3) for p in lining.parts])
+    assert v[:, 0].min() == pytest.approx(-4.23, abs=0.01) and v[:, 0].max() == pytest.approx(9.03, abs=0.01)
+    assert v[:, 1].max() == pytest.approx(8.75, abs=0.01)
+    with pytest.raises(ValueError):
+        raw.fitted((0, 1), (1, 0), 1.0)
