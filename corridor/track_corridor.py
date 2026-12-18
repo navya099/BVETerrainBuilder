@@ -34,7 +34,7 @@ from myalignment.target.mapping import TargetMapping
 from myalignment.target.reference import TargetReference
 
 from corridor.cross_section import BenchedSlope, CrossSectionSpec
-from corridor.track_group import VALUE_KEY, GroupFormation, padded_side_profile
+from corridor.track_group import HEIGHT_KEY, VALUE_KEY, GroupFormation, padded_side_profile
 
 EARTHWORK, BRIDGE, TUNNEL = "토공", "교량", "터널"
 _SURFACE = "EG"
@@ -191,8 +191,10 @@ class TrackCorridor:
         context = None
         values = None
         if self.groups is not None:
-            left, right = self.groups.offsets_at(float(np.interp(station, self.axis_stations, self.stations)))
-            values = {VALUE_KEY[-1]: left, VALUE_KEY[1]: right}
+            bve = float(np.interp(station, self.axis_stations, self.stations))
+            left, right = self.groups.offsets_at(bve)
+            left_z, right_z = self.groups.heights_at(bve)
+            values = {VALUE_KEY[-1]: left, VALUE_KEY[1]: right, HEIGHT_KEY[-1]: left_z, HEIGHT_KEY[1]: right_z}
         if with_slope or values:
             surfaces = None
             if with_slope:
@@ -212,8 +214,10 @@ class TrackCorridor:
         left_edge, right_edge = min(lanes, key=lambda p: p.x), max(lanes, key=lambda p: p.x)
         if values is not None:
             slope_ratio = self.section.formation_slope / 100
-            lp = padded_side_profile(values[VALUE_KEY[-1]], self.half_width, slope_ratio, self.group_counts[0])
-            rp = padded_side_profile(values[VALUE_KEY[1]], self.half_width, slope_ratio, self.group_counts[1])
+            lp = padded_side_profile(values[VALUE_KEY[-1]], self.half_width, slope_ratio, self.group_counts[0],
+                                     values[HEIGHT_KEY[-1]])
+            rp = padded_side_profile(values[VALUE_KEY[1]], self.half_width, slope_ratio, self.group_counts[1],
+                                     values[HEIGHT_KEY[1]])
             formation = [(-d, z) for d, z in lp[::-1]] + rp[1:]
         else:
             formation = [(left_edge.x, left_edge.z), (0.0, 0.0), (right_edge.x, right_edge.z)]

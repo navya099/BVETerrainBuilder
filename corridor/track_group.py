@@ -6,7 +6,11 @@
   가장 바깥 선로에서 반폭(트랙 폭 / 2) 바깥이 노반 끝 (노반 횡단 기울기로 내리막)
 - 사면은 묶음 바깥 끝에만 생김
 - 선로 간격이 (트랙 폭 + config.TRACK_GROUP_GAP_M) 보다 벌어지면 묶지 않고 따로 노반을 만듦
-- 높이 차가 config.SLOPE_TRACK_LEVEL_TOL_M 보다 큰 선로(입체교차)는 묶지 않음
+- 높이 차가 config.SLOPE_TRACK_LEVEL_TOL_M 보다 큰 선로(입체교차)는 묶지 않음. 간격·높이 차는 바로 안쪽에
+  묶인 선로 기준(사슬)이라, 정거장 측선처럼 본선에서 멀어지며 조금씩 낮아지는 선로도 계속 묶임
+- 노반 면은 묶인 선로마다 그 선로 높이를 지남 (본선과 높이가 다른 측선)
+- 따로 노반을 가진 선로가 _MIN_GROUP_RUN_M 보다 짧게만 묶이는 구간은 묶지 않음 (갈라지는 유치선이
+  분기 근처에서 잠깐 붙었다 떨어지며 노반 폭이 튀고 부채꼴 면이 생기던 문제)
 
 선로 간격은 본선 측점마다 옆 선로 중심선까지의 횡거(오른쪽 +)로 계산하므로 간격이 변해도 따라갑니다.
 """
@@ -25,32 +29,36 @@ from myalignment.assembly.subassembly import Subassembly
 
 _MIN_SPACING_M = 1.0   # 이보다 가까운 선로는 같은 선로(중복)로 봄
 _END_EXTEND_M = 0.05   # 옆 선로 양 끝 연장 길이 (끝 측점 교차 판정용)
+_MIN_GROUP_RUN_M = 100.0  # 옆 선로가 이보다 짧게 묶였다가 따로 노반으로 이어지면 묶지 않음 (노반 폭이 튀는 것 방지)
 VALUE_KEY = {-1: "group_left", 1: "group_right"}
+HEIGHT_KEY = {-1: "group_left_z", 1: "group_right_z"}
 
 
-def side_profile(offsets, half_width, slope):
+def side_profile(offsets, half_width, slope, heights=None):
     """한쪽(바깥쪽 거리 d >= 0) 노반 꺾은점 [(d, z, 코드)]
 
     offsets: 그쪽에 묶인 선로까지 거리 (오름차순). slope: 노반 횡단 기울기 (비율, 음수 = 바깥쪽 내리막)
+    heights: 묶인 선로의 본선 대비 높이 (없으면 모두 0)
     """
+    heights = tuple(heights) if heights is not None else (0.0,) * len(offsets)
     pts = [(0.0, 0.0, PointCode.LANE_EDGE)]
-    prev = 0.0
-    for d in offsets:
+    prev, prev_z = 0.0, 0.0
+    for d, z in zip(offsets, heights):
         mid = (prev + d) / 2
-        pts.append((mid, -slope * (d - prev) / 2, PointCode.CROWN))
-        pts.append((d, 0.0, PointCode.EDGE))
-        prev = d
-    pts.append((prev + half_width, slope * half_width, PointCode.LANE_EDGE))
+        pts.append((mid, (prev_z + z) / 2 - slope * (d - prev) / 2, PointCode.CROWN))
+        pts.append((d, z, PointCode.EDGE))
+        prev, prev_z = d, z
+    pts.append((prev + half_width, prev_z + slope * half_width, PointCode.LANE_EDGE))
     return pts
 
 
-def padded_side_profile(offsets, half_width, slope, count):
+def padded_side_profile(offsets, half_width, slope, count, heights=None):
     """side_profile 을 선로 count 개 기준 고정 개수(2*count + 2)로: 없는 선로는 마지막 선로 위치에 겹침
 
     트랙 메쉬는 측점마다 꺾은점 수가 같아야 격자로 이을 수 있으므로, 묶인 선로 수가 달라지는 곳은
     폭 0 띠가 벌어지며 이어집니다.
     """
-    pts = side_profile(offsets, half_width, slope)
+    pts = side_profile(offsets, half_width, slope, heights)
     inner, edge = pts[:-1], pts[-1]
     last = inner[-1]
     while len(inner) < 2 * count + 1:
@@ -73,19 +81,20 @@ class GroupFormation(Subassembly):
         if context is not None:
             value = context.values.get(VALUE_KEY[sign])
             if value is not None:
-                return tuple(value)
-        return tuple(self.offsets)
+                return tuple(value), context.values.get(HEIGHT_KEY[sign])
+        return tuple(self.offsets), None
 
     def generate_geometry(self, target_mapping=None):
-        return self._geometry(self._offsets(None, self.side or 1))
+        return self._geometry(*self._offsets(None, self.side or 1))
 
     def _place_with_context(self, origin_x, origin_z, side_sign, target_mapping, context):
         sign = side_sign if side_sign is not None else self.side or 1
-        geometry = self._geometry(self._offsets(context, sign))
+        geometry = self._geometry(*self._offsets(context, sign))
         return self._transform_geometry(*geometry, origin_x, origin_z, sign)
 
-    def _geometry(self, offsets):
-        points = tuple(AssemblyPoint(code, d, z) for d, z, code in side_profile(offsets, self.half_width, self.slope))
+    def _geometry(self, offsets, heights=None):
+        points = tuple(AssemblyPoint(code, d, z)
+                       for d, z, code in side_profile(offsets, self.half_width, self.slope, heights))
         links = tuple(AssemblyLink(LinkCode.LANE, a, b) for a, b in zip(points, points[1:]))
         return points, links
 
@@ -98,15 +107,18 @@ def _frames(xyz):
     return t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
 
 
-def lateral_offsets(main_xyz, other_xyz, level_tol=None, reach=None):
-    """본선 점마다 옆 선로 중심선까지 횡거 (오른쪽 +). 옆 선로가 없거나 높이가 다르면 nan"""
+def lateral_offsets(main_xyz, other_xyz, level_tol=None, reach=None, with_height=False):
+    """본선 점마다 옆 선로 중심선까지 횡거 (오른쪽 +). 옆 선로가 없거나 높이가 다르면 nan
+
+    with_height: (횡거, 본선 대비 높이 차) 를 돌려줌"""
     level_tol = config.SLOPE_TRACK_LEVEL_TOL_M if level_tol is None else level_tol
     reach = config.TRACK_PAIR_MAX_M if reach is None else reach
     main_xyz = np.asarray(main_xyz, dtype=np.float64)
     other_xyz = np.asarray(other_xyz, dtype=np.float64)
     out = np.full(len(main_xyz), np.nan)
+    dz = np.full(len(main_xyz), np.nan)
     if len(other_xyz) < 2 or len(main_xyz) < 2:
-        return out
+        return (out, dz) if with_height else out
     # 끝점이 횡단선 위에 정확히 놓이면 부동소수 오차로 교차를 놓치므로 양 끝을 조금 연장
     xy = other_xyz[:, :2]
     d0, d1 = xy[0] - xy[1], xy[-1] - xy[-2]
@@ -129,53 +141,93 @@ def lateral_offsets(main_xyz, other_xyz, level_tol=None, reach=None):
         z = np.interp(line.project(shapely.Point(q[k])), cum, ext_z)
         if abs(lat[k]) >= _MIN_SPACING_M and abs(z - main_xyz[i, 2]) <= level_tol:
             out[i] = lat[k]
-    return out
+            dz[i] = z - main_xyz[i, 2]
+    return (out, dz) if with_height else out
 
 
 class TrackGroups:
     """본선(첫 트랙)과 묶이는 선로 판정
 
     - offsets_at(측점) → (왼쪽 거리들, 오른쪽 거리들): 본선 노반을 넓힐 선로 거리 (양수, 오름차순)
+    - heights_at(측점) → (왼쪽 높이들, 오른쪽 높이들): 그 선로들의 본선 대비 높이
     - grouped(트랙 번호, 측점들) → 본선 노반에 묶여 자체 노반을 만들지 않을 측점 마스크
     - partner(측점들) → (트랙 번호, 횡거): 가장 가까운 옆 선로 (교량 형식 선택용, 묶임과 무관)
     """
 
     def __init__(self, tracks, track_width, gap=None, level_tol=None):
         gap = config.TRACK_GROUP_GAP_M if gap is None else gap
+        level_tol = config.SLOPE_TRACK_LEVEL_TOL_M if level_tol is None else level_tol
         self.half_width = track_width / 2
         self.limit = track_width + gap
         main = _rails(tracks[0])
         self.stations = main[:, 0]
-        self.offsets = {}  # 트랙 번호 → 본선 측점별 횡거
+        self.offsets = {}  # 트랙 번호 → 본선 측점별 횡거 (본선과 같은 높이만: 교량·터널 짝 찾기용)
+        raw = {}           # 트랙 번호 → (횡거, 높이 차) 높이 제한 없음 (사슬 묶음 판정용)
         for k, track in enumerate(tracks[1:], start=1):
             other = _rails(track)
             if len(other) < 2:
                 continue
-            lat = lateral_offsets(main[:, 1:], other[:, 1:], level_tol)
+            lat, dz = lateral_offsets(main[:, 1:], other[:, 1:], np.inf, with_height=True)
             if np.isfinite(lat).any():
-                self.offsets[k] = lat
-        n = len(self.stations)
-        self.members = [((), ()) for _ in range(n)]  # 측점별 (왼쪽 [(거리, 트랙)], 오른쪽 [...])
-        self.member_mask = {k: np.zeros(n, dtype=bool) for k in self.offsets}
-        for i in range(n):
-            sides = []
-            for sign in (-1, 1):
-                cand = sorted((sign * lat[i], k) for k, lat in self.offsets.items()
-                              if np.isfinite(lat[i]) and sign * lat[i] > 0)
-                chosen, prev = [], 0.0
-                for d, k in cand:
-                    if d - prev > self.limit:
-                        break
-                    if d - prev >= _MIN_SPACING_M:
-                        chosen.append((float(d), k))
-                        prev = d
-                    self.member_mask[k][i] = True  # 앞 선로와 겹친 선로도 묶음에 흡수
-                sides.append(tuple(chosen))
-            self.members[i] = tuple(sides)
+                raw[k] = (lat, dz)
+                level = np.where(np.abs(dz) <= level_tol, lat, np.nan)
+                if np.isfinite(level).any():
+                    self.offsets[k] = level
+        self._raw, self._level_tol = raw, level_tol
+        self.members, self.member_mask = self._chain(set())
+        drop = self._short_runs(raw)
+        if drop:
+            self.members, self.member_mask = self._chain(drop)
         grouped = sum(m.any() for m in self.member_mask.values())
         if grouped:
             logging.info(f"복선 노반 묶음: 본선과 같은 노반으로 묶이는 선로 {grouped}개 "
                          f"(선로 간격 {self.limit:g} m 이하)")
+
+    def _chain(self, drop):
+        """측점마다 안쪽부터 사슬로 묶음 → (측점별 (왼쪽, 오른쪽) [(거리, 트랙, 높이)], 트랙별 마스크)
+
+        drop: 묶지 않을 (트랙, 측점 번호)"""
+        n = len(self.stations)
+        members = [((), ()) for _ in range(n)]
+        mask = {k: np.zeros(n, dtype=bool) for k in self._raw}
+        for i in range(n):
+            sides = []
+            for sign in (-1, 1):
+                cand = sorted((sign * lat[i], k, dz[i]) for k, (lat, dz) in self._raw.items()
+                              if np.isfinite(lat[i]) and sign * lat[i] > 0 and (k, i) not in drop)
+                chosen, prev, prev_z = [], 0.0, 0.0
+                for d, k, z in cand:
+                    if d - prev > self.limit:
+                        break
+                    if abs(z - prev_z) > self._level_tol:
+                        continue  # 입체교차 등: 묶지 않고 건너뜀 (더 바깥 선로는 계속 봄)
+                    if d - prev >= _MIN_SPACING_M:
+                        chosen.append((float(d), k, float(z)))
+                        prev, prev_z = d, z
+                    mask[k][i] = True  # 앞 선로와 겹친 선로도 묶음에 흡수
+                sides.append(tuple(chosen))
+            members[i] = tuple(sides)
+        return members, mask
+
+    def _short_runs(self, raw):
+        """짧게 묶였다가 앞이나 뒤로 따로(묶이지 않은 채) 이어지는 구간의 (트랙, 측점 번호)"""
+        drop = set()
+        for k, m in self.member_mask.items():
+            present = np.isfinite(raw[k][0])
+            i = 0
+            while i < len(m):
+                if not m[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < len(m) and m[j + 1]:
+                    j += 1
+                apart = ((i > 0 and present[i - 1] and not m[i - 1])
+                         or (j + 1 < len(m) and present[j + 1] and not m[j + 1]))
+                if apart and self.stations[j] - self.stations[i] < _MIN_GROUP_RUN_M:
+                    drop.update((k, t) for t in range(i, j + 1))
+                i = j + 1
+        return drop
 
     @property
     def enabled(self):
@@ -188,7 +240,11 @@ class TrackGroups:
 
     def offsets_at(self, station):
         left, right = self.members[int(self._index([station])[0])]
-        return tuple(d for d, _ in left), tuple(d for d, _ in right)
+        return tuple(m[0] for m in left), tuple(m[0] for m in right)
+
+    def heights_at(self, station):
+        left, right = self.members[int(self._index([station])[0])]
+        return tuple(m[2] for m in left), tuple(m[2] for m in right)
 
     def max_counts(self, start, end):
         """측점 범위 안에서 한쪽에 묶인 선로 수의 최대 (왼쪽, 오른쪽)"""

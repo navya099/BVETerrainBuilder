@@ -64,3 +64,37 @@ def test_ungrouped_runs_overlap_one_point():
     assert len(parts) == 1 and parts[0][0][0] == 75.0 and parts[0][-1][0] == 225.0
     assert ungrouped_runs(run, np.ones(10, dtype=bool)) == []
     assert ungrouped_runs(run, np.zeros(10, dtype=bool)) == [run]
+
+
+def test_yard_tracks_chain_by_neighbor_height():
+    """정거장 측선: 본선에서 멀어지며 조금씩 낮아져도 바로 안쪽 선로와 간격·높이가 가까우면 계속 묶임"""
+    main = _track(_straight(lambda s: 0.0))
+    # 선로마다 5 m 간격으로 바깥, 1.5 m 씩 낮아짐 → 셋째 선로는 본선보다 4.5 m 낮음
+    yard = [_track(_straight(lambda s, j=j: 5.0 * j, z=100.0 - 1.5 * j)) for j in (1, 2, 3)]
+    high = _track(_straight(lambda s: -5.0, z=110.0))  # 입체교차: 묶지 않음
+    g = TrackGroups([main, *yard, high], track_width=8.0, gap=4.0)
+    left, right = g.offsets_at(500.0)
+    assert left == () and right == pytest.approx((5.0, 10.0, 15.0))
+    assert g.heights_at(500.0)[1] == pytest.approx((-1.5, -3.0, -4.5))
+    assert all(g.grouped(k, [500.0])[0] for k in (1, 2, 3)) and not g.grouped(4, [500.0])[0]
+    # 짝 찾기(교량·터널)는 본선과 같은 높이 선로만
+    tracks, lat = g.partner([500.0])
+    assert tracks[0] == 1 and lat[0] == pytest.approx(5.0)
+
+
+def test_side_profile_follows_track_heights():
+    pts = side_profile((5.0,), half_width=4.0, slope=-0.03, heights=(-2.0,))
+    assert [(round(d, 3), round(z, 4)) for d, z, _ in pts] == [(0, 0), (2.5, -0.925), (5.0, -2.0), (9.0, -2.12)]
+
+
+def test_short_grouped_run_of_diverging_siding_is_dropped():
+    """분기 근처에서 잠깐(100 m 미만)만 묶였다가 따로 노반으로 벌어지는 유치선은 처음부터 따로"""
+    main = _track(_straight(lambda s: 0.0))
+    # 500 m 에서 11 m 로 시작해 1 m 당 0.05 m 씩 벌어짐 → 520 m 에서 12 m 넘음 (묶임 50 m 미만)
+    siding = _track([p for p in _straight(lambda s: 11.0 + (s - 500) * 0.05) if p[0] >= 500])
+    g = TrackGroups([main, siding], track_width=8.0, gap=4.0)
+    assert not g.grouped(1, [500.0, 525.0, 600.0]).any()
+    assert g.offsets_at(500.0) == ((), ())
+    # 오래 붙어 있는 선로는 그대로 묶임
+    long = _track(_straight(lambda s: 5.0 if s <= 400 else 5.0 + (s - 400) * 0.06))
+    assert TrackGroups([main, long], track_width=8.0, gap=4.0).grouped(1, [100.0, 400.0]).all()
