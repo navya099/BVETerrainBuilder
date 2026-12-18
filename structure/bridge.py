@@ -462,16 +462,21 @@ class BridgeBuilder:
             return out
         return [replace(piece, variant=variant), replace(piece, variant=other, track=track)]
 
-    def abutment_crests(self):
-        """교대마다 원추형 사면 꼭대기 선 위치: [(측점, xy (2,), 교량 쪽 수평 방향 (2,))]"""
+    def abutment_crests(self, track=0):
+        """선로 track 의 교대마다 원추형 사면 꼭대기 선 위치: [(측점, xy (2,), 교량 쪽 수평 방향 (2,))]"""
         out = []
         for p in self.pieces:
-            if p.kind != "abutment" or p.track != 0:
+            if p.kind != "abutment" or p.track != track:
                 continue
             st = p.station - p.direction * self.setback
-            pos, tan = self.path.frames([st])
+            pos, tan = self.paths[track].frames([st])
             out.append((st, pos[0, :2], tan[0] * p.direction))
         return out
+
+    @property
+    def partner_tracks(self):
+        """교대를 따로 만드는 상대 선로 번호 (상·하선이 벌어진 교량)"""
+        return sorted({p.track for p in self.pieces if p.kind == "abutment" and p.track > 0})
 
     def texture_files(self):
         """모든 형식 템플릿의 텍스처 파일 절대 경로"""

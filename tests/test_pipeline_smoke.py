@@ -243,11 +243,13 @@ def test_double_track_virtual_counterpart(pipeline_workspace, caplog):
     assert any("복선 노반 묶음" in r.message for r in caplog.records)
 
 
-@pytest.mark.parametrize("kind, single_label", [("hsr_d48", "고속철도 단선"), ("gen_d43", "일반철도 단선")])
-def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, kind, single_label):
+@pytest.mark.parametrize("kind, single_label, bridge", [("hsr_d48", "고속철도 단선", "hsr"),
+                                                       ("gen_d43", "일반철도 단선", "gen")])
+def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, kind, single_label, bridge):
     """상·하선이 30 m 벌어진 터널: 복선 세트(호남·일반철도)는 짝 단선 세트로 선로마다 갱문·라이닝"""
     import math
 
+    from structure.bridge import BridgeSpec
     from structure.portal import PortalSpec
     ws = pipeline_workspace
     rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
@@ -264,7 +266,8 @@ def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, 
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
-                        'track_distance': 0.0, 'portal': PortalSpec.from_set(kind)})
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set(kind),
+                        'bridge': BridgeSpec(kind=bridge)})
     msgs = [r.message for r in caplog.records]
     assert any("상·하선이 벌어진 터널 1개 (1터널)" in m and "선로 1" in m and single_label in m for m in msgs)
     assert any("갱문: 터널 1개, 갱문 4개" in m for m in msgs)  # 선로마다 시점·종점
@@ -274,5 +277,8 @@ def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, 
     assert owned == 4 and lining == 400  # 두 선로 × (갱문 2개, 라이닝 200 m)
     # 상대 선로 코리더도 힌지에서 끝남 (터널 시점 3000 보다 앞)
     assert any(re.search(r"\[선로1\] 코리더 구간: .*터널 29\d\d~", x) for x in msgs)
+    # 벌어진 교량: 상대 선로도 교대 뒤 꼭대기 선에서 토공이 끝나고 원추형 사면이 생김 (교대 2개 × 선로 2개)
+    assert any(re.search(r"\[선로1\] 코리더 구간: 토공 0~49\d, 교량 49\d~70\d", x) for x in msgs)
+    assert any("Segment 1 교대 원추형 사면 4개" in x for x in msgs)
     text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
     assert "Tunnel portal" in text and "Tunnel lining" in text and "Track 선로1" in text
