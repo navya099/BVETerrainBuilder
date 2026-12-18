@@ -5,7 +5,7 @@
 - 종단: (측점, 표고) 접선 연결
 - 구간(Region): 구조물 목록으로 토공 / 교량 / 터널을 나눔
   - 토공: 노반 + BenchedSlope (절토/성토 판별, 소단, 측구; 지형 TIN과 만나는 점까지 사면)
-  - 교량·터널: 사면 없음. 트랙(노반 면)도 구조물 구간(교량, 터널 + 갱문)에서는 만들지 않음
+  - 교량·터널·U형: 사면 없음. 트랙(노반 면)도 구조물 구간(교량, 터널 + 갱문, U형)에서는 만들지 않음
 - 단면 결과를 meshio 트랙 메쉬와 좌/우 사면 메쉬로 변환합니다.
   사면 메쉬는 단면 꺾은점 열(column)마다 측점 n개씩 이어 붙인 격자이며
   (0열 = 노반 끝, 마지막 열 = 사면 끝), 열 번호를 point_data["slope_col"]에 담습니다.
@@ -36,7 +36,7 @@ from myalignment.target.reference import TargetReference
 from corridor.cross_section import BenchedSlope, CrossSectionSpec
 from corridor.track_group import HEIGHT_KEY, VALUE_KEY, GroupFormation, padded_side_profile
 
-EARTHWORK, BRIDGE, TUNNEL = "토공", "교량", "터널"
+EARTHWORK, BRIDGE, TUNNEL, UTYPE = "토공", "교량", "터널", "U형"
 _SURFACE = "EG"
 _MIN_REGION_M = 0.5  # 이보다 짧은 구간은 앞뒤 구간에 흡수 (퇴화 면 방지)
 
@@ -49,13 +49,16 @@ class SectionRange:
 
 
 def classify_ranges(start, end, structure_list):
-    """[start, end] 측점 범위를 구조물 목록으로 토공/교량/터널 구간으로 나눔 (BVE 측점)
+    """[start, end] 측점 범위를 구조물 목록으로 토공/교량/터널/U형 구간으로 나눔 (BVE 측점)
+
+    structure_list['utype'] 은 이 선로의 U형 구조물 (이름, 시점, 종점[, 선로]).
 
     0.5 m 미만의 짧은 틈이나 구조물은 앞뒤 구간에 흡수합니다.
     """
     structures = sorted(
         [(s, e, BRIDGE) for _, s, e in structure_list.get('bridge', [])]
-        + [(s, e, TUNNEL) for _, s, e in structure_list.get('tunnel', [])])
+        + [(s, e, TUNNEL) for _, s, e in structure_list.get('tunnel', [])]
+        + [(float(u[1]), float(u[2]), UTYPE) for u in structure_list.get('utype', [])])
     ranges, cursor = [], start
     for s, e, kind in structures:
         s, e = max(s, cursor), min(e, end)
@@ -95,8 +98,8 @@ class TrackCorridor:
         self.structure_list = structure_list
         # 트랙(노반 면)을 만들지 않는 구조물 구간 (BVE 측점). 기본은 코리더 구조물 구간
         track_sl = structure_list if track_structure_list is None else track_structure_list
-        self.no_track = sorted((float(s), float(e)) for kind in ("bridge", "tunnel")
-                               for _, s, e in track_sl.get(kind, []) if float(e) > float(s))
+        self.no_track = sorted((float(t[1]), float(t[2])) for kind in ("bridge", "tunnel", "utype")
+                               for t in track_sl.get(kind, []) if float(t[2]) > float(t[1]))
         self.half_width = track_width / 2
         self.section = (section or CrossSectionSpec()).validate()
         self.terrain_points = np.asarray(terrain_mesh.points, dtype=np.float64)

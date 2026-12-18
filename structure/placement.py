@@ -136,10 +136,14 @@ class StructurePlacer:
         self.changes = []
         structure_list = structure_list or {"bridge": [], "tunnel": []}
         if self.spec.mode == "adjust":
-            return self.adjust(structure_list)
-        if self.spec.mode == "auto":
-            return self.auto()
-        return {k: list(structure_list.get(k, [])) for k in ("bridge", "tunnel")}
+            out = self.adjust(structure_list)
+        elif self.spec.mode == "auto":
+            out = self.auto()
+        else:
+            out = {k: list(structure_list.get(k, [])) for k in ("bridge", "tunnel")}
+        if structure_list.get("utype"):  # U형 구조물은 판별 대상이 아니므로 그대로 둠
+            out["utype"] = list(structure_list["utype"])
+        return out
 
     # ── adjust ──
     def _suitable(self, kind, station):

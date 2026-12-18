@@ -181,30 +181,48 @@ def lining_pieces(name, start, end, piece=PIECE_M):
     return [(name, float(a), float(b)) for a, b in zip(edges[:-1], edges[1:])]
 
 
-def sweep(section, path, start, end, height, step=_STEP_M):
-    """단면을 측점 start~end 로 늘린 MeshPart 목록 (부재별)"""
+def sweep(section, path, start, end, height, step=_STEP_M, transform=None):
+    """단면을 측점 start~end 로 늘린 MeshPart 목록 (부재별)
+
+    transform(local (n,3), stations (n,)) → (local, 면 뒤집기 여부): 좌우 반전·넓힘 등 (선택)"""
     n = max(2, int(np.ceil((end - start) / step)) + 1)
     stations = np.linspace(start, end, n)
+    return [sweep_segments(np.broadcast_to(sp.segments, (n,) + sp.segments.shape), stations, path, height,
+                           sp.texture, sp.color, sp.uv_per_m, transform) for sp in section]
+
+
+def sweep_segments(segments, stations, path, height, texture, color, uv_per_m, transform=None):
+    """측점마다 단면 선분 (n 측점, m 선분, 2, 2) 을 이어 붙인 MeshPart (단면이 측점마다 달라도 됨)
+
+    선분 p→q 를 진행 방향으로 늘린 면의 법선 = (q_y, -q_x) 쪽 (tunnel_section 과 같은 규칙)"""
+    segments = np.asarray(segments, dtype=np.float64)
+    n, m = len(stations), segments.shape[1] * 2
     origin, tangent = path.frames(stations)
-    out = []
-    for sp in section:
-        pts = sp.segments.reshape(-1, 2)          # 선분 끝점 (2m, 2): p0, q0, p1, q1, ...
-        m = len(pts)
+    verts, flip = [], False
+    for j in range(n):
+        pts = segments[j].reshape(-1, 2)          # 선분 끝점 (2m, 2): p0, q0, p1, q1, ...
         local = np.column_stack([pts, np.zeros(m)])
-        verts = np.vstack([_place(local, origin[j], tangent[j], height) for j in range(n)])
-        seg = np.arange(len(sp.segments)) * 2
-        faces = []
-        for j in range(n - 1):
-            a, b = j * m + seg, j * m + seg + 1
-            c, d = (j + 1) * m + seg + 1, (j + 1) * m + seg
-            faces.append(np.column_stack([a, b, c]))
-            faces.append(np.column_stack([a, c, d]))
-        faces = np.vstack(faces)
-        k = sp.uv_per_m
-        u = (np.abs(pts[:, 0]) + pts[:, 1]) * k
-        uv = np.column_stack([np.tile(u, n), np.repeat((stations - start) * k, m)]) if sp.texture else None
-        out.append(MeshPart(verts, faces, np.zeros(len(faces), dtype=bool), uv, sp.color, sp.texture))
-    return out
+        if transform is not None:
+            local, flip = transform(local, np.full(m, stations[j]))
+        verts.append(_place(local, origin[j], tangent[j], height))
+    verts = np.vstack(verts)
+    seg = np.arange(segments.shape[1]) * 2
+    faces = []
+    for j in range(n - 1):
+        a, b = j * m + seg, j * m + seg + 1
+        c, d = (j + 1) * m + seg + 1, (j + 1) * m + seg
+        faces.append(np.column_stack([a, b, c]))
+        faces.append(np.column_stack([a, c, d]))
+    faces = np.vstack(faces)
+    if flip:
+        faces = faces[:, ::-1]
+    uv = None
+    if texture:
+        k = uv_per_m
+        pts = segments.reshape(n, m, 2)
+        u = (np.abs(pts[:, :, 0]) + pts[:, :, 1]) * k
+        uv = np.column_stack([u.ravel(), np.repeat((stations - stations[0]) * k, m)])
+    return MeshPart(verts, faces, np.zeros(len(faces), dtype=bool), uv, color, texture)
 
 
 # ── 라이닝 블록 템플릿 (예: 고속철도 복선 NATM) ─────────────────

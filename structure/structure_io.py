@@ -4,6 +4,8 @@ import pandas as pd
 
 # 시트 이름, 열 이름 접두사
 _SHEETS = (("bridge", "교량", "br"), ("tunnel", "터널", "tn"))
+# U형 구조물 (선택 시트): 이름, 시작측점, 끝측점, 연장, 선로 번호(비우면 0 = 본선)
+UTYPE_SHEET = "U형"
 
 
 class StructureLoader:
@@ -21,7 +23,30 @@ class StructureLoader:
             df.columns = [f'{p}_NAME', f'{p}_START_STA', f'{p}_END_STA', f'{p}_LENGTH'][:df.shape[1]]
             for _, row in df.iterrows():
                 structure_list[key].append((row[f'{p}_NAME'], row[f'{p}_START_STA'], row[f'{p}_END_STA']))
+        utype = self.parse_utype(filepath)
+        if utype:
+            structure_list['utype'] = utype
         return structure_list
+
+    @staticmethod
+    def parse_utype(filepath):
+        """`U형` 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]"""
+        try:
+            df = pd.read_excel(filepath, sheet_name=UTYPE_SHEET, header=None)
+        except ValueError:  # 시트 없음
+            return []
+        out = []
+        for row in df.itertuples(index=False):
+            row = list(row)
+            try:
+                s, e = float(row[1]), float(row[2])
+            except (IndexError, TypeError, ValueError):
+                continue  # 머리글·빈 줄
+            rail = row[4] if len(row) > 4 and pd.notna(row[4]) else 0
+            out.append((row[0], s, e, int(rail)))
+        if out:
+            logging.info(f"구조물표 U형 구조물 {len(out)}개")
+        return out
 
 
 def _number(v):
@@ -31,7 +56,9 @@ def _number(v):
 
 
 class StructureWriter:
-    """구조물표를 입력과 같은 xlsx 형식으로 저장: `교량`/`터널` 시트, `이름, 시작측점, 끝측점, 연장` (헤더 없음)"""
+    """구조물표를 입력과 같은 xlsx 형식으로 저장: `교량`/`터널` 시트, `이름, 시작측점, 끝측점, 연장` (헤더 없음)
+
+    U형 구조물이 있으면 `U형` 시트에 `이름, 시작측점, 끝측점, 연장, 선로 번호`"""
 
     def save(self, structure_list, path):
         with pd.ExcelWriter(path) as writer:
@@ -39,4 +66,9 @@ class StructureWriter:
                 rows = [[name, _number(s), _number(e), _number(float(e) - float(s))]
                         for name, s, e in sorted(structure_list.get(key, []), key=lambda t: float(t[1]))]
                 pd.DataFrame(rows).to_excel(writer, sheet_name=sheet, header=False, index=False)
+            utype = structure_list.get('utype', [])
+            if utype:
+                rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail)]
+                        for name, s, e, rail in sorted(utype, key=lambda t: float(t[1]))]
+                pd.DataFrame(rows).to_excel(writer, sheet_name=UTYPE_SHEET, header=False, index=False)
         return path

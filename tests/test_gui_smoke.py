@@ -20,6 +20,7 @@ from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from structure.bridge import BridgeSpec  # noqa: E402
 from structure.placement import PlacementSpec  # noqa: E402
 from structure.portal import PortalSpec  # noqa: E402
+from structure.utype import UTypeSpec  # noqa: E402
 import config  # noqa: E402
 from ui import main_ui  # noqa: E402
 
@@ -162,7 +163,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
                              end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
         'placement': PlacementSpec(),
-        'georef': None, 'exclude_rails': set(), 'yard_ranges': [],
+        'georef': None, 'exclude_rails': set(), 'yard_ranges': [], 'utype': UTypeSpec(),
     }
 
 
@@ -710,3 +711,20 @@ def test_auto_yard_ranges_fills_entry(make_gui, tmp_path):
     gui.exclude_rails.set("9")
     assert gui._auto_yard_ranges() == [(750.0, 1250.0)]
     assert gui.yard_ranges.get() == "750-1250"
+
+
+def test_option_dialog_utype_settings(make_gui, dialogs):
+    gui = make_gui()
+    win, e, combo, apply_btn = _open_option_window(gui)
+    assert (e["utype_wall"].get(), e["utype_protrusion"].get()) == ("0.6", "1.0")
+    assert win.utype_var.get()
+    _set_entry(e["utype_wall"], "0")
+    apply_btn.invoke()
+    assert dialogs.kinds() == ["error"] and win.winfo_exists()
+
+    _set_entry(e["utype_wall"], "0.8")
+    _set_entry(e["utype_protrusion"], "1.2")
+    win.utype_var.set(False)
+    apply_btn.invoke()
+    assert not win.winfo_exists()
+    assert gui.utype == UTypeSpec(enabled=False, wall_thickness=0.8, protrusion=1.2)

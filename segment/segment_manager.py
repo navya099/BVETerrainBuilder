@@ -17,6 +17,7 @@ from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
 from corridor.abutment_cone import cones_at_abutments
 from terrain.terrain_modifyer import TerrainModifier, snap_to_edges
+from structure.portal import PortalBuilder
 from slope.slope_overlap import track_footprint, trim_slopes_against_slopes, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from terrain.terrain_builder import TerrainBuilder
@@ -26,7 +27,7 @@ class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
                  main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None,
-                 track_groups=None, track_structure_lists=None):
+                 track_groups=None, track_structure_lists=None, utype_builder=None, utype_pieces=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -50,6 +51,9 @@ class SegmentProcessor:
         self.track_groups = track_groups
         # 상대 선로별 (코리더 구조물, 트랙 없는 구간): 선로마다 단선 터널 갱문이 있는 선로
         self.track_structure_lists = track_structure_lists or {}
+        # U형 구조물 (structure/utype.UTypeBuilder): 이 세그먼트가 만들 조각, 지형은 벽 바깥 면 안쪽을 잘라냄
+        self.utype_builder = utype_builder
+        self.utype_pieces = utype_pieces or []
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -187,8 +191,16 @@ class SegmentProcessor:
             portal_parts += [("Tunnel lining", p) for p in self.portal_builder.merge(parts)]
             logging.info(f"Segment {idx} 터널 내부 {sum(p[2] - p[1] for p in lining):.0f} m")
 
-        # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 원추형·갱구부 사면을 합쳐서 1회
-        clip_polygons = [p for _, p in cones] + portal_polygons
+        utype_polygons = []
+        if self.utype_builder is not None:
+            utype_polygons = self.utype_builder.footprints(shapely.box(*seg))
+            if self.utype_pieces:
+                parts = [m for piece in self.utype_pieces for m in self.utype_builder.build(piece)]
+                portal_parts += [("U-type", p) for p in PortalBuilder.merge(parts)]
+                logging.info(f"Segment {idx} U형 구조물 {sum(p[2] - p[1] for p in self.utype_pieces):.0f} m")
+
+        # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 원추형·갱구부 사면·U형 구조물을 합쳐서 1회
+        clip_polygons = [p for _, p in cones] + portal_polygons + utype_polygons
         if clip_polygons:
             clipped_terrain = TerrainModifier(clipped_terrain).clip(unary_union(clip_polygons))
         cone_meshes = [m for m, _ in cones]
