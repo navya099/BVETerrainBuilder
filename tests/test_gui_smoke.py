@@ -699,3 +699,14 @@ def test_option_dialog_tunnel_kind(make_gui, dialogs):
     win.portal_var.set(False)
     apply_btn.invoke()
     assert gui.portal.kind == "hsr_d5" and not gui.portal.enabled
+
+
+def test_auto_yard_ranges_fills_entry(make_gui, tmp_path):
+    from tests.test_track_input import _yard_rail_lines
+    gui = make_gui()
+    rail = tmp_path / "rail_info.txt"
+    rail.write_text("\n".join(_yard_rail_lines()) + "\n", encoding="utf-8")
+    gui.paths["rail"].set(str(rail))
+    gui.exclude_rails.set("9")
+    assert gui._auto_yard_ranges() == [(750.0, 1250.0)]
+    assert gui.yard_ranges.get() == "750-1250"

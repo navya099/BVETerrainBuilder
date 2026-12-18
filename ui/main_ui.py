@@ -6,7 +6,7 @@ import queue
 import logging
 
 from alignment.calculoatr import AlignmentCalculator
-from alignment.track_input import GeoReference, parse_exclude, parse_ranges
+from alignment.track_input import GeoReference, detect_yard_ranges, format_ranges, parse_exclude, parse_ranges
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
@@ -14,6 +14,7 @@ from structure.bridge import BridgeSpec
 from structure.placement import MODES as PLACEMENT_MODES, PlacementSpec
 from structure.portal import PortalSpec
 import config
+from file_manager.file_controller import FileController
 from log.tklogging import TkinterLogHandler
 
 
@@ -73,7 +74,9 @@ class MainGUI:
         self.yard_ranges = tk.StringVar()
         ttk.Label(frame, text="구내 노반 묶음 측점").grid(row=4, column=0, sticky="w")
         ttk.Entry(frame, textvariable=self.yard_ranges).grid(row=4, column=1, sticky="ew", padx=5)
-        ttk.Label(frame, text="예: 0-1500, 23000-23800 (비우면 끔)", foreground="gray").grid(row=4, column=2, sticky="w")
+        ttk.Button(frame, text="자동", command=self._auto_yard_ranges).grid(row=4, column=2)
+        ttk.Label(frame, text="예: 0-1500, 23000-23800 (비우면 끔, '자동' = rail_info에서 찾기)",
+                  foreground="gray").grid(row=5, column=1, sticky="w", padx=5)
 
         frame.columnconfigure(1, weight=1)
 
@@ -482,6 +485,23 @@ class MainGUI:
         "struct": [("엑셀", "*.xlsx *.xls"), ("모든 파일", "*.*")],
         "rail": [("BVEParser rail_info", "*.txt"), ("모든 파일", "*.*")],
     }
+
+    def _auto_yard_ranges(self):
+        """rail_info 에서 정거장 구내 측점 범위를 찾아 입력 칸에 채움 (실행 때는 칸의 값을 씀)"""
+        rail_path = self.paths["rail"].get().strip()
+        if not rail_path or not os.path.isfile(rail_path):
+            messagebox.showerror("입력 오류", "선로 정보(rail_info) 파일을 먼저 선택해주세요.")
+            return None
+        try:
+            exclude = parse_exclude(self.exclude_rails.get())
+        except ValueError:
+            exclude = set()
+        ranges = detect_yard_ranges(FileController().read_file(rail_path), exclude)
+        self.yard_ranges.set(format_ranges(ranges))
+        logging.info(f"구내 노반 묶음 자동 판별: {len(ranges)}곳 ({format_ranges(ranges) or '없음'})")
+        if not ranges:
+            messagebox.showinfo("구내 노반 묶음", "선로가 여러 개 나란한 평탄 구내를 찾지 못했습니다.")
+        return ranges
 
     def _browse(self, key):
         path = filedialog.askopenfilename(filetypes=self._FILETYPES.get(key, [("모든 파일", "*.*")]))

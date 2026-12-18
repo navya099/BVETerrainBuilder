@@ -140,3 +140,28 @@ def test_virtual_track_follows_curve_normal():
     # 오른쪽(바깥쪽)이면 원 중심(0, R)에서 R + 5
     d = [math.hypot(r.coord.x, r.coord.y - R) for r in al.raildata[1:-1]]
     assert d == pytest.approx([R + 5.0] * (n - 2), abs=0.01)
+
+
+def _yard_rail_lines():
+    """북쪽(+y) 직선 2000 m. 선로1(상선 +4.3)은 전 구간, 측선 2·3은 800~1200 m 에만 (3번은 1.0 m 낮음)
+    선로4는 1500~1550 m 짧은 건넘선, 선로9는 운반용(제외)"""
+    lines = []
+    for i in range(81):
+        s = 25.0 * i
+        lines.append(f"{s},0,0.0,{s},100.0,1,1")
+        lines.append(f"{s},1,4.3,{s},100.0,1,1")
+        lines.append(f"{s},2,-12.0,{s},100.0,{1 if 800 <= s <= 1200 else 0},1")
+        lines.append(f"{s},3,-25.0,{s},99.0,{1 if 800 <= s <= 1200 else 0},1")
+        lines.append(f"{s},4,8.0,{s},100.0,{1 if 1500 <= s <= 1550 else 0},1")
+        lines.append(f"{s},9,-6.0,{s},100.0,1,1")
+    return lines
+
+
+def test_detect_yard_ranges_from_rail_info():
+    from alignment.track_input import detect_yard_ranges, format_ranges, parse_ranges
+    lines = _yard_rail_lines()
+    ranges = detect_yard_ranges(lines, exclude={9})
+    assert ranges == [(750.0, 1250.0)]  # 측선 2(같은 높이) + 상선, 앞뒤 50 m. 건넘선(50 m)은 버림
+    assert parse_ranges(format_ranges(ranges)) == ranges
+    # 운반용 레일을 빼지 않으면 상선과 함께 전 구간이 구내로 보임 → 제외 선로가 중요
+    assert detect_yard_ranges(lines) == [(0.0, 2000.0)]

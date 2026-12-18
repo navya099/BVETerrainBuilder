@@ -140,6 +140,70 @@ def parse_ranges(text):
     return sorted(out)
 
 
+_YARD_REACH_M = 150.0      # 구내 판별: 선로0에서 이 횡거 안의 선로만 셈
+_YARD_LEVEL_TOL_M = 0.3    # 구내 판별: 선로0과 이 높이 차 안이면 같은 평탄 구내
+_YARD_MIN_TRACKS = 2       # 선로0 말고 이만큼(상선 + 측선 1) 이상 있으면 구내 후보
+_YARD_JOIN_M = 100.0       # 후보 측점 사이가 이보다 가까우면 한 범위로 이음
+_YARD_PAD_M = 50.0         # 범위 앞뒤로 넓힘
+_YARD_MIN_LEN_M = 100.0    # 이보다 짧은 범위(건넘선 등)는 버림
+
+
+def detect_yard_ranges(lines, exclude=(), reach=_YARD_REACH_M, level_tol=_YARD_LEVEL_TOL_M,
+                       min_tracks=_YARD_MIN_TRACKS, join=_YARD_JOIN_M, pad=_YARD_PAD_M, min_len=_YARD_MIN_LEN_M):
+    """rail_info 행으로 정거장 구내(평탄하게 여러 선로가 나란한 곳) 측점 범위 [(시작, 끝)]
+
+    측점마다 선로0과 높이가 거의 같고(level_tol) 횡거 reach 안에 있는 다른 선로(그려지는 것만, exclude 제외)가
+    min_tracks 개 이상이면 후보. 후보끼리 join 안이면 잇고 앞뒤 pad 만큼 넓힌 뒤 min_len 보다 짧으면 버림.
+    좌표를 회전·이동해도 결과가 같으므로 로컬 좌표 rail_info 도 그대로 씀.
+    """
+    exclude = set(exclude or ())
+    rail0, others = {}, defaultdict(list)
+    for line in lines:
+        parts = line.strip().split(',')
+        try:
+            s, r = round(float(parts[0]), 3), int(float(parts[1]))
+            x, y, z = float(parts[2]), float(parts[3]), float(parts[4])
+            shown = len(parts) < 7 or (parts[5].strip() == '1' and parts[6].strip() == '1')
+        except (ValueError, IndexError):
+            continue
+        if r == 0:
+            rail0[s] = (x, y, z)
+        elif shown and r not in exclude:
+            others[s].append((x, y, z))
+    st = sorted(rail0)
+    if len(st) < 2:
+        return []
+    p0 = np.array([rail0[s] for s in st])
+    d = np.diff(p0[:, :2], axis=0)
+    t = np.vstack([d, d[-1:]])
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    hits = []
+    for i, s in enumerate(st):
+        pts = others.get(s)
+        if not pts:
+            continue
+        q = np.array(pts)
+        rel = q[:, :2] - p0[i, :2]
+        lat = rel @ np.array([t[i, 1], -t[i, 0]])
+        along = rel @ t[i]
+        near = (np.abs(lat) <= reach) & (np.abs(along) <= reach) & (np.abs(q[:, 2] - p0[i, 2]) <= level_tol)
+        if near.sum() >= min_tracks:
+            hits.append(s)
+    out = []
+    for s in hits:
+        if out and s - out[-1][1] <= join:
+            out[-1][1] = s
+        else:
+            out.append([s, s])
+    lo, hi = st[0], st[-1]
+    return [(max(lo, a - pad), min(hi, b + pad)) for a, b in out if b - a >= min_len]
+
+
+def format_ranges(ranges):
+    """[(0, 1500), ...] → '0-1500, ...' (parse_ranges 의 역)"""
+    return ", ".join(f"{a:g}-{b:g}" for a, b in ranges)
+
+
 def parse_exclude(text):
     """'110, 200,201' → {110, 200, 201}. 잘못된 값이면 ValueError"""
     out = set()
