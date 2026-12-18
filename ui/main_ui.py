@@ -254,15 +254,6 @@ class MainGUI:
         combo_tunnel.set(PortalSpec.KINDS.get(self.portal.kind, PortalSpec.KINDS["single"]))
         combo_tunnel.grid(row=tunnel_row, column=1, sticky="e", padx=(8, 0), pady=2)
         option_win.combo_tunnel = combo_tunnel
-        # 확폭 기준선: 확폭 터널을 어느 선 기준으로 넓힐지 (a = 선로0, b = 상대선, c = 가운데)
-        widen_refs = list(PortalSpec.WIDEN_REFS)
-        ref_row = tunnel_row + 1
-        ttk.Label(portal_frame, text="확폭 기준선").grid(row=ref_row, column=0, sticky="w", pady=2)
-        combo_widen_ref = ttk.Combobox(portal_frame, values=[PortalSpec.WIDEN_REFS[k] for k in widen_refs],
-                                       state="readonly", width=22)
-        combo_widen_ref.set(PortalSpec.WIDEN_REFS.get(self.portal.widen_ref, PortalSpec.WIDEN_REFS["auto"]))
-        combo_widen_ref.grid(row=ref_row, column=1, sticky="e", padx=(8, 0), pady=2)
-        option_win.combo_widen_ref = combo_widen_ref
 
         # ── U형 구조물 ──
         utype_var = tk.BooleanVar(value=self.utype.enabled)
@@ -379,7 +370,6 @@ class MainGUI:
                                               setback=values["portal_setback"],
                                               widen_crown_max=values["portal_widen_crown"],
                                               widen_step=values["portal_widen_step"],
-                                              widen_ref=widen_refs[combo_widen_ref.current()],
                                               lining=lining_var.get(),
                                               kind=tunnel_kinds[combo_tunnel.current()]).validate()
             except ValueError as err:

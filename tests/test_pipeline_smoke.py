@@ -406,6 +406,15 @@ def test_widening_reference_line(pipeline_workspace, caplog, ref):
     msgs = [r.message for r in caplog.records]
     wide = next(m for m in msgs if "확폭" in m and "계단식" in m)
     assert PortalSpec.WIDEN_REFS[ref] in wide
+    if ref == "a":  # 자동: 선로0 은 곧고 상대선만 벌어지므로 a선 기준
+        import shutil
+        caplog.clear()
+        shutil.rmtree(ws["out"], ignore_errors=True)
+        MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                            'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                            'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48")})
+        auto = next(r.message for r in caplog.records if "확폭" in r.message and "계단식" in r.message)
+        assert "기준선 " + PortalSpec.WIDEN_REFS["a"] in auto and "벗어난 양" in auto
     blocks = []
     for m in msgs:
         g = re.search(r"터널 확폭 (\d+)~(\d+): 왼쪽 선로 ([-+\d.]+)→([-+\d.]+), 오른쪽 선로 ([-+\d.]+)→([-+\d.]+)", m)
