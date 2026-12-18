@@ -260,3 +260,26 @@ def test_pipeline_generates_portals(pipeline_workspace):
     assert "LoadTexture, Polished Concrete New.jpg" in texts
     for name in ("Polished Concrete New.jpg", "0011-concrete-bare-clean-texture-seamless_tone.bmp"):
         assert (ws["out"] / "csv" / name).exists() and (ws["out"] / "obj" / name).exists()
+
+
+def test_widened_tunnel_arch_grows_with_width():
+    """확폭 터널: 스프링라인 위 아치를 폭 비율대로 키우고(닮음꼴), 최대 천장 높이로 세로만 제한"""
+    from structure.portal import PortalSpec, TunnelEnvelope, _arch_profile, _load_set
+    spec = PortalSpec.from_set("hsr_d48")
+    _, _, lining = _load_set(spec)
+    spring, half, top = _arch_profile(lining, 4.8)
+    assert spring == pytest.approx(2.12, abs=0.05) and top == pytest.approx(8.75, abs=0.05)
+    st = np.array([0.0, 100.0])
+    runs = [(0.0, 100.0, st, np.array([-5.0, -5.0]), np.array([9.8, 9.8]))]  # 폭 4.8 → 14.8
+    env = TunnelEnvelope(runs, [], 4.8, (spring, half, top))
+    k = (14.8 + 2 * half - 4.8) / (2 * half)
+    assert env.crown(14.8) == pytest.approx(spring + (top - spring) * k)
+    pts = np.array([[2.4, top, 0.0], [-half + 2.4, spring, 0.0], [0.0, 1.0, 0.0], [4.8, 1.0, 0.0]])
+    out, flip = env.transform(0.0, 100.0)(pts, np.array([50.0] * 4))
+    assert not flip
+    assert out[0, 0] == pytest.approx(2.4) and out[0, 1] == pytest.approx(env.crown(14.8))  # 꼭대기: 가운데, 높아짐
+    assert out[1, 0] == pytest.approx(-5.0 + 2.4 - half)  # 스프링라인 바깥 = 벽 위치 (옆으로만 이동)
+    assert out[2].tolist() == [-5.0, 1.0, 0.0] and out[3].tolist() == [9.8, 1.0, 0.0]  # 벽 아래는 높이 그대로
+    capped = TunnelEnvelope(runs, [], 4.8, (spring, half, top), crown_max=10.0)
+    assert capped.crown(14.8) == pytest.approx(10.0)
+    assert TunnelEnvelope(runs, [], 4.8, (spring, half, top)).crown(4.8) == pytest.approx(top)  # 보통 폭은 그대로

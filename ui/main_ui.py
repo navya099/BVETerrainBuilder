@@ -238,6 +238,8 @@ class MainGUI:
         add_entry(portal_frame, "portal_cover", "갱문 위 토피 (m)", self.portal.cover)
         add_entry(portal_frame, "portal_slope", "갱구부 사면 1:n", self.portal.slope_ratio)
         add_entry(portal_frame, "portal_setback", "되메우기 이격 (m)", self.portal.setback)
+        add_entry(portal_frame, "portal_widen_crown", "확폭 최대 천장 높이 (m, 0=제한 없음)",
+                  self.portal.widen_crown_max)
         lining_var = tk.BooleanVar(value=self.portal.lining)
         option_win.lining_var = lining_var
         ttk.Checkbutton(portal_frame, text="터널 내부(라이닝) 생성", variable=lining_var).grid(
@@ -365,6 +367,7 @@ class MainGUI:
                 portal = self._default_portal(portal_var.get(), cover=values["portal_cover"],
                                               slope_ratio=values["portal_slope"],
                                               setback=values["portal_setback"],
+                                              widen_crown_max=values["portal_widen_crown"],
                                               lining=lining_var.get(),
                                               kind=tunnel_kinds[combo_tunnel.current()]).validate()
             except ValueError as err:

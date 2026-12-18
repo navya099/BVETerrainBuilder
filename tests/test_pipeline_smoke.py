@@ -368,6 +368,9 @@ def test_branch_track_in_tunnel_gets_single_bore_then_widened(pipeline_workspace
     assert any(f"({b:.0f})" in m for m in walls)  # 단선 + 복선 → 확폭
     assert any(f"({a:.0f})" in m for m in walls)  # 분기 선로 시작: 단선 터널 끝을 막음
     assert any("갱문: 터널 1개, 갱문 2개" in m for m in msgs)  # 분기 선로는 갱문 없음
+    tall = next(m for m in msgs if "아치를 폭 비율대로 키움" in m)
+    crown = float(re.search(r"최대 ([\d.]+) m", tall).group(1))
+    assert crown > 9.5  # 복선 천장 8.75 m 보다 높음
     text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
     assert "Tunnel lining" in text
 
