@@ -162,9 +162,9 @@ def test_honam_set_reuses_fitted_gyeongbu_portal():
     s = PortalSpec.from_set("hsr_d48").validate()
     assert s.track_spacing == 4.8 and s.start_template == os.path.join(SET["dir"], SET["portal"])
     assert os.path.dirname(s.lining_template).endswith("hsr_d48")
-    (x_src, x_dst), y_scale = s.portal_fit
+    x_src, levels, y_scale = s.portal_fit
     raw = PortalTemplate.load(s.start_template)
-    fit = raw.fitted(x_src, x_dst, y_scale)
+    fit = raw.fitted(x_src, levels, y_scale)
     # 대응점: 왼쪽 선로 0 고정, 오른쪽 선로 5.0 → 4.8, 안쪽 벽 -4.6 / 9.6 → -4.23 / 9.03
     v0, v1 = np.vstack([p.vertices for p in raw.parts]), np.vstack([p.vertices for p in fit.parts])
     for a, b in ((0.0, 0.0), (5.0, 4.8), (-4.6, -4.23), (9.6, 9.03)):
@@ -179,4 +179,70 @@ def test_honam_set_reuses_fitted_gyeongbu_portal():
     assert v[:, 0].min() == pytest.approx(-4.23, abs=0.01) and v[:, 0].max() == pytest.approx(9.03, abs=0.01)
     assert v[:, 1].max() == pytest.approx(8.75, abs=0.01)
     with pytest.raises(ValueError):
-        raw.fitted((0, 1), (1, 0), 1.0)
+        raw.fitted((0, 1), ((0.0, (1, 0)),), 1.0)
+
+
+SINGLE = TUNNEL_SETS["hsr_single"]
+
+
+def test_fitted_interpolates_targets_by_height():
+    part = _part([(-1, 0, 0), (-1, 2, 0), (1, 1, 0), (3, 4, 0)], [(0, 1, 2), (1, 2, 3)])
+    t = PortalTemplate([part])
+    f = t.fitted((-1, 1), ((0.0, (-2, 2)), (2.0, (-4, 4))), 0.5)
+    v = f.parts[0].vertices
+    np.testing.assert_allclose(v[:, 1], [0, 1, 0.5, 2])
+    # 높이 0 → -2/2, 1 → -3/3, 0.5 → -2.5/2.5, 2 이상 → -4/4 (대응점 바깥은 끝 구간 기울기로 연장)
+    np.testing.assert_allclose(v[:, 0], [-2, -3, 2.5, 12])  # 3 → 4 + (3 - 1) × 4
+
+
+def test_single_bore_set():
+    s = PortalSpec.from_set("hsr_single").validate()
+    assert s.single_bore and s.track_spacing == 0.0
+    assert os.path.basename(s.start_template) == "portal_start.csv"
+    x_src, levels, y_scale = s.portal_fit
+    fit = PortalTemplate.load(s.start_template).fitted(x_src, levels, y_scale)
+    lining = LiningTemplate.load(s.lining_template)
+    lv = np.vstack([p.vertices[p.faces].reshape(-1, 3) for p in lining.parts])
+    assert lv[:, 0].min() == pytest.approx(-4.55, abs=0.01) and lv[:, 0].max() == pytest.approx(2.95, abs=0.01)
+    # 갱문 안쪽(라이닝 텍스처 부재) 단면이 라이닝 안쪽 단면을 감쌈: 아치 꼭대기 8.46, 벽 -4.55 / 2.95
+    inner = [p for p in PortalTemplate.load(s.start_template).parts if "0011" in (p.texture or "")][0]
+    names = [p.texture for p in PortalTemplate.load(s.start_template).parts]
+    fv = fit.parts[names.index(inner.texture)].vertices
+    face = fv[np.abs(fv[:, 2]) < 0.05]
+    assert face[:, 1].max() == pytest.approx(8.46, abs=0.05)
+    assert face[:, 0].min() == pytest.approx(-4.55, abs=0.05) and face[:, 0].max() == pytest.approx(2.95, abs=0.05)
+
+
+def _single_builder(lateral):
+    spec = PortalSpec.from_set("hsr_single")
+    x_src, levels, y_scale = spec.portal_fit
+    start = PortalTemplate.load(spec.start_template).fitted(x_src, levels, y_scale)
+    path = _straight_path()
+    st = path.s
+    lat = np.full(len(st), float(lateral))
+    pairing = BridgePairing(st, np.where(np.isfinite(lat), 1, -1), lat, {1: path}, group_limit=12.0)
+    return PortalBuilder(spec, start, start.mirrored(), path, {"tunnel": [("T1", 200.0, 500.0)]},
+                         CrossSectionSpec(), 4.0, pairing=pairing, lining_template=LiningTemplate.load(
+                             spec.lining_template))
+
+
+def test_single_bore_mirrors_by_partner_side(caplog):
+    base = _single_builder(np.nan)
+    with caplog.at_level(logging.WARNING):
+        t0, ext = base._variant(_portal(base, 1))
+    assert ext == {-1: 4.0, 1: 4.0} and not caplog.text  # 상대 선로 없음: L 그대로, 경고 없음
+    # 상대 선로가 멀리(30 m) 오른쪽: L, 넓힘 없음
+    b = _single_builder(30.0)
+    t, ext = b._variant(_portal(b, 1))
+    assert (t.x_left, t.x_right) == pytest.approx((t0.x_left, t0.x_right)) and ext == {-1: 4.0, 1: 4.0}
+    # 왼쪽: R (반전), 라이닝도 반전 (오른쪽 = -y)
+    b = _single_builder(-30.0)
+    t, _ = b._variant(_portal(b, 1))
+    assert (t.x_left, t.x_right) == pytest.approx((-t0.x_right, -t0.x_left))
+    lv = np.vstack([p.vertices for p in b.build_lining(("T1", 200.0, 300.0))])
+    assert -lv[:, 1].max() == pytest.approx(-3.3, abs=0.01) and -lv[:, 1].min() == pytest.approx(4.9, abs=0.01)
+    # 상대 선로가 단면 폭보다 가까우면 경고
+    b = _single_builder(4.8)
+    with caplog.at_level(logging.WARNING):
+        b._variant(_portal(b, 1))
+    assert "겹칩니다" in caplog.text

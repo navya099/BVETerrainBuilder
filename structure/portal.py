@@ -52,7 +52,8 @@ _FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
 # 파일 경로는 dir 기준 (다른 세트 파일도 "../세트/파일" 로 재사용 가능)
-# fit: 갱문을 라이닝 단면에 맞추는 변형 (x 꺾은선 대응점 원본→대상, y 배율). 없으면 그대로
+# fit: 갱문을 라이닝 단면에 맞추는 변형 (x 원본점, ((변형 후 높이 y, x 대상점), ...), y 배율). 없으면 그대로
+#      x 는 대응점 사이 꺾은선, 대상점은 높이별로 줄 수 있음(사이는 선형 보간: 아래로 좁아지는 벽 등)
 _TUNNEL_DIR = os.path.join(config.ASSETS_DIR, "tunnel")
 TUNNEL_SETS = {
     "hsr_d5": dict(label="고속철도 복선 D=5.0 (경부)", dir=os.path.join(_TUNNEL_DIR, "hsr_d5"),
@@ -61,7 +62,15 @@ TUNNEL_SETS = {
     "hsr_d48": dict(label="고속철도 복선 D=4.8 (호남)", dir=os.path.join(_TUNNEL_DIR, "hsr_d48"),
                     portal="../hsr_d5/portal.csv", lining="lining.csv",
                     texture="../hsr_d5/Polished Concrete New.jpg", spacing=4.8,
-                    fit=(((-4.6, 0.0, 5.0, 9.6), (-4.23, 0.0, 4.8, 9.03)), 8.75 / 9.09)),
+                    fit=((-4.6, 0.0, 5.0, 9.6), ((0.0, (-4.23, 0.0, 4.8, 9.03)),), 8.75 / 9.09)),
+    # 고속철도 단선(L): 통로가 왼쪽. 상대 선로가 왼쪽이면 반전(R). 갱문은 일반철도 단선 갱문을
+    # 라이닝 안쪽 단면(벽 -4.55 / 2.95, 아치 꼭대기 8.46)에 맞춰 키워 씀
+    "hsr_single": dict(label="고속철도 단선 (L/R)", dir=os.path.join(_TUNNEL_DIR, "hsr_single"),
+                       portal="../portal_start.csv", lining="lining.csv",
+                       texture="../hsr_d5/Polished Concrete New.jpg", spacing=0.0, single_bore=True,
+                       fit=((-2.92, 3.48), ((0.0, (-3.917, 2.317)), (0.931, (-4.142, 2.542)),
+                                            (1.866, (-4.318, 2.718)), (2.809, (-4.445, 2.845)),
+                                            (3.758, (-4.523, 2.923)), (4.709, (-4.55, 2.95))), 8.46 / 6.91)),
 }
 
 
@@ -79,7 +88,8 @@ class PortalSpec:
     mirror_end: bool = False   # 종점 갱문 = 시점 템플릿 좌우 반전
     texture: str = ""          # 모든 부재 텍스처를 이 파일로 덮어씀
     track_spacing: float = 0.0  # 복선 템플릿의 선로 간격 D (0 = 단선 템플릿, 넓힘 없음)
-    portal_fit: tuple = ()     # 갱문 변형 ((x 원본점, x 대상점), y 배율), TUNNEL_SETS 의 fit
+    portal_fit: tuple = ()     # 갱문 변형 (x 원본점, ((높이, x 대상점), ...), y 배율), TUNNEL_SETS 의 fit
+    single_bore: bool = False  # 단선 터널 세트: 상대 선로 쪽(거리 무관)에 따라 L/R 반전만, 넓힘 없음
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -98,7 +108,8 @@ class PortalSpec:
         kwargs = {k: v for k, v in kwargs.items() if k not in ("start_template", "end_template")}
         return cls(start_template=portal, end_template=portal, kind=kind, mirror_end=True,
                    lining_template=path(t["lining"]), texture=path(t["texture"]),
-                   track_spacing=t["spacing"], portal_fit=t.get("fit", ()), **kwargs)
+                   track_spacing=t["spacing"], portal_fit=t.get("fit", ()),
+                   single_bore=t.get("single_bore", False), **kwargs)
 
     @property
     def enabled(self):
@@ -203,21 +214,32 @@ class PortalTemplate:
     def mirrored(self):
         return self.transformed(lambda x: -x, True)
 
-    def fitted(self, x_src, x_dst, y_scale):
-        """x 는 대응점 사이 꺾은선(양 끝 바깥은 끝 구간 기울기로 연장), y 는 배율 (레일면 0 고정)"""
-        xs, xd = np.asarray(x_src, dtype=np.float64), np.asarray(x_dst, dtype=np.float64)
-        if len(xs) < 2 or len(xs) != len(xd) or np.any(np.diff(xs) <= 0) or np.any(np.diff(xd) <= 0):
-            raise ValueError(f"갱문 변형 대응점이 올바르지 않습니다: {x_src} → {x_dst}")
-        k0, k1 = (xd[1] - xd[0]) / (xs[1] - xs[0]), (xd[-1] - xd[-2]) / (xs[-1] - xs[-2])
+    def fitted(self, x_src, levels, y_scale):
+        """갱문을 라이닝 단면에 맞춤: y 는 배율(레일면 0 고정), x 는 원본점 → 대상점 꺾은선
+        (양 끝 바깥은 끝 구간 기울기로 연장). levels = ((변형 후 높이, x 대상점), ...) 높이 사이는 선형 보간"""
+        xs = np.asarray(x_src, dtype=np.float64)
+        ly = np.array([y for y, _ in levels], dtype=np.float64)
+        lx = np.array([d for _, d in levels], dtype=np.float64)
+        if (len(xs) < 2 or lx.ndim != 2 or lx.shape[1] != len(xs) or np.any(np.diff(xs) <= 0)
+                or np.any(np.diff(lx, axis=1) <= 0) or np.any(np.diff(ly) <= 0)):
+            raise ValueError(f"갱문 변형 대응점이 올바르지 않습니다: {x_src} → {levels}")
 
-        def fx(x):
-            return np.where(x < xs[0], xd[0] + (x - xs[0]) * k0,
-                            np.where(x > xs[-1], xd[-1] + (x - xs[-1]) * k1, np.interp(x, xs, xd)))
+        def fx(x, y):
+            # 정점마다 그 높이의 대상점 (n, k)
+            xd = np.column_stack([np.interp(y, ly, lx[:, j]) for j in range(len(xs))])
+            out = np.empty_like(x)
+            for j in range(len(xs) - 1):
+                lo = -np.inf if j == 0 else xs[j]
+                hi = np.inf if j == len(xs) - 2 else xs[j + 1]
+                m = (x >= lo) & (x <= hi) if j == 0 else (x > lo) & (x <= hi)
+                t = (x[m] - xs[j]) / (xs[j + 1] - xs[j])
+                out[m] = xd[m, j] + t * (xd[m, j + 1] - xd[m, j])
+            return out
         parts = []
         for p in self.parts:
             v = p.vertices.copy()
-            v[:, 0] = fx(v[:, 0])
             v[:, 1] *= y_scale
+            v[:, 0] = fx(v[:, 0], v[:, 1])
             parts.append(replace(p, vertices=v))
         return self.with_parts(parts)
 
@@ -241,7 +263,7 @@ class PortalBuilder:
         self.spec = spec
         self.templates = {1: start_template, -1: end_template}
         # 복선 템플릿: 상대 선로(BridgePairing)로 반전·넓힘, 노반 폭
-        self.pairing = pairing if spec.track_spacing > 0 else None
+        self.pairing = pairing if spec.track_spacing > 0 or spec.single_bore else None
         self.lining_template = lining_template if spec.lining else None
         self._variants = {}
         self.path = path
@@ -368,7 +390,7 @@ class PortalBuilder:
         if self.pairing is None:
             return np.full(len(np.atleast_1d(stations)), np.nan)
         _, lat = self.pairing.at(stations)
-        near = np.isfinite(lat) & (np.abs(lat) <= self.pairing.group_limit)
+        near = np.isfinite(lat) & ((np.abs(lat) <= self.pairing.group_limit) | self.spec.single_bore)
         smooth = self.pairing.spacing(stations)
         return np.where(near, smooth, np.nan)
 
@@ -380,7 +402,7 @@ class PortalBuilder:
 
         def fn(x):
             x = np.asarray(x, dtype=np.float64) * sign
-            shift = np.where(np.isfinite(lat), np.abs(lat) - D, 0.0)
+            shift = np.where(np.isfinite(lat) & (not self.spec.single_bore), np.abs(lat) - D, 0.0)
             return np.where(x * sign > D / 2, x + sign * shift, x)
         return fn, bool(np.all(sign < 0))
 
@@ -411,7 +433,7 @@ class PortalBuilder:
         hw = self.half_width
         lat = float(self._lateral([portal.station])[0]) if self.pairing is not None else np.nan
         if not np.isfinite(lat):
-            if self.pairing is not None:
+            if self.pairing is not None and not self.spec.single_bore:
                 logging.warning(f"갱문 {portal.tunnel} ({portal.station:.0f}): 노반이 묶인 상대 선로가 없어 "
                                 f"복선 갱문을 선로0 기준 그대로 놓습니다.")
             result = (base, {-1: hw, 1: hw})
@@ -420,6 +442,11 @@ class PortalBuilder:
             # 템플릿 좌표(갱문 기준) = 진행 방향 x × sign
             t = base.transformed(lambda x: portal.sign * fn(portal.sign * x), flip)
             left, right = hw + max(0.0, -lat), hw + max(0.0, lat)  # 진행 방향 기준
+            if self.spec.single_bore:  # 단선 터널: 본선 노반만, 반전(L/R)만
+                left = right = hw
+                if abs(lat) < base.x_right - base.x_left:
+                    logging.warning(f"갱문 {portal.tunnel} ({portal.station:.0f}): 상대 선로가 {abs(lat):.1f} m 로 "
+                                    f"가까워 단선 터널 단면이 상대 선로와 겹칩니다 (복선 터널 형식을 확인하세요).")
             ext = {-1: left, 1: right} if portal.sign > 0 else {-1: right, 1: left}
             result = (t, ext)
         self._variants[key] = result
@@ -578,8 +605,8 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
     start = PortalTemplate.load(spec.start_template)
     if spec.portal_fit:
-        (x_src, x_dst), y_scale = spec.portal_fit
-        start = start.fitted(x_src, x_dst, y_scale)
+        x_src, levels, y_scale = spec.portal_fit
+        start = start.fitted(x_src, levels, y_scale)
     end = start.mirrored() if spec.mirror_end else PortalTemplate.load(spec.end_template)
     lining = LiningTemplate.load(spec.lining_template) if spec.lining_template and spec.lining else None
     if spec.texture:  # 모든 부재를 기본 콘크리트 텍스처로 (템플릿의 같은 텍스처 축척 유지)
@@ -591,7 +618,7 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
         if lining is not None:
             lining = lining.retextured(name, k)
             lining.source_dir = start.source_dir
-    pairing = make_pairing(path, tracks, groups) if spec.track_spacing > 0 else None
+    pairing = make_pairing(path, tracks, groups) if spec.track_spacing > 0 or spec.single_bore else None
     builder = PortalBuilder(spec, start, end, path, structure_list, section, formation_half_width,
                             pairing=pairing, lining_template=lining)
     logging.info(f"갱문: 터널 {len(structure_list['tunnel'])}개, 갱문 {len(builder.portals)}개 "
