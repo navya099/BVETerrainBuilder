@@ -36,7 +36,7 @@ from myalignment.target.reference import TargetReference
 from corridor.cross_section import BenchedSlope, CrossSectionSpec
 from corridor.track_group import HEIGHT_KEY, VALUE_KEY, GroupFormation, padded_side_profile
 
-EARTHWORK, BRIDGE, TUNNEL, UTYPE = "토공", "교량", "터널", "U형"
+EARTHWORK, BRIDGE, TUNNEL, UTYPE, BOX = "토공", "교량", "터널", "U형", "개착박스"
 _SURFACE = "EG"
 _MIN_REGION_M = 0.5  # 이보다 짧은 구간은 앞뒤 구간에 흡수 (퇴화 면 방지)
 
@@ -51,14 +51,15 @@ class SectionRange:
 def classify_ranges(start, end, structure_list):
     """[start, end] 측점 범위를 구조물 목록으로 토공/교량/터널/U형 구간으로 나눔 (BVE 측점)
 
-    structure_list['utype'] 은 이 선로의 U형 구조물 (이름, 시점, 종점[, 선로]).
+    structure_list['utype'] 은 이 선로의 U형 구조물·개착 박스 (이름, 시점, 종점[, 종류 "U형"/"개착박스"]).
 
     0.5 m 미만의 짧은 틈이나 구조물은 앞뒤 구간에 흡수합니다.
     """
     structures = sorted(
         [(s, e, BRIDGE) for _, s, e in structure_list.get('bridge', [])]
         + [(s, e, TUNNEL) for _, s, e in structure_list.get('tunnel', [])]
-        + [(float(u[1]), float(u[2]), UTYPE) for u in structure_list.get('utype', [])])
+        + [(float(u[1]), float(u[2]), u[3] if len(u) > 3 and u[3] in (UTYPE, BOX) else UTYPE)
+           for u in structure_list.get('utype', [])])
     ranges, cursor = [], start
     for s, e, kind in structures:
         s, e = max(s, cursor), min(e, end)

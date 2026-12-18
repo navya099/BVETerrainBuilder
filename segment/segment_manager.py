@@ -196,6 +196,11 @@ class SegmentProcessor:
             utype_polygons = self.utype_builder.footprints(shapely.box(*seg))
             if self.utype_pieces:
                 parts = [m for piece in self.utype_pieces for m in self.utype_builder.build(piece)]
+                # 토공과 이어지는 끝: 깎기 사면·노반 횡단과 지반 사이를 날개벽으로 막음
+                cut = [(np.asarray(m.points), np.vstack([c.data for c in m.cells if c.type == "triangle"]))
+                       for m in fixed_slope_lefts + fixed_slope_rights + track_meshes
+                       if m is not None and any(c.type == "triangle" for c in m.cells)]
+                parts += [w for piece in self.utype_pieces for w in self.utype_builder.end_walls(piece, cut)]
                 portal_parts += [("U-type", p) for p in PortalBuilder.merge(parts)]
                 logging.info(f"Segment {idx} U형 구조물 {sum(p[2] - p[1] for p in self.utype_pieces):.0f} m")
 

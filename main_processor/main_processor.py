@@ -226,10 +226,13 @@ class MainProcessor:
         return parts
 
     def _with_utype(self, structure_list, track=0):
-        """코리더용 구조물 목록에 그 선로의 U형 구간 추가 (본선 U형은 모든 선로에, 다른 선로 U형은 그 선로만)"""
-        out = {k: v for k, v in structure_list.items() if k != "utype"}  # 구조물표 원본(선로 번호 포함)은 빼고
-        if self.utype_builder is not None:
-            out["utype"] = [(p.name, p.start, p.end) for p in self.utype_builder.plans if p.track in (0, track)]
+        """코리더용 구조물 목록에 그 선로의 U형·개착 박스 구간 추가 (이름, 시점, 종점, 종류)
+
+        그 선로의 것 + 본선 것 중 그 선로가 벽 바깥 면 안에 있는 구간 (track=None: 없음)"""
+        out = {k: v for k, v in structure_list.items() if k not in ("utype", "box")}  # 구조물표 원본은 빼고
+        if self.utype_builder is not None and track is not None:
+            b = self.utype_builder
+            out["utype"] = b.track_ranges(track, b.path_of(track) if track else None)
         return out
 
     def _portal_items(self, idx, seg):
@@ -276,15 +279,17 @@ class MainProcessor:
             for t in self.bridge_builder.partner_tracks:
                 out.setdefault(t, (base, sl))
         if self.utype_builder is not None:
-            for t in {p.track for p in self.utype_builder.plans} - {0}:
-                out.setdefault(t, (base, sl))
+            b = self.utype_builder
+            for t in range(1, len(self.tracks)):
+                if t not in out and b.track_ranges(t, b.path_of(t)):
+                    out.setdefault(t, (base, sl))
         return {t: (self._with_utype(c, t), self._with_utype(r, t)) for t, (c, r) in out.items()}
 
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
             xyz_list=self.xyz_list,
-            structure_list=self._with_utype(self.structure_list),
+            structure_list=self._with_utype(self.structure_list, track=None),
             tracks=self.tracks,
             read_coords=self.read_coords,
             track_width=self.track_width,

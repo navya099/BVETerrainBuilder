@@ -6,6 +6,8 @@ import pandas as pd
 _SHEETS = (("bridge", "교량", "br"), ("tunnel", "터널", "tn"))
 # U형 구조물 (선택 시트): 이름, 시작측점, 끝측점, 연장, 선로 번호(비우면 0 = 본선)
 UTYPE_SHEET = "U형"
+# 개착 박스 (선택 시트): U형 시트와 같은 열 + 6번째 열 내공 높이(레일면 기준 m, 비우면 옵션 값)
+BOX_SHEET = "개착박스"
 
 
 class StructureLoader:
@@ -23,16 +25,19 @@ class StructureLoader:
             df.columns = [f'{p}_NAME', f'{p}_START_STA', f'{p}_END_STA', f'{p}_LENGTH'][:df.shape[1]]
             for _, row in df.iterrows():
                 structure_list[key].append((row[f'{p}_NAME'], row[f'{p}_START_STA'], row[f'{p}_END_STA']))
-        utype = self.parse_utype(filepath)
-        if utype:
-            structure_list['utype'] = utype
+        for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET)):
+            items = self.parse_utype(filepath, sheet)
+            if items:
+                structure_list[key] = items
         return structure_list
 
     @staticmethod
-    def parse_utype(filepath):
-        """`U형` 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]"""
+    def parse_utype(filepath, sheet=UTYPE_SHEET):
+        """`U형`(또는 `개착박스`) 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]
+
+        개착박스 시트는 6번째 열(내공 높이)이 있는 줄만 (이름, 시점, 종점, 선로 번호, 내공 높이)"""
         try:
-            df = pd.read_excel(filepath, sheet_name=UTYPE_SHEET, header=None)
+            df = pd.read_excel(filepath, sheet_name=sheet, header=None)
         except ValueError:  # 시트 없음
             return []
         out = []
@@ -43,9 +48,15 @@ class StructureLoader:
             except (IndexError, TypeError, ValueError):
                 continue  # 머리글·빈 줄
             rail = row[4] if len(row) > 4 and pd.notna(row[4]) else 0
-            out.append((row[0], s, e, int(rail)))
+            item = (row[0], s, e, int(rail))
+            if sheet == BOX_SHEET and len(row) > 5 and pd.notna(row[5]):
+                try:
+                    item += (float(row[5]),)
+                except (TypeError, ValueError):
+                    pass
+            out.append(item)
         if out:
-            logging.info(f"구조물표 U형 구조물 {len(out)}개")
+            logging.info(f"구조물표 {'U형 구조물' if sheet == UTYPE_SHEET else '개착 박스'} {len(out)}개")
         return out
 
 
@@ -58,7 +69,7 @@ def _number(v):
 class StructureWriter:
     """구조물표를 입력과 같은 xlsx 형식으로 저장: `교량`/`터널` 시트, `이름, 시작측점, 끝측점, 연장` (헤더 없음)
 
-    U형 구조물이 있으면 `U형` 시트에 `이름, 시작측점, 끝측점, 연장, 선로 번호`"""
+    U형 구조물·개착 박스가 있으면 `U형`·`개착박스` 시트에 `이름, 시작측점, 끝측점, 연장, 선로 번호`"""
 
     def save(self, structure_list, path):
         with pd.ExcelWriter(path) as writer:
@@ -66,9 +77,12 @@ class StructureWriter:
                 rows = [[name, _number(s), _number(e), _number(float(e) - float(s))]
                         for name, s, e in sorted(structure_list.get(key, []), key=lambda t: float(t[1]))]
                 pd.DataFrame(rows).to_excel(writer, sheet_name=sheet, header=False, index=False)
-            utype = structure_list.get('utype', [])
-            if utype:
-                rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail)]
-                        for name, s, e, rail in sorted(utype, key=lambda t: float(t[1]))]
-                pd.DataFrame(rows).to_excel(writer, sheet_name=UTYPE_SHEET, header=False, index=False)
+            for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET)):
+                items = structure_list.get(key, [])
+                if items:
+                    rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail), *extra]
+                            for name, s, e, rail, *extra in sorted(items, key=lambda t: float(t[1]))]
+                    width = max(len(r) for r in rows)
+                    rows = [r + [None] * (width - len(r)) for r in rows]  # 내공 높이가 없는 줄은 빈 칸
+                    pd.DataFrame(rows).to_excel(writer, sheet_name=sheet, header=False, index=False)
         return path

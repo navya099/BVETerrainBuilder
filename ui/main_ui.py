@@ -152,7 +152,7 @@ class MainGUI:
         bridge_frame.pack(fill="x", pady=(8, 0))
         portal_frame = ttk.LabelFrame(left_col, text="터널 갱문", padding=8)
         portal_frame.pack(fill="x", pady=4)
-        utype_frame = ttk.LabelFrame(left_col, text="U형 구조물 (구조물표 'U형' 시트)", padding=8)
+        utype_frame = ttk.LabelFrame(left_col, text="U형 구조물·개착 박스 (구조물표 'U형'·'개착박스' 시트)", padding=8)
         utype_frame.pack(fill="x", pady=4)
         placement_frame = ttk.LabelFrame(right_col, text="구조물 위치 (교량·터널 시/종점)", padding=8)
         placement_frame.pack(fill="x", pady=(8, 0))
@@ -255,12 +255,26 @@ class MainGUI:
         # ── U형 구조물 ──
         utype_var = tk.BooleanVar(value=self.utype.enabled)
         option_win.utype_var = utype_var
-        ttk.Checkbutton(utype_frame, text="U형 구조물 생성", variable=utype_var).grid(
+        ttk.Checkbutton(utype_frame, text="U형 구조물·개착 박스 생성", variable=utype_var).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
         add_entry(utype_frame, "utype_wall", "벽체 두께 (m)", self.utype.wall_thickness)
         add_entry(utype_frame, "utype_protrusion", "지상 돌출 높이 (m)", self.utype.protrusion)
-        ttk.Label(utype_frame, text="  단면: 터널 형식의 하부 헌치부 + 연직 벽\n  시트 열: 이름, 시점, 종점, 연장, 선로 번호",
-                  foreground="gray").grid(row=3, column=0, columnspan=2, sticky="w")
+        add_entry(utype_frame, "box_wall", "박스 벽체 두께 (m)", self.utype.box_wall)
+        add_entry(utype_frame, "box_slab", "박스 슬래브 두께 (m)", self.utype.box_slab)
+        add_entry(utype_frame, "box_ceiling", "박스 내공 높이 (m, 0 = 터널 단면)", self.utype.box_ceiling)
+        add_entry(utype_frame, "box_haunch_w", "박스 천장 헌치 가로 (m, 0 = 없음)", self.utype.box_haunch_w)
+        add_entry(utype_frame, "box_haunch_h", "박스 천장 헌치 세로 (m)", self.utype.box_haunch_h)
+        add_entry(utype_frame, "pillar_width", "복선 박스 가운데 기둥 폭 (m, 0 = 없음)", self.utype.pillar_width)
+        add_entry(utype_frame, "pillar_length", "기둥 길이 (m)", self.utype.pillar_length)
+        add_entry(utype_frame, "pillar_spacing", "기둥 간격 (m)", self.utype.pillar_spacing)
+        u_linear_var = tk.BooleanVar(value=self.utype.u_linear)
+        option_win.u_linear_var = u_linear_var
+        ttk.Checkbutton(utype_frame, text="U형 벽 높이 직선 변화 (도면식, 끄면 지반 + 돌출)",
+                        variable=u_linear_var).grid(row=len(utype_frame.grid_slaves(column=0)), column=0,
+                                                    columnspan=2, sticky="w", pady=2)
+        ttk.Label(utype_frame, text="  단면: 터널 형식의 하부 헌치부 + 연직 벽 (박스는 + 천장 슬래브)\n"
+                                    "  시트 열: 이름, 시점, 종점, 연장, 선로 번호 (박스: + 내공 높이)",
+                  foreground="gray").grid(row=len(utype_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w")
 
         # ── 구조물 위치 ──
         ttk.Label(placement_frame, text="판별 방식").grid(row=0, column=0, sticky="w", pady=2)
@@ -359,7 +373,12 @@ class MainGUI:
 
             try:
                 utype = UTypeSpec(enabled=utype_var.get(), wall_thickness=values["utype_wall"],
-                                  protrusion=values["utype_protrusion"]).validate()
+                                  protrusion=values["utype_protrusion"], box_wall=values["box_wall"],
+                                  box_slab=values["box_slab"], box_haunch_w=values["box_haunch_w"],
+                                  box_haunch_h=values["box_haunch_h"], pillar_width=values["pillar_width"],
+                                  pillar_length=values["pillar_length"], pillar_spacing=values["pillar_spacing"],
+                                  u_linear=u_linear_var.get(),
+                                  box_ceiling=values["box_ceiling"]).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return

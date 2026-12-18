@@ -724,7 +724,13 @@ def test_option_dialog_utype_settings(make_gui, dialogs):
 
     _set_entry(e["utype_wall"], "0.8")
     _set_entry(e["utype_protrusion"], "1.2")
+    assert (e["box_haunch_w"].get(), e["pillar_width"].get(), e["pillar_spacing"].get()) == ("0.4", "0.4", "3.0")
+    assert win.u_linear_var.get()
+    _set_entry(e["box_haunch_w"], "1.2")
+    _set_entry(e["pillar_width"], "0")
+    win.u_linear_var.set(False)
     win.utype_var.set(False)
     apply_btn.invoke()
     assert not win.winfo_exists()
-    assert gui.utype == UTypeSpec(enabled=False, wall_thickness=0.8, protrusion=1.2)
+    assert gui.utype == UTypeSpec(enabled=False, wall_thickness=0.8, protrusion=1.2, box_haunch_w=1.2,
+                                  pillar_width=0.0, u_linear=False)
