@@ -21,6 +21,10 @@
   왼쪽 선로에 L, 오른쪽 선로에 R
 - 교대는 묶인 노반(복선) 전체 폭으로 만듦
 
+일반철도 복선 교량 (BridgeSpec.kind = "gen")
+- 복선교 psc_girder_double.csv: 원점 = 왼쪽 선로, 오른쪽 선로 +4.3 m (넓힘·반전은 고속철도와 같음)
+- 단선교 L = 기본 단선 템플릿(psc_girder_single.csv), R = 그 좌우 반전
+
 트랙 좌표 z 는 레일면 표고입니다. 세그먼트 객체는 레일면 아래 config.RAIL_TO_FORMATION_M 만큼
 내려 배치되므로(freeobj Y), 템플릿 정점의 높이에 그 값을 더해 맞춥니다.
 """
@@ -45,19 +49,40 @@ class BridgeSpec:
     span: float = config.BRIDGE_DEFAULT_SPAN_M   # 표준 경간 길이 (m)
     block_length: float = 25.0                    # 템플릿 상판 블록 길이 L0 (m)
     abutment: bool = True
-    kind: str = "single"  # "single": template_path 하나 / "hsr": 고속철도 복선 (내장 템플릿 3종)
+    kind: str = "single"  # "single": template_path 하나 / "hsr"·"gen": 복선 (내장 복선교 + 단선교 L·R)
 
-    KINDS = {"single": "단선 템플릿", "hsr": "고속철도 복선"}
+    KINDS = {"single": "단선 템플릿", "hsr": "고속철도 복선", "gen": "일반철도 복선"}
 
     @property
     def enabled(self):
-        return self.kind == "hsr" or bool(self.template_path)
+        return self.is_double or bool(self.template_path)
 
     @property
-    def hsr_paths(self):
+    def is_double(self):
+        """내장 복선 세트(복선교 + 단선교 L·R)를 쓰는 형식인지"""
+        return self.kind in ("hsr", "gen")
+
+    @property
+    def track_spacing(self):
+        """복선교 템플릿의 선로 간격 (m)"""
+        return config.GEN_BRIDGE_SPACING_M if self.kind == "gen" else config.HSR_BRIDGE_SPACING_M
+
+    @property
+    def variant_paths(self):
+        """복선 세트 템플릿 경로 {double, left, right}. right 가 None 이면 left 의 좌우 반전"""
+        if self.kind == "gen":
+            return {"double": config.GEN_BRIDGE_DOUBLE_TEMPLATE, "left": config.DEFAULT_BRIDGE_TEMPLATE,
+                    "right": None}
         d = config.HSR_BRIDGE_DIR
         return {"double": os.path.join(d, "hsr_double.csv"), "left": os.path.join(d, "hsr_single_left.csv"),
                 "right": os.path.join(d, "hsr_single_right.csv")}
+
+    def load_variants(self):
+        """복선 세트 템플릿 {double, left, right} 로드"""
+        out = {k: BridgeTemplate.load(v, self.block_length) for k, v in self.variant_paths.items() if v}
+        if "right" not in out:
+            out["right"] = out["left"].mirrored()
+        return out
 
     def validate(self):
         for name in ("span", "block_length"):
@@ -66,7 +91,7 @@ class BridgeSpec:
                 raise ValueError(f"교량 {name} 값이 올바르지 않습니다: {v}")
         if self.kind not in self.KINDS:
             raise ValueError(f"교량 형식이 올바르지 않습니다: {self.kind}")
-        paths = list(self.hsr_paths.values()) if self.kind == "hsr" else (
+        paths = [v for v in self.variant_paths.values() if v] if self.is_double else (
             [self.template_path] if self.template_path else [])
         for path in paths:
             if not os.path.isfile(path):
@@ -76,7 +101,8 @@ class BridgeSpec:
     def describe(self):
         if not self.enabled:
             return "교량 생성 안 함"
-        name = "고속철도 복선 (복선교 / 단선교 L·R)" if self.kind == "hsr" else os.path.basename(self.template_path)
+        name = (f"{self.KINDS[self.kind]} (복선교 {self.track_spacing:g} m / 단선교 L·R)" if self.is_double
+                else os.path.basename(self.template_path))
         return (f"교량 템플릿 {name}, 표준 경간 {self.span:g} m"
                 f"{', 교대 생성' if self.abutment else ''}")
 
@@ -411,12 +437,12 @@ class BridgeBuilder:
         """형식별 상판 끝까지 폭 (side -1 = 왼쪽, +1 = 오른쪽)
 
         단선교는 그 선로 중심 기준. 복선교는 바깥쪽 선로 기준: 본선 쪽은 본선 중심에서,
-        상대 선로 쪽은 상대 선로 중심(템플릿 간격 4.8 m)에서 잰 폭
+        상대 선로 쪽은 상대 선로 중심(템플릿 선로 간격)에서 잰 폭
         """
         t = self.templates[variant]
         width = t.deck_left if side < 0 else t.deck_right
         partner_side = {"double": 1, "double_m": -1}.get(variant)
-        return width - config.HSR_BRIDGE_SPACING_M if side == partner_side else width
+        return width - self.spec.track_spacing if side == partner_side else width
 
     def _abutments(self, piece):
         """교대: 상대 선로가 묶인 노반 안이면 두 선로를 덮는 교대 하나, 멀면 선로마다"""
@@ -484,7 +510,7 @@ class BridgeBuilder:
         """복선교: 상대 선로 쪽 절반(|x| > 간격/2)을 실제 선로 간격만큼 옮김"""
         if piece.variant not in ("double", "double_m") or self.pairing is None:
             return local
-        spacing = config.HSR_BRIDGE_SPACING_M
+        spacing = self.spec.track_spacing
         sign = 1.0 if piece.variant == "double" else -1.0
         lat = np.abs(np.broadcast_to(self.pairing.spacing(stations), (len(local),)))
         shift = np.where(np.isfinite(lat), lat - spacing, 0.0)
@@ -615,14 +641,14 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
                           fill_ratio=1.8, formation_slope=0.0, tracks=None, groups=None):
     """설정과 본선 선형으로 BridgeBuilder 생성 (교량 생성이 꺼져 있거나 교량이 없으면 None)
 
-    고속철도 복선(spec.kind == "hsr")은 tracks(전체 선로, 0 = 본선)와 groups(TrackGroups)로 상대 선로를 찾음
+    복선 형식(spec.kind == "hsr"/"gen")은 tracks(전체 선로, 0 = 본선)와 groups(TrackGroups)로 상대 선로를 찾음
     """
     if spec is None or not spec.enabled or not structure_list.get("bridge"):
         return None
     spec.validate()
     variants = None
-    if spec.kind == "hsr":
-        variants = {k: BridgeTemplate.load(v, spec.block_length) for k, v in spec.hsr_paths.items()}
+    if spec.is_double:
+        variants = spec.load_variants()
         template = variants["left"]  # 상대 선로가 없는 곳은 단선교 L
     else:
         template = BridgeTemplate.load(spec.template_path, spec.block_length)
@@ -641,7 +667,7 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
                 counts[p.variant] = counts.get(p.variant, 0) + 1
         names = {"single": "단선교 L(상대 선로 없음)", "double": "복선교", "double_m": "복선교(반전)",
                  "left": "단선교 L", "right": "단선교 R"}
-        logging.info("고속철도 교량 형식: " + ", ".join(f"{names[k]} {v}경간" for k, v in sorted(counts.items())))
+        logging.info(f"{spec.KINDS[spec.kind]} 교량 형식: " + ", ".join(f"{names[k]} {v}경간" for k, v in sorted(counts.items())))
     return builder
 
 

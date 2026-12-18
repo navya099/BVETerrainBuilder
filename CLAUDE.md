@@ -64,6 +64,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
   - 복선교 `hsr_double.csv`(원점 = 왼쪽 선로, 오른쪽 +4.8 m) — 단선교 L·R이 겹치는 간격(< 5.42 m)에서 사용. 간격이 4.8 m와 다르면 x > 2.4 부분을 이동, 선로0이 오른쪽 선로면 반전.
   - 그 밖은 선로마다 단선교 L(`hsr_single_left.csv`)/R(`hsr_single_right.csv`), 상대 선로 없으면 L.
   - 교대: 묶음이면 묶음 폭, 아니면 선로마다. 상대 선로 탐색은 `make_pairing`(교량·터널 공용).
+- "일반철도 복선"(`kind="gen"`): 복선교 `assets/bridge/psc_girder_double.csv`(원점 = 왼쪽 선로, +4.3 m, 텍스처 원본 유지 + `프로젝트 교량배치2.png`), 단선교 L = `psc_girder_single.csv`, R = L 반전. 형식 세트는 `BridgeSpec.variant_paths`/`load_variants`, 간격은 `track_spacing`.
 
 ### 터널 (`structure/portal.py`, `structure/tunnel_lining.py`)
 - "기본 템플릿": `assets/tunnel/portal_start.csv`/`portal_end.csv`, 내부는 갱문 단면을 늘려 만듦.
@@ -79,7 +80,8 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 
 ## 남은 일 / 보류
 
-- 일반철도 복선 교량 템플릿 (다음 작업, 사용자가 올릴 예정). 일반철도 단선 터널 세트가 오면 gen_d43 의 `single` 짝으로.
+- 일반철도 단선 터널 세트가 오면 gen_d43 의 `single` 짝으로.
+- **지하↔지상 진출입 U-TYPE 구조물** (사용자 요청, 추후): 수도권고속철도 평택 분기 57.45–58.73 km는 실제로 U-TYPE 구조. 지금은 단선 터널+갱문으로 생성됨.
 - 일반철도용 교량·터널 템플릿 (요청 시 제공받음).
 - OSM 건물 (사용자가 .osm/.pbf 제공 필요).
 - DXF 지형 (보류).
