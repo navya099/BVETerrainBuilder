@@ -283,3 +283,35 @@ def test_widened_tunnel_arch_grows_with_width():
     capped = TunnelEnvelope(runs, [], 4.8, (spring, half, top), crown_max=10.0)
     assert capped.crown(14.8) == pytest.approx(10.0)
     assert TunnelEnvelope(runs, [], 4.8, (spring, half, top)).crown(4.8) == pytest.approx(top)  # 보통 폭은 그대로
+
+
+def test_stepped_widening_blocks_cover_tracks():
+    """계단식 확폭(a선 기준): 폭 = D + 단계 폭 배수, 같은 폭이 이어지는 곳이 일정 단면 블록, 블록은 선로를 덮음"""
+    from structure.portal import _ref_blocks
+    st = np.arange(4000.0, 4101.0, 5.0)
+    p = 4.8 + (st - 4000.0) * 0.06  # 상대선이 4.8 → 10.8 m 로 벌어짐
+    blocks = _ref_blocks(4000.0, 4100.0, st, np.zeros(len(st)), p, p, 4.8, 2.0, "a")
+    assert blocks[0][0] == 4000.0 and blocks[-1][1] == 4100.0
+    assert all(b1[1] == b2[0] for b1, b2 in zip(blocks[:-1], blocks[1:]))  # 빈틈 없이 이어짐
+    widths = [b[4][0] - b[3][0] for b in blocks]
+    assert widths == pytest.approx([6.8, 8.8, 10.8])  # 시작 측점의 4.8 m 단(10 m 미만)은 다음 블록에 붙음
+    for s, e, ss, l, r in blocks:
+        assert np.all(l == 0.0) and np.ptp(r) == 0  # 선로0 쪽 벽 고정, 블록 안 일정 단면
+        assert r[0] >= np.interp(e, st, p) - 1e-9  # 블록 끝까지 상대선을 덮음
+    # 경계 = 상대선이 작은 블록 폭에 닿는 측점
+    assert [b[0] for b in blocks[1:]] == pytest.approx([4033.3, 4066.7], abs=0.1)
+
+
+@pytest.mark.parametrize("case, expected", [("b_diverges", "a"), ("a_diverges", "b"), ("both", "c")])
+def test_widening_reference_is_chosen_from_geometry(case, expected):
+    """확폭 기준선 자동 선택: a·b·가운데 c 중 실제 좌표에서 가장 곧은 선"""
+    from structure.portal import _choose_ref
+    s = np.arange(0.0, 201.0, 5.0)
+    bend = np.maximum(0.0, s - 50.0) ** 2 / 2000.0  # 50 m 부터 휘어 나감 (200 m 에서 11 m)
+    ya, yb = {"b_diverges": (0 * s, 4.8 + bend), "a_diverges": (-bend, 4.8 + 0 * s),
+              "both": (-bend / 2, 4.8 + bend / 2)}[case]
+    a = TrackPath(s, np.column_stack([s, ya, 0 * s]))
+    b = TrackPath(s, np.column_stack([s, yb, 0 * s]))
+    ref, devs = _choose_ref(20.0, 200.0, a, b)
+    assert ref == expected, devs
+    assert _choose_ref(20.0, 200.0, a, None) == ("a", None)

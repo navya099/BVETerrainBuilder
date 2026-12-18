@@ -56,6 +56,7 @@ _BRANCH_REACH_M = 60.0        # 터널 안 분기 선로를 찾는 횡 거리
 _BRANCH_LEVEL_M = 2.0         # 같은 높이로 보는 선로 높이 차
 _BRANCH_MIN_RUN_M = 10.0      # 이보다 짧은 단선·확폭 구간은 앞 구간에 붙임
 _WIDEN_TOL_M = 0.3            # 포락 폭이 보통 복선 단면보다 이만큼 넓어야 확폭
+_REF_TIE_M = 0.3              # 확폭 기준선 자동 선택: 곧기 차이가 이 안이면 a선 우선
 
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
@@ -109,6 +110,12 @@ class PortalSpec:
     portal_bevel: bool = False  # 갱문 = 시점 템플릿(라이닝 블록)을 1:slope_ratio 경사면으로 자른 것
     single_set: str = ""        # 상·하선이 벌어진 터널에 선로마다 놓을 단선 세트 (TUNNEL_SETS 이름)
     widen_crown_max: float = 0.0  # 확폭 터널 최대 천장 높이 (레일면 기준 안쪽 꼭대기, 0 = 제한 없음)
+    widen_step: float = config.TUNNEL_WIDEN_STEP_M  # 계단식 확폭: 단면 폭이 이만큼 바뀔 때마다 단차 (0 = 연속 확폭)
+    # 확폭 기준선: auto(구간마다 a·b·c 중 실제 좌표에서 가장 곧은 선, GUI 는 이것만) / a / b / c (테스트·고정용)
+    widen_ref: str = "auto"
+
+    WIDEN_REFS = {"auto": "자동", "a": "a선 기준 (선로0 쪽 벽 고정)",
+                  "b": "b선 기준 (상대선 쪽 벽 고정)", "c": "c 기준 (가운데 고정, 양측 대칭)"}
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -136,10 +143,12 @@ class PortalSpec:
         return bool(self.start_template and self.end_template)
 
     def validate(self):
-        for name in ("cover", "slope_ratio", "setback", "widen_crown_max"):
+        for name in ("cover", "slope_ratio", "setback", "widen_crown_max", "widen_step"):
             v = getattr(self, name)
             if not math.isfinite(v) or v < 0 or (name == "slope_ratio" and v == 0):
                 raise ValueError(f"갱문 {name} 값이 올바르지 않습니다: {v}")
+        if self.widen_ref not in self.WIDEN_REFS:
+            raise ValueError(f"확폭 기준선이 올바르지 않습니다: {self.widen_ref}")
         if self.enabled:
             for path in (self.start_template, self.end_template, self.lining_template, self.texture):
                 if path and not os.path.isfile(path):
@@ -850,7 +859,7 @@ class PortalGroup:
             ends = [(i, piece) for i, b in enumerate(builders) for piece in b.lining
                     if abs(piece[2] - j) <= _JOIN_TOL_M]
             if ends:
-                i, piece = min(ends, key=lambda x: x[0])
+                i, piece = min(ends, key=lambda x: (round(abs(x[1][2] - j), 3), x[0]))  # 경계에 가장 가까운 끝
                 self._wall_at[(i, piece)] = float(piece[2])
 
     def _of(self, portal):
@@ -1042,6 +1051,130 @@ def _arch_profile(template, spacing):
     return spring, half, float(mid.min())
 
 
+def _run_partner(a, b, st, tr, lats, lp):
+    """확폭 구간 a~b 의 b선 (선로 번호 또는 None, 측점별 횡거)
+
+    확폭 구간 바로 뒤(없으면 바로 앞) 보통 복선 단면의 상대선을 구간 끝까지 따라감
+    (구간 안에서는 합류하는 분기 선로가 상대선으로 잡혀 기준선이 튈 수 있으므로). 못 찾으면 구간 안 최빈 상대선"""
+    after = np.flatnonzero(st > b + 1e-6)
+    before = np.flatnonzero(st < a - 1e-6)
+    cand = [int(tr[i]) for i in list(after[:2]) + list(before[-2:][::-1])
+            if int(tr[i]) in lats and np.isfinite(lats[int(tr[i])][i])]
+    if not cand:
+        m = (st >= a - 1e-6) & (st <= b + 1e-6)
+        cand = [int(t) for t in tr[m] if int(t) in lats]
+        if not cand:
+            return None, lp
+        cand = [max(set(cand), key=cand.count)]
+    v = lats[cand[0]]
+    ok = np.isfinite(v)
+    return (cand[0], np.interp(st, st[ok], v[ok])) if ok.sum() > 1 else (None, lp)
+
+
+def _chord_deviation(xy):
+    """평면 점열이 양 끝을 잇는 직선에서 벗어난 최대 거리"""
+    d = xy[-1] - xy[0]
+    n = np.hypot(*d)
+    if n < 1e-9:
+        return 0.0
+    return float(np.max(np.abs((xy[:, 0] - xy[0, 0]) * d[1] - (xy[:, 1] - xy[0, 1]) * d[0]) / n))
+
+
+def _choose_ref(a, b, path, b_path):
+    """확폭 기준선 자동 선택: a선·b선·가운데 c선 중 실제 좌표에서 가장 곧은 선 (비슷하면 a → b → c 순)
+
+    곧은 선 = 확폭 구간 양 끝을 잇는 직선에서 벗어난 최대 거리가 가장 작은 선.
+    선로0(a)은 노선 선형 자체라 차이가 _REF_TIE_M 안이면 a"""
+    if b_path is None:
+        return "a", None
+    ss = np.linspace(a, b, max(3, int(np.ceil((b - a) / _BRANCH_STEP_M)) + 1))
+    pa = path.frames(ss)[0][:, :2]
+    pb = b_path.frames(ss)[0][:, :2]
+    devs = {"a": _chord_deviation(pa), "b": _chord_deviation(pb), "c": _chord_deviation((pa + pb) / 2)}
+    best = min(devs.values())
+    return next(k for k in ("a", "b", "c") if devs[k] <= best + _REF_TIE_M), devs
+
+
+def _ref_frame(lp, D):
+    """상대선 횡거 → (b 쪽 부호, b 횡거 크기) (상대선이 없으면 오른쪽 D 에 있다고 봄)"""
+    p = np.where(np.isfinite(lp), lp, D)
+    side = np.where(p < 0, -1.0, 1.0)
+    return side, np.abs(p)
+
+
+def _ref_need(lo, hi, pb, ref):
+    """b 쪽 + 좌표의 선로 범위 lo~hi, b 횡거 pb → 기준선별 필요한 단면 폭 (선로 x = 0 ~ D 사이 폭)"""
+    if ref == "a":
+        return hi - np.minimum(0.0, lo)
+    if ref == "b":
+        return np.maximum(pb, hi) - lo
+    c = pb / 2
+    return 2 * np.maximum(c - lo, hi - c)
+
+
+def _ref_blocks(a, b, st, left, right, lp, D, step, ref):
+    """확폭 구간 a~b → 기준선(a/b/c)에 맞춘 블록 [(시작, 끝, 측점, 왼쪽, 오른쪽)]
+
+    a: 선로0 쪽 벽 고정, 넓힘은 b 쪽으로 / b: 상대선 쪽 벽이 상대선을 따라감, 넓힘은 a 쪽으로 /
+    c: 두 선로 가운데(가상 중심선)를 중심으로 양쪽 대칭. 기준 쪽에도 선로가 있으면 그 선로를 덮을 만큼만 밀어냄.
+    step > 0 이면 폭을 D + step 배수로 올림해 같은 폭이 이어지는 곳을 일정 단면 블록으로 (계단식)"""
+    m = (st >= a - 1e-6) & (st <= b + 1e-6)
+    if m.sum() < 2:
+        m = np.abs(st - (a + b) / 2) <= np.sort(np.abs(st - (a + b) / 2))[min(1, len(st) - 1)]
+    side_all, pb_all = _ref_frame(lp, D)
+    sgn = 1.0 if np.median(side_all[m]) >= 0 else -1.0
+    lo_all = np.where(sgn > 0, left, -right)  # b 쪽이 + 인 좌표
+    hi_all = np.where(sgn > 0, right, -left)
+
+    def quant(w):
+        w = np.maximum(w, D)
+        return D + np.ceil(np.round((w - D) / step, 6)) * step if step > 0 else w
+    sm = st[m]
+    need = _ref_need(lo_all[m], hi_all[m], pb_all[m], ref)
+    spans = (_state_runs([float(x) for x in quant(need)], sm, _BRANCH_MIN_RUN_M) if step > 0
+             else [(None, sm[0], sm[-1])])
+    # 블록 경계를 필요한 폭이 두 블록 중 작은 폭과 같아지는 측점으로 옮김 (경계에서 작은 블록이 선로를 덮도록)
+    spans = [list(x) for x in spans]
+    for (v1, _, e1), nxt in zip(spans[:-1], spans[1:]):
+        thr = min(v1, nxt[0]) if v1 is not None else None
+        w = (sm >= e1 - _BRANCH_STEP_M - 1e-6) & (sm <= e1 + _BRANCH_STEP_M + 1e-6)
+        xs, d = sm[w], need[w] - (thr if thr is not None else 0.0)
+        cut = [xs[i] - d[i] * (xs[i + 1] - xs[i]) / (d[i + 1] - d[i])
+               for i in range(len(xs) - 1) if d[i] * d[i + 1] < 0 or (d[i] == 0 and d[i + 1] != 0)]
+        if thr is not None and cut:
+            x = min(cut, key=lambda c: abs(c - e1))
+            nxt[1] = x
+            spans[spans.index(nxt) - 1][2] = x
+    out = []
+    for _, s, e in spans:
+        s, e = (a if s == sm[0] else s), (b if e == sm[-1] else e)
+        # 블록 [s, e] 안 값 (끝은 보간): 블록 폭이 블록 안 선로를 모두 덮도록
+        ss = np.r_[s, sm[(sm > s + 1e-6) & (sm < e - 1e-6)], e]
+        at = (lambda v: np.interp(ss, st, v)) if len(st) > 1 else (lambda v: np.full(len(ss), v[0]))
+        lo, hi, pb = at(lo_all), at(hi_all), at(pb_all)
+        pbs = pb
+        if ref == "a":
+            base = min(0.0, float(lo.min()))
+            w = quant(np.full(len(ss), float(hi.max()) - base)) if step > 0 else quant(hi - base)
+            y_lo = np.full(len(ss), base)
+            y_hi = y_lo + w
+        elif ref == "b":
+            ext = max(0.0, float((hi - pb).max()))
+            if step > 0:
+                w = quant(np.full(len(ss), float((pb + ext - lo).max())))
+            else:
+                w = quant(pbs + ext - lo)
+            y_hi = pbs + ext
+            y_lo = y_hi - w
+        else:
+            half = np.maximum(pb / 2 - lo, hi - pb / 2)
+            w = quant(np.full(len(ss), 2 * float(half.max()))) if step > 0 else quant(2 * half)
+            y_lo, y_hi = pbs / 2 - w / 2, pbs / 2 + w / 2
+        l, r = (y_lo, y_hi) if sgn > 0 else (-y_hi, -y_lo)
+        out.append((s, e, ss, l, r))
+    return out
+
+
 def _state_runs(states, stations, min_len):
     """측점별 상태 → [(상태, 시작 측점, 끝 측점)] (경계 = 상태가 바뀌는 두 측점 가운데, 짧은 구간은 앞에 붙임)"""
     runs = []
@@ -1103,6 +1236,11 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
         if not lats:
             continue
         lp = paired_lateral(pairing, spec, st)
+        ref = spec.widen_ref
+        # 상대선 위치는 다른 선로와 같은 방법(법선 교점)으로 잰 값
+        tr, _ = pairing.at(st)
+        lp = np.array([lats[int(t)][i] if int(t) in lats and np.isfinite(lats[int(t)][i]) else lp[i]
+                       for i, t in enumerate(tr)])
         l0 = np.where(np.isfinite(lp), np.minimum(0.0, lp), 0.0)
         r0 = np.where(np.isfinite(lp), np.maximum(0.0, lp), D)
         wide_key, left, right = [], l0.copy(), r0.copy()
@@ -1124,7 +1262,8 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
             for k, lat in lats.items():
                 separate[k][i] = np.isfinite(lat[i]) and k not in inside
             left[i], right[i] = l, r
-            widened = l < l0[i] - _WIDEN_TOL_M or r > r0[i] + _WIDEN_TOL_M
+            # 분기 선로가 복선 단면 밖으로 나가거나, 두 선로가 벌어져 복선 단면 폭(D)보다 넓으면 확폭
+            widened = l < l0[i] - _WIDEN_TOL_M or r > r0[i] + _WIDEN_TOL_M or r - l > D + _WIDEN_TOL_M
             wide_key.append(frozenset(inside) if widened else None)
         states = [(w, frozenset(k for k in lats if separate[k][i])) for i, w in enumerate(wide_key)]
         pieces = {}
@@ -1142,9 +1281,20 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
                 m = (st >= a) & (st <= b)  # 구간 안 값만 (경계 밖은 끝 값 유지: 경계에서 바로 넓어짐)
                 if not m.any():
                     m = np.abs(st - (a + b) / 2) == np.abs(st - (a + b) / 2).min()
-                runs.append((a, b, st[m], left[m], right[m]))
+                kb, p_run = _run_partner(a, b, st, tr, lats, lp)
+                run_ref, devs = ref, None
+                if ref == "auto":
+                    run_ref, devs = _choose_ref(a, b, path, others.get(kb))
+                blocks = _ref_blocks(a, b, st, left, right, p_run, D, spec.widen_step, run_ref)
+                runs += blocks
+                breaks |= {x for blk in blocks for x in blk[:2] if s0 < x < e0}
+                steps = f", 계단식 {len(blocks)}단 (단계 폭 {spec.widen_step:g} m)" if spec.widen_step > 0 else ""
+                steps += f", 기준선 {spec.WIDEN_REFS[run_ref]}"
+                if devs is not None:
+                    steps += (f" — 구간 직선에서 벗어난 양 a {devs['a']:.2f}, b {devs['b']:.2f}, "
+                              f"c {devs['c']:.2f} m")
                 logging.info(f"터널 {name}: 확폭 {a:.0f}~{b:.0f} (안 선로 0, {', '.join(label(k) for k in sorted(key))}, "
-                             f"본선 기준 폭 {left[m].min():+.1f} ~ {right[m].max():+.1f} m)")
+                             f"본선 기준 폭 {left[m].min():+.1f} ~ {right[m].max():+.1f} m{steps})")
             for k in sep:
                 if k in pieces and abs(pieces[k][-1][1] - a) < 1e-6:
                     pieces[k][-1][1] = b
@@ -1157,11 +1307,12 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
                              f"(본선에서 {np.nanmin(np.abs(lats[k][(st >= a) & (st <= b)])):.1f} m 이상 떨어짐)")
     arch = _arch_profile(double_tpl, D) if runs else None
     envelope = TunnelEnvelope(runs, breaks, D, arch, spec.widen_crown_max) if runs or breaks else None
-    if arch is not None:
-        for a, b, _, left, right in runs:
-            w = float(np.max(right - left))
-            logging.info(f"터널 확폭 {a:.0f}~{b:.0f}: 아치를 폭 비율대로 키움 (스프링라인 {arch[0]:.2f} m, "
-                         f"천장 {arch[2]:.2f} → 최대 {envelope.crown(w):.2f} m)")
+    for a, b, _, left, right in runs:
+        w = float(np.max(right - left))
+        arch_msg = (f", 아치를 폭 비율대로 키움 (스프링라인 {arch[0]:.2f} m, 천장 {arch[2]:.2f} → "
+                    f"최대 {envelope.crown(w):.2f} m)") if arch is not None else ""
+        logging.info(f"터널 확폭 {a:.0f}~{b:.0f}: 왼쪽 선로 {left[0]:+.2f}→{left[-1]:+.2f}, "
+                     f"오른쪽 선로 {right[0]:+.2f}→{right[-1]:+.2f} m{arch_msg}")
     return envelope, bores
 
 

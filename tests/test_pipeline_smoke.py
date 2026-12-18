@@ -364,6 +364,7 @@ def test_branch_track_in_tunnel_gets_single_bore_then_widened(pipeline_workspace
     wide = next(m for m in msgs if "확폭" in m)
     w0, w1 = map(float, re.search(r"확폭 (\d+)~(\d+)", wide).groups())
     assert w0 == b and w1 >= 3190 and "선로 0, 1, 2" in wide
+    assert "계단식" in wide  # 기본: 단계 폭 2 m 마다 일정 단면 블록
     walls = [m for m in msgs if m.startswith("터널 전이 벽체")]
     assert any(f"({b:.0f})" in m for m in walls)  # 단선 + 복선 → 확폭
     assert any(f"({a:.0f})" in m for m in walls)  # 분기 선로 시작: 단선 터널 끝을 막음
@@ -373,6 +374,65 @@ def test_branch_track_in_tunnel_gets_single_bore_then_widened(pipeline_workspace
     assert crown > 9.5  # 복선 천장 8.75 m 보다 높음
     text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
     assert "Tunnel lining" in text
+
+
+@pytest.mark.parametrize("ref", ["a", "b", "c"])
+def test_widening_reference_line(pipeline_workspace, caplog, ref):
+    """복선 터널(3000~3200) 안에서 상대선이 4.3 m → 9.9 m 로 벌어짐: 기준선별 계단식 확폭
+    a = 선로0 쪽 벽 고정, b = 상대선 쪽 벽이 상대선을 따라감, c = 두 선로 가운데 기준 양측 대칭"""
+    import math
+    import re
+
+    from structure.portal import PortalSpec
+    ws = pipeline_workspace
+    rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
+    main = {r[0]: r for r in rows if r[1] == "0"}
+
+    def lateral(s):
+        return 4.3 + max(0.0, s - 3060.0) * 0.04
+    out = []
+    for r in rows:
+        if r[1] == "1":
+            m = main[r[0]]
+            mx, my, x, y = float(m[2]), float(m[3]), float(r[2]), float(r[3])
+            k = lateral(float(r[0])) / math.hypot(x - mx, y - my)
+            r = r[:2] + [f"{mx + (x - mx) * k:.4f}", f"{my + (y - my) * k:.4f}"] + r[4:]
+        out.append(",".join(r))
+    ws["rail"].write_text("\n".join(out) + "\n", encoding="utf-8")
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48", widen_ref=ref)})
+    msgs = [r.message for r in caplog.records]
+    wide = next(m for m in msgs if "확폭" in m and "계단식" in m)
+    assert PortalSpec.WIDEN_REFS[ref] in wide
+    if ref == "a":  # 자동: 선로0 은 곧고 상대선만 벌어지므로 a선 기준
+        import shutil
+        caplog.clear()
+        shutil.rmtree(ws["out"], ignore_errors=True)
+        MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                            'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                            'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48")})
+        auto = next(r.message for r in caplog.records if "확폭" in r.message and "계단식" in r.message)
+        assert "기준선 " + PortalSpec.WIDEN_REFS["a"] in auto and "벗어난 양" in auto
+    blocks = []
+    for m in msgs:
+        g = re.search(r"터널 확폭 (\d+)~(\d+): 왼쪽 선로 ([-+\d.]+)→([-+\d.]+), 오른쪽 선로 ([-+\d.]+)→([-+\d.]+)", m)
+        if g:
+            blocks.append([float(x) for x in g.groups()])
+    assert len(blocks) >= 2
+    widths = [r0 - l0 for _, _, l0, _, r0, _ in blocks]
+    assert widths == sorted(widths) and widths[-1] > widths[0]  # 벌어질수록 한 단씩 넓어짐
+    for s, e, l0, l1, r0, r1 in blocks:
+        assert l0 <= 0.0 + 1e-6 and r1 >= lateral(e) - 0.05  # 두 선로를 덮음
+        if ref == "a":
+            assert l0 == l1 == 0.0  # 선로0 쪽 벽 고정
+        elif ref == "b":
+            assert r0 == pytest.approx(lateral(s), abs=0.1) and r1 == pytest.approx(lateral(e), abs=0.1)
+        else:
+            assert (l0 + r0) / 2 == pytest.approx(lateral(s) / 2, abs=0.1)  # 가운데 = 두 선로 가운데
+    walls = [m for m in msgs if m.startswith("터널 전이 벽체")]
+    assert len(walls) >= len(blocks) - 1
 
 
 def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
