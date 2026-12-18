@@ -47,7 +47,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 
 - OpenBVE CSV 객체 좌표: x 오른쪽, y 위, z 진행 방향. 노반 = 레일면 − 0.68 m (`RAIL_TO_FORMATION_M`).
 - **복선 구조 = "2번 구조"**: 좌표 파일 = 선로 중심선, 선로0 = 본선(하선), 상대선(상선)은 진행 방향 오른쪽(+). 선로마다 독립 객체.
-  - "복선-하선"/"복선-상선"은 rail_info에 상대선이 없는 구간만 가상 상대선을 만듦.
+  - "복선-하선"/"복선-상선"은 rail_info에 상대선이 없는 구간만 가상 상대선을 만듦. 실제 상대선이 같은 쪽으로 벌어지는 구간은 상대선이 있는 것으로 봄(`_covered_by_rail_info`, 수도권 평택 분기에서 가상 선로가 짝을 가로채던 문제).
 - **노반 묶음** (`corridor/track_group.py`, PR #18): 옆 선로가 같은 높이(±2 m)이고 간격 ≤ 트랙 폭 + 4 m(`TRACK_GROUP_GAP_M`)이면 선로0 노반을 넓혀 공용 노반 하나로 만들고 사면은 바깥에만. 간격은 측점마다 선로0 법선과 옆 선로의 교점으로 잼(벌어지는 구간 대응). 묶음 밖 구간은 그 선로가 자기 노반·사면을 만듦.
 - **구조물 위치 판별** (`structure/placement.py`): xlsx 그대로 / xlsx 보정(기본) / 자동. 기준 기본값: 교량 성토고 10 m, 터널 절토고 20 m, 최대 이동 200 m. 결과는 `structure_adjust.xlsx` / `structure_auto.xlsx`로 내보냄.
 - 사면·지형: 사면끼리 겹치면 정리, DEM nodata는 보간, 표고 보정(+100 등)은 옵션.
@@ -71,7 +71,8 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
   - `hsr_d5` — 경부고속 복선 D=5.0 (`assets/tunnel/hsr_d5`: `portal.csv` 경사형 23.25 m, `lining.csv` NATM). 원점 = 왼쪽 선로, 오른쪽 +5.0 m. 상대 선로가 왼쪽이면 반전, 간격이 다르면 상대 선로 쪽 절반 이동. 라이닝 블록은 끝 단면·땅속 바깥 면 제거.
   - `hsr_d48` — 호남고속 복선 D=4.8 (`assets/tunnel/hsr_d48/lining.csv`). 사용자 판단: 형상이 경부와 거의 같아 **갱문은 경부 것을 재사용**하되, 세트의 `fit`으로 호남 라이닝 안쪽 단면(벽 -4.23/9.03, 아치 8.75, D=4.8)에 맞춰 줄임. 세트 경로는 `"../hsr_d5/…"`처럼 다른 세트 파일을 가리킬 수 있음.
   - `hsr_single` — 고속철도 단선 L/R (`assets/tunnel/hsr_single/lining.csv` = 받은 L. R은 L의 정확한 반전이라 코드로 반전). 갱문이 없어 사용자 제안대로 **라이닝 블록을 1:n(갱구부 사면 기울기) 경사면으로 잘라 갱문을 만듦**(`bevel_portal`, 아치 꼭대기 1 m 돌출, `portal_bevel`). 일반철도 갱문 변형(`fit`)은 단면이 안 맞아 버림. 상대 선로 왼쪽 → R, 그 밖 → L, 넓힘 없음(`single_bore`).
-- **상·하선이 벌어진 터널** (`PortalGroup`, `_split_tunnels`): 터널 양 끝에서 상대 선로가 묶음 밖(복선 세트) / 단선 폭 이상(단선 세트)이면 선로마다 단선 터널. 복선 세트는 `single` 짝 세트(hsr_d5·hsr_d48 → hsr_single) 사용. 상대 선로 빌더는 `track=k`, 역방향 pairing으로 L/R 선택, 그 선로 코리더는 `track_structure_lists`로 힌지·갱문 구간 반영. 라이닝 조각은 끝에 빌더 번호를 붙임. 호남 0–80 km에는 벌어진 터널이 없어 합성 노선 테스트로 검증.
+- **상·하선이 벌어진 터널** (`PortalGroup`, `_split_tunnels`): 터널 양 끝에서 같은 상대 선로가 단선 단면 폭보다 멀면(두 단선이 겹치지 않으면) 선로마다 단선 터널. 복선 세트는 `single` 짝 세트(hsr_d5·hsr_d48 → hsr_single) 사용. 상대 선로 빌더는 `track=k`, 역방향 pairing으로 L/R 선택, 그 선로 코리더는 `track_structure_lists`로 힌지·갱문 구간 반영. 라이닝 조각은 끝에 빌더 번호를 붙임. 호남 0–80 km에는 벌어진 터널이 없어 합성 노선 테스트와 수도권고속철도 평택단선(57450–58725, 세그먼트 29·30)으로 검증.
+  - 맞붙은 터널 끝(`joined_ends`, 5 m 이내)은 갱문 없이 이어짐 (통복 복선 → 평택단선 단선 두 개).
   - `gen_d43` — 일반철도 복선 D=4.3 (`assets/tunnel/gen_d43`: 갱문 10 m + 라이닝, 원점 = 왼쪽 선로). 갱문의 grass 사면 제거, 원본 텍스처(`..._dark.bmp`, `Blacktop Old 02.jpg`)는 받지 않아 기본 콘크리트로 덮어씀.
 - `fit` 형식: `(x 원본점, ((변형 후 높이, x 대상점), ...), y 배율)` — `PortalTemplate.fitted`.
 - 갱구부 사면: 토피 1 m, 1:1.5, 되메우기 이격 1 m (옵션).

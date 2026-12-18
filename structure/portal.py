@@ -49,6 +49,7 @@ _TOP_STEP_M = 2.0             # 꼭대기 선을 따라 단면 간격
 _ARC_STEPS = 6                # 1/4 원 분할 수
 _FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
 _BEVEL_OVERHANG_M = 1.0       # 경사 절단 갱문: 아치 꼭대기가 갱구면 밖으로 나오는 길이
+_JOIN_TOL_M = 5.0             # 터널 끝이 다른 터널 시점과 이 거리 안이면 맞붙은 것으로 봄 (갱문 없음)
 
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
@@ -348,7 +349,7 @@ class PortalBuilder:
     """터널 목록 → 갱문 배치와 갱구부 사면"""
 
     def __init__(self, spec, start_template, end_template, path, structure_list, section,
-                 formation_half_width=4.0, pairing=None, lining_template=None, track=0):
+                 formation_half_width=4.0, pairing=None, lining_template=None, track=0, joined=()):
         self.spec = spec
         self.track = track
         self.templates = {1: start_template, -1: end_template}
@@ -366,11 +367,13 @@ class PortalBuilder:
         self.edge_y = -self.height + self.half_width * section.formation_slope / 100.0
         lo, hi = path.s[0], path.s[-1]
         self.portals = []
+        # joined: 다른 터널과 땅속에서 맞붙는 측점 (갱문·갱구부 사면 없이 이어짐)
+        open_end = lambda st: lo < st < hi and not any(abs(st - j) <= _JOIN_TOL_M for j in joined)
         for name, s, e in structure_list.get("tunnel", []):
             s, e = float(s), float(e)
-            if lo < s < hi:
+            if open_end(s):
                 self.portals.append(Portal(name, s, 1, track))
-            if lo < e < hi:
+            if open_end(e):
                 self.portals.append(Portal(name, e, -1, track))
         # 터널 내부: 시점 템플릿 단면 (종점 템플릿은 좌우 반전 + 180° 회전이라 진행 방향 단면이 같음)
         # 터널 안에는 트랙이 없으므로 템플릿 궤도 바닥 전체를 씀
@@ -712,15 +715,25 @@ def _reverse_pairing(pairing, main_path):
                          {0: main_path}, pairing.group_limit)
 
 
-def _split_tunnels(tunnels, pairing, spec, bore_width):
-    """터널 → (본선 한 갱문, 선로별 단선 {상대 선로: [터널]}) 
+def joined_ends(tunnels):
+    """다른 터널의 끝과 맞붙은 터널 끝 측점 (예: 복선 터널 → 상·하선 단선 터널로 이어지는 곳)"""
+    ends = [(float(s), float(e)) for _, s, e in tunnels]
+    out = []
+    for i, (s, e) in enumerate(ends):
+        for j, (s2, e2) in enumerate(ends):
+            if i != j and abs(e - s2) <= _JOIN_TOL_M:
+                out += [e, s2]
+    return sorted(set(out))
 
-    양 끝 모두 상대 선로가 있고 노반 묶음 밖(복선 세트) / 단선 단면 폭 이상(단선 세트)이면 선로마다 단선"""
+
+def _split_tunnels(tunnels, pairing, spec, bore_width):
+    """터널 → (본선 한 갱문, 선로별 단선 {상대 선로: [터널]})
+
+    양 끝 모두 같은 상대 선로가 단선 단면 폭보다 멀면(두 단선 터널이 겹치지 않으면) 선로마다 단선"""
     main, pairs = [], {}
     for name, s, e in tunnels:
-        tr, lat = pairing.at([float(s), float(e)]) if pairing is not None else (np.array([-1, -1]), np.full(2, np.nan))
-        apart = bore_width if spec.single_bore else pairing.group_limit if pairing is not None else np.inf
-        if np.isfinite(lat).all() and (np.abs(lat) > apart).all() and tr[0] == tr[1] and tr[0] > 0:
+        tr, lat = pairing.at([float(s), float(e)])
+        if np.isfinite(lat).all() and (np.abs(lat) > bore_width).all() and tr[0] == tr[1] and tr[0] > 0:
             pairs.setdefault(int(tr[0]), []).append((name, s, e))
         else:
             main.append((name, s, e))
@@ -821,6 +834,10 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     elif spec.single_set and pairing is not None:
         single_spec = PortalSpec.from_set(spec.single_set, cover=spec.cover, setback=spec.setback,
                                           slope_ratio=spec.slope_ratio, lining=spec.lining).validate()
+    joined = joined_ends(structure_list["tunnel"])
+    if joined:
+        logging.info(f"갱문: 다른 터널과 맞붙은 터널 끝 {len(joined)}곳은 갱문 없이 이어짐 "
+                     f"({', '.join(f'{j:.0f}' for j in joined)})")
     main_tunnels, pairs = list(structure_list["tunnel"]), {}
     single = None
     if single_spec is not None and pairing is not None:
@@ -830,14 +847,14 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     builders = []
     if main_tunnels:
         builders.append(PortalBuilder(spec, start, end, path, {"tunnel": main_tunnels}, section,
-                                      formation_half_width, pairing=pairing, lining_template=lining))
+                                      formation_half_width, pairing=pairing, lining_template=lining, joined=joined))
     for k, tunnels in pairs.items():
         s_start, s_end, s_lining = single
         builders.append(PortalBuilder(single_spec, s_start, s_end, path, {"tunnel": tunnels}, section,
-                                      formation_half_width, pairing=pairing, lining_template=s_lining))
+                                      formation_half_width, pairing=pairing, lining_template=s_lining, joined=joined))
         builders.append(PortalBuilder(single_spec, s_start, s_end, pairing.paths[k], {"tunnel": tunnels}, section,
                                       formation_half_width, pairing=_reverse_pairing(pairing, path),
-                                      lining_template=s_lining, track=k))
+                                      lining_template=s_lining, track=k, joined=joined))
         logging.info(f"갱문: 상·하선이 벌어진 터널 {len(tunnels)}개 ({', '.join(n for n, _, _ in tunnels)}) → "
                      f"선로0·선로 {k} 에 단선 터널 ({PortalSpec.KINDS.get(single_spec.kind, single_spec.kind)})")
     builder = builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs else PortalGroup(builders)
