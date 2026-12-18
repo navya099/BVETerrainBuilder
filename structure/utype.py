@@ -48,11 +48,14 @@ class UTypeSpec:
     enabled: bool = True
     wall_thickness: float = 0.6  # 벽체 두께 (m)
     protrusion: float = 1.0      # 벽 꼭대기의 지상 돌출 높이 (m)
-    box_slab: float = 0.8        # 개착 박스 천장 슬래브 두께 (m)
-    box_ceiling: float = 0.0     # 개착 박스 내공 높이 (레일면 기준, m). 0 = 터널 형식 단면 꼭대기
+    box_wall: float = 1.0        # 개착 박스 벽체 두께 (m)
+    box_slab: float = 1.0        # 개착 박스 천장 슬래브 두께 (m)
+    box_ceiling: float = 7.5     # 개착 박스 내공 높이 (레일면 기준, m). 노선마다 다름, 0 = 터널 형식 단면 꼭대기
+                                 # 구조물표 `개착박스` 시트 6번째 열에 적으면 그 박스만 그 값
 
     def validate(self):
-        for name, lo in (("wall_thickness", 0.05), ("protrusion", 0.0), ("box_slab", 0.1), ("box_ceiling", 0.0)):
+        for name, lo in (("wall_thickness", 0.05), ("protrusion", 0.0), ("box_wall", 0.05), ("box_slab", 0.1),
+                         ("box_ceiling", 0.0)):
             v = getattr(self, name)
             if not np.isfinite(v) or v < lo:
                 raise ValueError(f"U형 구조물 {name} 값이 올바르지 않습니다: {v}")
@@ -63,7 +66,7 @@ class UTypeSpec:
             return "U형 구조물 생성 안 함"
         ceiling = f"{self.box_ceiling:g} m" if self.box_ceiling > 0 else "터널 단면 높이"
         return (f"U형 구조물 벽 두께 {self.wall_thickness:g} m, 지상 돌출 {self.protrusion:g} m, "
-                f"개착 박스 슬래브 {self.box_slab:g} m, 내공 {ceiling}")
+                f"개착 박스 벽 {self.box_wall:g} m, 슬래브 {self.box_slab:g} m, 내공 {ceiling}")
 
 
 # ── 단면 ────────────────────────────────────────────────────
@@ -222,7 +225,7 @@ class _Plan:
 class UTypeBuilder:
     """U형 구조물 목록 → 세그먼트별 조각 → 세계좌표 메쉬, 지형 잘라낼 평면
 
-    items: [(이름, 시점, 종점, 선로 인덱스[, 종류 U_KIND/BOX_KIND])]
+    items: [(이름, 시점, 종점, 선로 인덱스[, 종류 U_KIND/BOX_KIND[, 박스 내공 높이 또는 None]])]
     choose(track, s, e) → (UTypeSection, transform 또는 None, TrackPath): 선로·구간별 단면과 반전·넓힘
     ground_fn: 세계좌표 (n,2) → 지반고 (nan = 없음)
     """
@@ -236,13 +239,14 @@ class UTypeBuilder:
         # lining_near(측점) → 그 측점에서 끝나거나 시작하는 터널 라이닝 MeshPart (전면 벽 단면용)
         self.lining_near = lining_near
         self.plans = []
-        for name, s, e, track, *kind in items:
+        for name, s, e, track, *rest in items:
             s, e = float(s), float(e)
             if e - s <= 0.5:
                 continue
             section, transform, path = choose(track, s, e)
-            self.plans.append(self._plan(name, s, e, track, path, section, transform,
-                                         kind[0] if kind else U_KIND))
+            kind = rest[0] if rest else U_KIND
+            ceiling = rest[1] if len(rest) > 1 else None
+            self.plans.append(self._plan(name, s, e, track, path, section, transform, kind, ceiling))
         self.pieces = [piece + (i,) for i, p in enumerate(self.plans)
                        for piece in lining_pieces(p.name, p.start, p.end)]
         # 터널과 맞붙은 측점: {측점: (터널 쪽 방향 -1 = 앞(측점 작은 쪽) / 1 = 뒤, 전면 벽을 만드는 계획 번호)}
@@ -270,18 +274,23 @@ class UTypeBuilder:
             local, _ = plan_transform(local, stations)
         return local[:, 0]
 
-    def _plan(self, name, s, e, track, path, sec, transform, kind=U_KIND):
+    def thickness(self, plan_or_kind):
+        """벽 두께: U형 = wall_thickness, 개착 박스 = box_wall"""
+        kind = getattr(plan_or_kind, "kind", plan_or_kind)
+        return self.spec.box_wall if kind == BOX_KIND else self.spec.wall_thickness
+
+    def _plan(self, name, s, e, track, path, sec, transform, kind=U_KIND, ceiling=None):
         n = max(2, int(np.ceil((e - s) / _STEP_M)) + 1)
         st = np.linspace(s, e, n)
         origin, tangent = path.frames(st)
-        t = self.spec.wall_thickness
+        t = self.thickness(kind)
         outer = {}
         for side, x in ((-1, sec.x_left - t), (1, sec.x_right + t)):
             lx = self._local(transform, np.full(n, x), st)
             outer[side] = _place(np.column_stack([lx, np.zeros(n), np.zeros(n)]), origin, tangent, self.height)
         rail = origin[:, 2] + self.height
         if kind == BOX_KIND:
-            return self._box_plan(name, s, e, track, path, sec, transform, st, outer, rail)
+            return self._box_plan(name, s, e, track, path, sec, transform, st, outer, rail, ceiling)
         tops, feet = [], []
         for side in (-1, 1):
             g = np.asarray(self.ground_fn(outer[side][:, :2]), dtype=np.float64) - rail
@@ -295,9 +304,10 @@ class UTypeBuilder:
                      f"{np.nanmin(plan.tops):.1f}~{np.nanmax(plan.tops):.1f} m (헌치 위 최대 {depth:.1f} m)")
         return plan
 
-    def _box_plan(self, name, s, e, track, path, sec, transform, st, outer, rail):
-        """개착 박스: 벽·슬래브 높이 일정 (내공 = 설정 또는 터널 단면 꼭대기), 지형은 자르지 않음"""
-        ceiling = self.spec.box_ceiling if self.spec.box_ceiling > 0 else sec.crown
+    def _box_plan(self, name, s, e, track, path, sec, transform, st, outer, rail, ceiling=None):
+        """개착 박스: 벽·슬래브 높이 일정 (내공 = 구조물표 값 > 설정 > 터널 단면 꼭대기), 지형은 자르지 않음"""
+        if ceiling is None or not np.isfinite(ceiling) or ceiling <= 0:
+            ceiling = self.spec.box_ceiling if self.spec.box_ceiling > 0 else sec.crown
         if not np.isfinite(ceiling) or ceiling <= sec.top:
             raise ValueError(f"개착 박스 {name}: 내공 높이 {ceiling} m 가 하부 헌치부({sec.top:g} m)보다 낮습니다.")
         n = len(st)
@@ -380,7 +390,7 @@ class UTypeBuilder:
         fl = np.interp(st, plan.stations, plan.feet[:, 0])
         fr = np.interp(st, plan.stations, plan.feet[:, 1])
         roof = (plan.ceiling, self.spec.box_slab) if plan.kind == BOX_KIND else None
-        walls = wall_segments(sec, self.spec.wall_thickness, tl, tr, fl, fr, roof=roof)
+        walls = wall_segments(sec, self.thickness(plan), tl, tr, fl, fr, roof=roof)
         parts.append(sweep_segments(walls, st, plan.path, self.height, sec.texture, sec.color, sec.uv_per_m,
                                     plan.transform))
         for station, k in ((plan.start, 0), (plan.end, -1)):
@@ -531,7 +541,7 @@ class UTypeBuilder:
         """U형 바깥 단면 (끝 측점 평면 횡거, 표고): 벽 바깥 면 사이, 벽 아래끝 ~ 벽 꼭대기"""
         inner = self._interior(plan, station, origin, right)
         x0, _, x1, _ = inner.bounds
-        t = self.spec.wall_thickness
+        t = self.thickness(plan)
         rail = plan.path.frames([station])[0][0, 2] + self.height
         top = max(np.interp(station, plan.stations, plan.tops[:, k]) for k in (0, 1))
         foot = min(np.interp(station, plan.stations, plan.feet[:, k]) for k in (0, 1))
@@ -545,7 +555,7 @@ class UTypeBuilder:
         right = np.array([tangent[1], -tangent[0]])
         out = []
         if plan.kind == BOX_KIND:
-            poly = box_cap_polygon(sec, self.spec.wall_thickness, plan.ceiling, self.spec.box_slab,
+            poly = box_cap_polygon(sec, self.thickness(plan), plan.ceiling, self.spec.box_slab,
                                    min(foot_left, foot_right))
             polys = [] if poly is None else [g for g in getattr(poly, "geoms", [poly]) if isinstance(g, Polygon)]
         else:
@@ -642,7 +652,8 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
     rail_index: {선로 번호: tracks 인덱스} (없으면 선로 번호 = 인덱스)
     lining_near(측점) → 터널과 맞붙은 측점의 터널 라이닝 MeshPart (전면 벽용, 없으면 전면 벽 없음)"""
     entries = [tuple(u[:4]) + (U_KIND,) for u in (structure_list.get("utype", []) if structure_list else [])]
-    entries += [tuple(u[:4]) + (BOX_KIND,) for u in (structure_list.get("box", []) if structure_list else [])]
+    entries += [tuple(u[:4]) + (BOX_KIND, u[4] if len(u) > 4 else None)
+                for u in (structure_list.get("box", []) if structure_list else [])]
     if spec is None or not spec.enabled or not entries:
         return None
     spec.validate()
@@ -676,13 +687,13 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
         return single[0], (_mirror if lat < 0 else None), path
 
     items = []
-    for name, s, e, rail, kind in entries:
+    for name, s, e, rail, kind, *ceiling in entries:
         rail = int(rail or 0)
         k = rail if rail_index is None else rail_index.get(rail)
         if k is None or (tracks is not None and k >= len(tracks)) or (tracks is None and k != 0):
             logging.warning(f"{kind} {name}: 선로 {rail} 번이 없어 건너뜀")
             continue
-        items.append((name, s, e, k, kind))
+        items.append((name, s, e, k, kind, ceiling[0] if ceiling else None))
     if not items:
         return None
     builder = UTypeBuilder(spec, items, choose, ground_fn or (lambda xy: np.full(len(xy), np.nan)),

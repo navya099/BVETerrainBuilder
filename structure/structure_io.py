@@ -6,7 +6,7 @@ import pandas as pd
 _SHEETS = (("bridge", "교량", "br"), ("tunnel", "터널", "tn"))
 # U형 구조물 (선택 시트): 이름, 시작측점, 끝측점, 연장, 선로 번호(비우면 0 = 본선)
 UTYPE_SHEET = "U형"
-# 개착 박스 (선택 시트): U형 시트와 같은 열
+# 개착 박스 (선택 시트): U형 시트와 같은 열 + 6번째 열 내공 높이(레일면 기준 m, 비우면 옵션 값)
 BOX_SHEET = "개착박스"
 
 
@@ -33,7 +33,9 @@ class StructureLoader:
 
     @staticmethod
     def parse_utype(filepath, sheet=UTYPE_SHEET):
-        """`U형`(또는 `개착박스`) 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]"""
+        """`U형`(또는 `개착박스`) 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]
+
+        개착박스 시트는 6번째 열(내공 높이)이 있는 줄만 (이름, 시점, 종점, 선로 번호, 내공 높이)"""
         try:
             df = pd.read_excel(filepath, sheet_name=sheet, header=None)
         except ValueError:  # 시트 없음
@@ -46,7 +48,13 @@ class StructureLoader:
             except (IndexError, TypeError, ValueError):
                 continue  # 머리글·빈 줄
             rail = row[4] if len(row) > 4 and pd.notna(row[4]) else 0
-            out.append((row[0], s, e, int(rail)))
+            item = (row[0], s, e, int(rail))
+            if sheet == BOX_SHEET and len(row) > 5 and pd.notna(row[5]):
+                try:
+                    item += (float(row[5]),)
+                except (TypeError, ValueError):
+                    pass
+            out.append(item)
         if out:
             logging.info(f"구조물표 {'U형 구조물' if sheet == UTYPE_SHEET else '개착 박스'} {len(out)}개")
         return out
@@ -72,7 +80,9 @@ class StructureWriter:
             for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET)):
                 items = structure_list.get(key, [])
                 if items:
-                    rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail)]
-                            for name, s, e, rail in sorted(items, key=lambda t: float(t[1]))]
+                    rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail), *extra]
+                            for name, s, e, rail, *extra in sorted(items, key=lambda t: float(t[1]))]
+                    width = max(len(r) for r in rows)
+                    rows = [r + [None] * (width - len(r)) for r in rows]  # 내공 높이가 없는 줄은 빈 칸
                     pd.DataFrame(rows).to_excel(writer, sheet_name=sheet, header=False, index=False)
         return path

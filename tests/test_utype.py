@@ -126,13 +126,14 @@ def test_structure_io_utype_sheet(tmp_path):
         pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(w, sheet_name="터널", header=False, index=False)
         pd.DataFrame([["이름", "시점", "종점", "연장", "선로"], ["U1", 2900, 3000, 100, None],
                       ["U2", 3200, 3300, 100, 19]]).to_excel(w, sheet_name="U형", header=False, index=False)
-        pd.DataFrame([["B1", 2700, 2900, 200]]).to_excel(w, sheet_name="개착박스", header=False, index=False)
+        pd.DataFrame([["B1", 2700, 2900, 200, None, None], ["B2", 2500, 2700, 200, 0, 7.8]]).to_excel(
+            w, sheet_name="개착박스", header=False, index=False)
     sl = StructureLoader().load(str(path))
     assert sl["utype"] == [("U1", 2900.0, 3000.0, 0), ("U2", 3200.0, 3300.0, 19)]
-    assert sl["box"] == [("B1", 2700.0, 2900.0, 0)]
+    assert sl["box"] == [("B1", 2700.0, 2900.0, 0), ("B2", 2500.0, 2700.0, 0, 7.8)]
     out = StructureWriter().save(sl, str(tmp_path / "o.xlsx"))
     back = StructureLoader().load(out)
-    assert back["utype"] == sl["utype"] and back["box"] == sl["box"]
+    assert back["utype"] == sl["utype"] and sorted(back["box"]) == sorted(sl["box"])
     # U형 시트가 없으면 키도 없음
     plain = StructureWriter().save({"bridge": [], "tunnel": [("T", 1, 2)]}, str(tmp_path / "p.xlsx"))
     assert "utype" not in StructureLoader().load(plain)
@@ -195,9 +196,10 @@ def _box_builder(items, ground=20.0, **kw):
 
 
 def test_box_plan_build_and_join_with_u():
-    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND), ("U", 100.0, 200.0, 0, U_KIND)])
+    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND), ("U", 100.0, 200.0, 0, U_KIND)], box_ceiling=0.0,
+                     box_slab=0.8, box_wall=0.5)
     box, u = b.plans
-    assert box.kind == BOX_KIND and box.ceiling == pytest.approx(6.0)  # 내공 기본 = 터널 단면 꼭대기
+    assert box.kind == BOX_KIND and box.ceiling == pytest.approx(6.0)  # 내공 0 = 터널 단면 꼭대기
     assert np.allclose(box.tops, 6.8)
     # 박스는 지형을 자르지 않음, U형만
     assert b.footprints(__import__("shapely").box(-50, -1, 50, 300)) == [u.footprint]
@@ -217,8 +219,14 @@ def test_box_plan_build_and_join_with_u():
 
 
 def test_box_ceiling_option_and_validation():
-    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND)], box_ceiling=7.5, box_slab=1.0)
+    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND)], box_ceiling=7.5, box_slab=1.0, box_wall=1.3)
     assert b.plans[0].ceiling == 7.5 and np.allclose(b.plans[0].tops, 8.5)
+    # 박스 벽 두께는 U형과 따로 (평면 = 벽 바깥 면 x = ±(4 + 1.3))
+    assert b.plans[0].footprint.bounds[0] == pytest.approx(-5.3) and b.plans[0].footprint.bounds[2] == pytest.approx(5.3)
+    # 구조물표 값(6번째 열)이 옵션보다 우선, 비우면(None) 옵션 값
+    b = _box_builder([("B1", 0.0, 100.0, 0, BOX_KIND, 7.8), ("B2", 100.0, 200.0, 0, BOX_KIND, None)],
+                     box_ceiling=7.53)
+    assert [p.ceiling for p in b.plans] == [7.8, 7.53]
     with pytest.raises(ValueError):
         _box_builder([("B", 0.0, 100.0, 0, BOX_KIND)], box_ceiling=0.5)  # 헌치부보다 낮음
     with pytest.raises(ValueError):
