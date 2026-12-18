@@ -214,7 +214,13 @@ def test_box_plan_build_and_join_with_u():
     assert len(walls) == 1
     w = walls[0].vertices
     assert w[:, 1] == pytest.approx(100.0)
-    assert w[:, 2].min() == pytest.approx(10.68 + 6.0, abs=0.01)
+    assert w[:, 2].min() == pytest.approx(10.68 + 6.0 - 0.4, abs=0.01)  # 천장 헌치(0.4) 모서리까지
+    # 지반(레일 위 9.32)이 박스(6.8)보다 높으면 지반 + 0.2 까지 올림
+    assert u.tops[0] == pytest.approx([9.52, 9.52])
+    # 지반이 낮으면 U형 벽 꼭대기는 맞붙은 박스 슬래브 윗면에서 시작해 끝(지반 + 1)까지 직선
+    low = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND), ("U", 100.0, 200.0, 0, U_KIND)], ground=12.0,
+                       box_ceiling=0.0, box_slab=0.8).plans[1]
+    assert low.tops[0] == pytest.approx([6.8, 6.8]) and low.tops[-1] == pytest.approx([2.32, 2.32])
     assert w[:, 0].min() == pytest.approx(-4.0) and w[:, 0].max() == pytest.approx(4.0)
 
 
@@ -243,3 +249,59 @@ def test_track_ranges_only_tracks_inside_main_structure():
     (name, s, e, kind), = b.track_ranges(1, near)
     assert (name, kind) == ("U", U_KIND) and s == pytest.approx(100.0) and e == pytest.approx(200.0)
     assert b.track_ranges(2, far) == [] and b.track_ranges(3, above) == []
+
+
+def test_box_haunch_segments_and_cap():
+    sec = haunch_section(_box_section(), top=1.0)
+    plain = wall_segments(sec, 0.5, [0.0], [0.0], roof=(6.0, 0.8))[0]
+    chamfer = wall_segments(sec, 0.5, [0.0], [0.0], roof=(6.0, 0.8, 0.4, 0.4))[0]
+    assert len(plain) == 6 and len(chamfer) == 8
+    n = _normals(chamfer)
+    # 헌치 면: 왼쪽은 오른쪽 아래, 오른쪽은 왼쪽 아래 (안쪽)를 봄
+    assert n[6, 0] > 0 and n[6, 1] < 0 and n[7, 0] < 0 and n[7, 1] < 0
+    with_h = box_cap_polygon(sec, 0.5, 6.0, 0.8, haunch=(0.4, 0.4))
+    without = box_cap_polygon(sec, 0.5, 6.0, 0.8)
+    assert with_h.area - without.area == pytest.approx(2 * 0.5 * 0.4 * 0.4, abs=0.01)
+
+
+def test_box_pillars_only_for_double_section():
+    from dataclasses import replace
+    sec = haunch_section(_box_section(), top=1.0)
+    path = TrackPath([0.0, 300.0], [(0.0, 0.0, 10.0), (0.0, 300.0, 10.0)])
+    for double, expect in ((True, 10), (False, 0)):
+        sc = replace(sec, double=double)
+        b = UTypeBuilder(UTypeSpec(box_ceiling=6.0), [("B", 0.0, 30.0, 0, BOX_KIND)],
+                         lambda *_: (sc, None, path), lambda xy: np.full(len(xy), 25.0))
+        plan = b.plans[0]
+        if not double:
+            assert not any(len(p.faces) == expect * 8 for p in b.build(b.pieces[0])[2:3])
+            continue
+        parts = b.pillars(plan, 0.0, 30.0)
+        pillar, beam = parts
+        assert len(pillar.faces) == expect * 8  # 기둥 10개 × 4면 × 2삼각형
+        v = pillar.vertices
+        assert v[:, 0].min() == pytest.approx(-0.2) and v[:, 0].max() == pytest.approx(0.2)  # 두 벽 가운데
+        assert v[:, 2].max() == pytest.approx(10.68 + 6.0 - 0.7)  # 천장 보 아래까지
+        assert beam.vertices[:, 2].max() == pytest.approx(10.68 + 6.0)
+        # 조각을 나눠도 기둥이 겹치거나 빠지지 않음
+        split = [b.pillars(plan, 0.0, 14.0)[0], b.pillars(plan, 14.0, 30.0)[0]]
+        assert sum(len(p.faces) for p in split) == expect * 8
+
+
+def test_u_wall_top_linear_like_drawing():
+    """직선 형식: 양 끝 높이 사이 직선 (DEM 굴곡 무시), 지반이 더 높은 곳만 지반 + 0.2 까지"""
+    sec = haunch_section(_box_section(), top=1.0)
+    path = TrackPath([0.0, 200.0], [(0.0, 0.0, 10.0), (0.0, 200.0, 10.0)])
+
+    def ground(xy):  # 레일 위 8 m 에서 2 m 로 내려가는 지반 + 가운데 -3 m 움푹 (DEM 오차)
+        y = np.asarray(xy)[:, 1]
+        return 10.68 + 8 - 0.03 * y - 3 * np.exp(-((y - 100) / 15) ** 2)
+    items = [("U", 0.0, 200.0, 0)]
+    lin = UTypeBuilder(UTypeSpec(), items, lambda *_: (sec, None, path), ground).plans[0]
+    grd = UTypeBuilder(UTypeSpec(u_linear=False), items, lambda *_: (sec, None, path), ground).plans[0]
+    mid = np.argmin(np.abs(lin.stations - 100))
+    # 지반 형식은 움푹한 곳을 따라 내려가고, 직선 형식은 양 끝 사이 직선
+    assert grd.tops[mid, 0] < lin.tops[mid, 0] - 1.5
+    expect = lin.tops[0, 0] + (lin.tops[-1, 0] - lin.tops[0, 0]) * 0.5
+    assert lin.tops[mid, 0] == pytest.approx(expect, abs=0.05)
+    assert np.all(np.diff(lin.tops[:, 0]) <= 1e-9)  # 고르게 줄어듦
