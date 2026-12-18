@@ -354,7 +354,7 @@ def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
     assert any("U형 구조물과 맞붙은 터널 끝 2곳" in m for m in msgs)
     assert any("갱문: 터널 1개, 갱문 0개" in m for m in msgs)
     assert any("U형 구조물: 2개" in m for m in msgs)
-    assert sum(m.startswith("U형 구조물 전면 벽") for m in msgs) == 2
+    assert sum(m.startswith("U형 전면 벽") for m in msgs) == 2
     assert any(re.search(r"\[자선\] 코리더 구간: .*토공 \d+~2850, U형 2850~3000, 터널 3000~", m) for m in msgs)
     assert any(re.search(r"\[자선\] 코리더 구간: .*터널 \d+~3200, U형 3200~3330, 토공 3330~", m) for m in msgs)
     built = sum(float(m.group(1)) for x in msgs for m in [re.search(r"Segment \d+ U형 구조물 (\d+) m", x)] if m)
@@ -371,3 +371,33 @@ def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
     msgs = [r.message for r in caplog.records]
     assert any("갱문: 터널 1개, 갱문 2개" in m for m in msgs)
     assert not any("U형 2850" in m for m in msgs)
+
+
+def test_cut_and_cover_box_between_tunnel_and_utype(pipeline_workspace, caplog):
+    """터널(3000~3200) → 개착 박스(3200~3330) → U형(3330~3450): 터널 끝 갱문 없음, 코리더 구간 종류"""
+    import re
+
+    import pandas as pd
+
+    from structure.portal import PortalSpec
+    from structure.utype import UTypeSpec
+    ws = pipeline_workspace
+    with pd.ExcelWriter(ws["struct"]) as writer:
+        pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
+        pd.DataFrame([["1터널", 2800, 3200, 400]]).to_excel(writer, sheet_name="터널", header=False, index=False)
+        pd.DataFrame([["B1", 3200, 3330, 130]]).to_excel(writer, sheet_name="개착박스", header=False, index=False)
+        pd.DataFrame([["U1", 3330, 3450, 120]]).to_excel(writer, sheet_name="U형", header=False, index=False)
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
+                        'utype': UTypeSpec(box_ceiling=7.0, box_slab=0.8)})
+    msgs = [r.message for r in caplog.records]
+    assert any("U형 구조물: 1개, 개착 박스 1개" in m for m in msgs)
+    assert any("갱문: 터널 1개, 갱문 1개" in m for m in msgs)  # 시점만, 종점(3200)은 박스와 맞붙음
+    assert any(m.startswith("개착 박스 B1 (3200~3330") and "내공 7.00 m" in m for m in msgs)
+    assert any(m.startswith("개착박스 전면 벽 (3200)") for m in msgs)
+    assert any(re.search(r"\[자선\] 코리더 구간: .*터널 \d+~3200, 개착박스 3200~3330, U형 3330~3450, 토공 3450~", m)
+               for m in msgs)
+    text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
+    assert "U-type" in text

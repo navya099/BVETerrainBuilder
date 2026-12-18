@@ -5,8 +5,9 @@ import pytest
 from structure.bridge import TrackPath
 from structure.portal import PortalSpec
 from structure.tunnel_lining import SectionPart
-from structure.utype import (HAUNCH_TOP_M, UTypeBuilder, UTypeSpec, _section_specs, _load_section, _smooth,
-                             end_cap_polygons, haunch_section, tunnel_joins, wall_segments)
+from structure.utype import (BOX_KIND, HAUNCH_TOP_M, U_KIND, UTypeBuilder, UTypeSpec, _section_specs,
+                             _load_section, _smooth, box_cap_polygon, end_cap_polygons, haunch_section,
+                             tunnel_joins, wall_segments)
 
 
 def _normals(segs):
@@ -111,6 +112,8 @@ def test_tunnel_joins():
                                                    ("U3", 3000, 3100, 0)]}
     assert tunnel_joins(sl) == [1000.0, 2000.0]
     assert tunnel_joins({"tunnel": [("T", 1000, 2000)]}) == []
+    # 개착 박스도 맞붙은 터널 끝에 갱문을 만들지 않음
+    assert tunnel_joins({"tunnel": [("T", 1000, 2000)], "box": [("B", 2000, 2500, 0)]}) == [2000.0]
 
 
 def test_structure_io_utype_sheet(tmp_path):
@@ -123,10 +126,13 @@ def test_structure_io_utype_sheet(tmp_path):
         pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(w, sheet_name="터널", header=False, index=False)
         pd.DataFrame([["이름", "시점", "종점", "연장", "선로"], ["U1", 2900, 3000, 100, None],
                       ["U2", 3200, 3300, 100, 19]]).to_excel(w, sheet_name="U형", header=False, index=False)
+        pd.DataFrame([["B1", 2700, 2900, 200]]).to_excel(w, sheet_name="개착박스", header=False, index=False)
     sl = StructureLoader().load(str(path))
     assert sl["utype"] == [("U1", 2900.0, 3000.0, 0), ("U2", 3200.0, 3300.0, 19)]
+    assert sl["box"] == [("B1", 2700.0, 2900.0, 0)]
     out = StructureWriter().save(sl, str(tmp_path / "o.xlsx"))
-    assert StructureLoader().load(out)["utype"] == sl["utype"]
+    back = StructureLoader().load(out)
+    assert back["utype"] == sl["utype"] and back["box"] == sl["box"]
     # U형 시트가 없으면 키도 없음
     plain = StructureWriter().save({"bridge": [], "tunnel": [("T", 1, 2)]}, str(tmp_path / "p.xlsx"))
     assert "utype" not in StructureLoader().load(plain)
@@ -168,3 +174,64 @@ def test_end_wall_closes_cut_beyond_open_end():
     # U형 바깥 면 안쪽에는 벽 없음
     centers = tri.mean(axis=1)
     assert (np.abs(centers[:, 0]) > 4.5 - 1e-6).all()
+
+
+def test_box_cap_and_walls():
+    """개착 박스: 벽은 천장까지, 천장 아래 면·슬래브, 끝 막음은 바깥 사각형 - 안쪽 빈 공간"""
+    sec = haunch_section(_box_section(), top=1.0)
+    assert sec.crown == pytest.approx(6.0)
+    cap = box_cap_polygon(sec, 0.5, 6.0, 0.8)
+    minx, miny, maxx, maxy = cap.bounds
+    assert (minx, maxx, maxy) == pytest.approx((-4.5, 4.5, 6.8)) and miny == pytest.approx(-1.0)
+    # 바깥 9 x 7.8 - 안쪽 8 x 6.5
+    assert cap.area == pytest.approx(9 * 7.8 - 8 * 6.5, abs=0.5)  # 윤곽 표본 간격 0.05 m
+
+
+def _box_builder(items, ground=20.0, **kw):
+    sec = haunch_section(_box_section(), top=1.0)
+    path = TrackPath([0.0, 300.0], [(0.0, 0.0, 10.0), (0.0, 300.0, 10.0)])  # 노반 10, 레일 10.68
+    return UTypeBuilder(UTypeSpec(wall_thickness=0.5, protrusion=1.0, **kw), items, lambda *_: (sec, None, path),
+                        lambda xy: np.full(len(xy), ground))
+
+
+def test_box_plan_build_and_join_with_u():
+    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND), ("U", 100.0, 200.0, 0, U_KIND)])
+    box, u = b.plans
+    assert box.kind == BOX_KIND and box.ceiling == pytest.approx(6.0)  # 내공 기본 = 터널 단면 꼭대기
+    assert np.allclose(box.tops, 6.8)
+    # 박스는 지형을 자르지 않음, U형만
+    assert b.footprints(__import__("shapely").box(-50, -1, 50, 300)) == [u.footprint]
+    # 맞붙은 끝(100)은 열린 끝이 아님
+    assert b.open_ends(b.pieces[0]) == [(0.0, -1)]
+    assert b.box_joins == [(1, 100.0, 0)]
+    parts = b.build(b.pieces[0])
+    v = np.vstack([p.vertices for p in parts])
+    assert v[:, 2].max() == pytest.approx(10.68 + 6.8, abs=0.01)
+    # U형 쪽 전면 벽: U 안쪽(벽 꼭대기 = 지반 20 + 1 - 레일 10.68) 중 박스 안쪽(천장 6) 위
+    walls = b.box_join_walls(1, 100.0, 0)
+    assert len(walls) == 1
+    w = walls[0].vertices
+    assert w[:, 1] == pytest.approx(100.0)
+    assert w[:, 2].min() == pytest.approx(10.68 + 6.0, abs=0.01)
+    assert w[:, 0].min() == pytest.approx(-4.0) and w[:, 0].max() == pytest.approx(4.0)
+
+
+def test_box_ceiling_option_and_validation():
+    b = _box_builder([("B", 0.0, 100.0, 0, BOX_KIND)], box_ceiling=7.5, box_slab=1.0)
+    assert b.plans[0].ceiling == 7.5 and np.allclose(b.plans[0].tops, 8.5)
+    with pytest.raises(ValueError):
+        _box_builder([("B", 0.0, 100.0, 0, BOX_KIND)], box_ceiling=0.5)  # 헌치부보다 낮음
+    with pytest.raises(ValueError):
+        UTypeSpec(box_slab=0.0).validate()
+
+
+def test_track_ranges_only_tracks_inside_main_structure():
+    """본선 U형은 벽 바깥 면 안에 있는 선로(복선 상대 선로 등)에만, 떨어진·높이 다른 선로에는 넣지 않음"""
+    b = _box_builder([("U", 100.0, 200.0, 0, U_KIND)])
+    near = TrackPath([0.0, 300.0], [(2.0, 0.0, 10.0), (2.0, 300.0, 10.0)])      # 안쪽, 같은 높이
+    far = TrackPath([0.0, 300.0], [(40.0, 0.0, 10.0), (40.0, 300.0, 10.0)])     # 40 m 옆
+    above = TrackPath([0.0, 300.0], [(2.0, 0.0, 25.0), (2.0, 300.0, 25.0)])     # 위를 지나는 선로
+    assert b.track_ranges(0) == [("U", 100.0, 200.0, U_KIND)]
+    (name, s, e, kind), = b.track_ranges(1, near)
+    assert (name, kind) == ("U", U_KIND) and s == pytest.approx(100.0) and e == pytest.approx(200.0)
+    assert b.track_ranges(2, far) == [] and b.track_ranges(3, above) == []

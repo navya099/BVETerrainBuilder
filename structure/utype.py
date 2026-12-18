@@ -48,9 +48,11 @@ class UTypeSpec:
     enabled: bool = True
     wall_thickness: float = 0.6  # 벽체 두께 (m)
     protrusion: float = 1.0      # 벽 꼭대기의 지상 돌출 높이 (m)
+    box_slab: float = 0.8        # 개착 박스 천장 슬래브 두께 (m)
+    box_ceiling: float = 0.0     # 개착 박스 내공 높이 (레일면 기준, m). 0 = 터널 형식 단면 꼭대기
 
     def validate(self):
-        for name, lo in (("wall_thickness", 0.05), ("protrusion", 0.0)):
+        for name, lo in (("wall_thickness", 0.05), ("protrusion", 0.0), ("box_slab", 0.1), ("box_ceiling", 0.0)):
             v = getattr(self, name)
             if not np.isfinite(v) or v < lo:
                 raise ValueError(f"U형 구조물 {name} 값이 올바르지 않습니다: {v}")
@@ -59,7 +61,9 @@ class UTypeSpec:
     def describe(self):
         if not self.enabled:
             return "U형 구조물 생성 안 함"
-        return f"U형 구조물 벽 두께 {self.wall_thickness:g} m, 지상 돌출 {self.protrusion:g} m"
+        ceiling = f"{self.box_ceiling:g} m" if self.box_ceiling > 0 else "터널 단면 높이"
+        return (f"U형 구조물 벽 두께 {self.wall_thickness:g} m, 지상 돌출 {self.protrusion:g} m, "
+                f"개착 박스 슬래브 {self.box_slab:g} m, 내공 {ceiling}")
 
 
 # ── 단면 ────────────────────────────────────────────────────
@@ -95,6 +99,7 @@ class UTypeSection:
     texture: str | None
     color: tuple
     uv_per_m: float
+    crown: float = float("nan")  # 원래 터널 안쪽 단면 꼭대기 높이 (개착 박스 내공 기본값)
 
     def outline(self, side, step=0.05):
         """한쪽(-1 왼쪽, 1 오른쪽) 헌치부 안쪽 윤곽 [(x, y)] — 위(top)에서 바닥까지 가장 바깥 교점"""
@@ -133,8 +138,9 @@ def haunch_section(section, top=HAUNCH_TOP_M):
         raise ValueError(f"터널 단면이 높이 {top:g} m 에서 벽을 만나지 않습니다.")
     ref = max(parts, key=lambda p: len(p.segments) if p.texture else 0)
     bottom = min(float(p.segments[:, :, 1].min()) for p in parts)
+    crown = max(float(sp.segments[:, :, 1].max()) for sp in section)
     return UTypeSection(parts, float(xs.min()), float(xs.max()), float(top), bottom,
-                        ref.texture, ref.color, ref.uv_per_m)
+                        ref.texture, ref.color, ref.uv_per_m, crown)
 
 
 def wall_segments(sec, thickness, top_left, top_right, foot_left=None, foot_right=None, roof=None):
@@ -181,7 +187,21 @@ def end_cap_polygons(sec, thickness, top_left, top_right, foot_left=None, foot_r
     return out
 
 
+def box_cap_polygon(sec, thickness, ceiling, slab, foot=None):
+    """개착 박스 끝 단면 막음 Polygon: 벽 바깥 면·슬래브 윗면 사각형 - 안쪽 빈 공간 (템플릿 x, 레일면 기준 y)"""
+    foot = sec.bottom - _FOOT_M if foot is None else foot
+    left, right = sec.outline(-1), sec.outline(1)
+    if not left or not right:
+        return None
+    hole = Polygon([(sec.x_left, ceiling)] + left + right[::-1] + [(sec.x_right, ceiling)])
+    outer = shapely.box(sec.x_left - thickness, foot, sec.x_right + thickness, ceiling + slab)
+    poly = outer.difference(shapely.make_valid(hole).buffer(0))
+    return None if poly.is_empty else shapely.simplify(poly, 0.01)
+
+
 # ── 배치 ────────────────────────────────────────────────────
+U_KIND, BOX_KIND = "U형", "개착박스"
+
 @dataclass
 class _Plan:
     name: str
@@ -194,13 +214,15 @@ class _Plan:
     stations: np.ndarray       # 벽 꼭대기 높이 측점
     tops: np.ndarray           # (n, 2) 왼쪽/오른쪽 벽 꼭대기 (템플릿 좌우 기준)
     feet: np.ndarray           # (n, 2) 왼쪽/오른쪽 벽 바깥 면 아래끝 (지반이 단면 바닥보다 낮으면 지반 아래까지)
-    footprint: Polygon         # 벽 바깥 면 안쪽 평면 (지형 잘라낼 곳)
+    footprint: Polygon         # 벽 바깥 면 안쪽 평면 (U형: 지형 잘라낼 곳, 박스: 다른 선로가 안에 있는지)
+    kind: str = U_KIND         # U_KIND 또는 BOX_KIND
+    ceiling: float = float("nan")  # 개착 박스 내공 높이 (레일면 기준)
 
 
 class UTypeBuilder:
     """U형 구조물 목록 → 세그먼트별 조각 → 세계좌표 메쉬, 지형 잘라낼 평면
 
-    items: [(이름, 시점, 종점, 선로 인덱스)]
+    items: [(이름, 시점, 종점, 선로 인덱스[, 종류 U_KIND/BOX_KIND])]
     choose(track, s, e) → (UTypeSection, transform 또는 None, TrackPath): 선로·구간별 단면과 반전·넓힘
     ground_fn: 세계좌표 (n,2) → 지반고 (nan = 없음)
     """
@@ -214,12 +236,13 @@ class UTypeBuilder:
         # lining_near(측점) → 그 측점에서 끝나거나 시작하는 터널 라이닝 MeshPart (전면 벽 단면용)
         self.lining_near = lining_near
         self.plans = []
-        for name, s, e, track in items:
+        for name, s, e, track, *kind in items:
             s, e = float(s), float(e)
             if e - s <= 0.5:
                 continue
             section, transform, path = choose(track, s, e)
-            self.plans.append(self._plan(name, s, e, track, path, section, transform))
+            self.plans.append(self._plan(name, s, e, track, path, section, transform,
+                                         kind[0] if kind else U_KIND))
         self.pieces = [piece + (i,) for i, p in enumerate(self.plans)
                        for piece in lining_pieces(p.name, p.start, p.end)]
         # 터널과 맞붙은 측점: {측점: (터널 쪽 방향 -1 = 앞(측점 작은 쪽) / 1 = 뒤, 전면 벽을 만드는 계획 번호)}
@@ -229,6 +252,16 @@ class UTypeBuilder:
                 st = _tunnel_end_near(tunnels, station, "end" if end == "start" else "start")
                 if st is not None and st not in self.junctions:
                     self.junctions[st] = (-1 if end == "start" else 1, i)
+        # 개착 박스와 맞붙은 U형 끝: [(U형 계획 번호, 측점, 박스 계획 번호)] — U형 안쪽 중 박스 안쪽 밖을 벽으로
+        self.box_joins = []
+        for i, p in enumerate(self.plans):
+            if p.kind != U_KIND:
+                continue
+            for station in (p.start, p.end):
+                for j, q in enumerate(self.plans):
+                    if q.kind == BOX_KIND and q.track == p.track and \
+                            min(abs(q.start - station), abs(q.end - station)) <= JOIN_TOL_M:
+                        self.box_joins.append((i, station, j))
 
     def _local(self, plan_transform, x, stations):
         """템플릿 x (n,) → 변환된 국소좌표 x"""
@@ -237,7 +270,7 @@ class UTypeBuilder:
             local, _ = plan_transform(local, stations)
         return local[:, 0]
 
-    def _plan(self, name, s, e, track, path, sec, transform):
+    def _plan(self, name, s, e, track, path, sec, transform, kind=U_KIND):
         n = max(2, int(np.ceil((e - s) / _STEP_M)) + 1)
         st = np.linspace(s, e, n)
         origin, tangent = path.frames(st)
@@ -247,6 +280,8 @@ class UTypeBuilder:
             lx = self._local(transform, np.full(n, x), st)
             outer[side] = _place(np.column_stack([lx, np.zeros(n), np.zeros(n)]), origin, tangent, self.height)
         rail = origin[:, 2] + self.height
+        if kind == BOX_KIND:
+            return self._box_plan(name, s, e, track, path, sec, transform, st, outer, rail)
         tops, feet = [], []
         for side in (-1, 1):
             g = np.asarray(self.ground_fn(outer[side][:, :2]), dtype=np.float64) - rail
@@ -259,6 +294,58 @@ class UTypeBuilder:
         logging.info(f"U형 구조물 {name} ({s:.0f}~{e:.0f}, 선로 인덱스 {track}): 벽 꼭대기 레일면 위 "
                      f"{np.nanmin(plan.tops):.1f}~{np.nanmax(plan.tops):.1f} m (헌치 위 최대 {depth:.1f} m)")
         return plan
+
+    def _box_plan(self, name, s, e, track, path, sec, transform, st, outer, rail):
+        """개착 박스: 벽·슬래브 높이 일정 (내공 = 설정 또는 터널 단면 꼭대기), 지형은 자르지 않음"""
+        ceiling = self.spec.box_ceiling if self.spec.box_ceiling > 0 else sec.crown
+        if not np.isfinite(ceiling) or ceiling <= sec.top:
+            raise ValueError(f"개착 박스 {name}: 내공 높이 {ceiling} m 가 하부 헌치부({sec.top:g} m)보다 낮습니다.")
+        n = len(st)
+        top = ceiling + self.spec.box_slab
+        footprint = shapely.make_valid(Polygon(np.vstack([outer[-1][:, :2], outer[1][::-1, :2]]))).buffer(0)
+        plan = _Plan(name, s, e, track, path, sec, transform, st, np.full((n, 2), top),
+                     np.full((n, 2), sec.bottom - _FOOT_M), footprint, BOX_KIND, ceiling)
+        cover = np.r_[[np.asarray(self.ground_fn(outer[k][:, :2]), dtype=np.float64) for k in (-1, 1)]] - rail - top
+        msg = (f"개착 박스 {name} ({s:.0f}~{e:.0f}, 선로 인덱스 {track}): 내공 {ceiling:.2f} m, "
+               f"슬래브 윗면 레일면 위 {top:.2f} m")
+        if np.isfinite(cover).any():
+            msg += f", 토피 {np.nanmin(cover):.1f}~{np.nanmax(cover):.1f} m"
+        logging.info(msg)
+        if np.isfinite(cover).any() and np.nanmin(cover) < 0:
+            logging.warning(f"개착 박스 {name}: 슬래브가 지반 위로 나오는 곳이 있습니다 (토피 {np.nanmin(cover):.1f} m). "
+                            "지형은 박스 위를 덮으므로 표고 보정·구간을 확인하세요.")
+        return plan
+
+    def track_ranges(self, k, path=None):
+        """선로 k 코리더에 넣을 구간 [(이름, 시점, 종점, 종류)]
+
+        그 선로의 계획 전부 + 본선 계획 중 선로 k 가 벽 바깥 면 안(평면)에 있는 구간 (복선 U형·박스의 상대 선로 등).
+        본선 구조물과 떨어진 선로(위를 지나는 다른 노선 등)는 넣지 않음."""
+        cache = self.__dict__.setdefault("_range_cache", {})
+        if k not in cache:
+            cache[k] = self._track_ranges(k, path)
+        return list(cache[k])
+
+    def _track_ranges(self, k, path):
+        out = [(p.name, p.start, p.end, p.kind) for p in self.plans if p.track == k]
+        if k == 0 or path is None:
+            return out
+        for p in self.plans:
+            if p.track != 0:
+                continue
+            lo, hi = max(p.start, path.s[0]), min(p.end, path.s[-1])
+            if hi - lo < 1.0:
+                continue
+            st = np.linspace(lo, hi, max(2, int(np.ceil((hi - lo) / _STEP_M)) + 1))
+            pos, _ = path.frames(st)
+            # 높이도 확인: 본선 레일면 ± 2 m 안 (위를 지나는 선로 제외)
+            mp, _ = p.path.frames(st)
+            inside = shapely.contains_xy(p.footprint.buffer(0.5), pos[:, 0], pos[:, 1]) & \
+                (np.abs(pos[:, 2] - mp[:, 2]) <= 2.0)
+            for run in np.split(np.arange(len(st)), np.flatnonzero(np.diff(inside.astype(int))) + 1):
+                if inside[run[0]] and st[run[-1]] - st[run[0]] >= 1.0:
+                    out.append((p.name, float(st[run[0]]), float(st[run[-1]]), p.kind))
+        return out
 
     # ── 세그먼트 소유 ──
     def assign_segments(self, boxes, centers):
@@ -277,7 +364,7 @@ class UTypeBuilder:
 
     def footprints(self, box):
         """세그먼트 범위(shapely box)와 겹치는 U형 구조물 평면 (지형 잘라낼 곳)"""
-        return [p.footprint for p in self.plans if p.footprint.intersects(box)]
+        return [p.footprint for p in self.plans if p.kind == U_KIND and p.footprint.intersects(box)]
 
     # ── 메쉬 ──
     def build(self, piece):
@@ -292,7 +379,8 @@ class UTypeBuilder:
         tr = np.interp(st, plan.stations, plan.tops[:, 1])
         fl = np.interp(st, plan.stations, plan.feet[:, 0])
         fr = np.interp(st, plan.stations, plan.feet[:, 1])
-        walls = wall_segments(sec, self.spec.wall_thickness, tl, tr, fl, fr)
+        roof = (plan.ceiling, self.spec.box_slab) if plan.kind == BOX_KIND else None
+        walls = wall_segments(sec, self.spec.wall_thickness, tl, tr, fl, fr, roof=roof)
         parts.append(sweep_segments(walls, st, plan.path, self.height, sec.texture, sec.color, sec.uv_per_m,
                                     plan.transform))
         for station, k in ((plan.start, 0), (plan.end, -1)):
@@ -301,7 +389,40 @@ class UTypeBuilder:
                 for j, (side, owner) in self.junctions.items():
                     if owner == i and abs(j - station) <= JOIN_TOL_M:
                         parts += self.junction_walls(j, side)
+                for u, at, b in self.box_joins:
+                    if u == i and abs(at - station) <= 1e-6:
+                        parts += self.box_join_walls(u, at, b)
         return parts
+
+    def box_join_walls(self, u, station, b):
+        """U형 끝과 맞붙은 개착 박스: U형 안쪽 단면 중 박스 안쪽 밖(슬래브·박스 위 흙막이)을 연직 벽으로"""
+        plan, box = self.plans[u], self.plans[b]
+        origin, tangent = plan.path.frames([station])
+        origin, tangent = origin[0], tangent[0]
+        right = np.array([tangent[1], -tangent[0]])
+        at = box.start if abs(box.start - station) <= abs(box.end - station) else box.end
+        wall = self._interior(plan, station, origin, right).difference(self._interior(box, at, origin, right))
+        part = self._flat_wall(wall, origin, right, plan.section)
+        if part is None:
+            return []
+        logging.info(f"U형 구조물 {plan.name} ↔ 개착 박스 {box.name} 전면 벽 ({station:.0f}): {wall.area:.1f} m²")
+        return [part]
+
+    @staticmethod
+    def _flat_wall(poly, origin, right, sec, min_area=0.05):
+        """(횡거, 표고) 평면 폴리곤 → origin 위치 연직 벽 MeshPart (양면, U형 단면 텍스처)"""
+        pieces = [g for g in getattr(poly, "geoms", [poly]) if isinstance(g, Polygon) and g.area > min_area]
+        if not pieces:
+            return None
+        tris = [np.asarray(t.exterior.coords)[:3] for g in pieces
+                for t in shapely.constrained_delaunay_triangles(g).geoms]
+        if not tris:
+            return None
+        flat = np.vstack(tris)
+        verts = np.column_stack([origin[0] + flat[:, 0] * right[0], origin[1] + flat[:, 0] * right[1], flat[:, 1]])
+        faces = np.arange(len(verts)).reshape(-1, 3)
+        uv = flat * sec.uv_per_m if sec.texture else None
+        return MeshPart(verts, faces, np.ones(len(faces), dtype=bool), uv, sec.color, sec.texture)
 
     def _interior(self, plan, station, origin, right):
         """U형 안쪽 단면 (기준 측점 평면 횡거, 표고) 폴리곤: 벽 안쪽 면 사이, 단면 바닥 ~ 벽 꼭대기"""
@@ -312,6 +433,8 @@ class UTypeBuilder:
         lat = (pts[:, :2] - origin[:2]) @ right
         rail = pos[0, 2] + self.height
         tops = [np.interp(station, plan.stations, plan.tops[:, k]) for k in (0, 1)]
+        if plan.kind == BOX_KIND:
+            tops = [plan.ceiling, plan.ceiling]
         ring = [(lat[0], rail + sec.bottom), (lat[1], rail + sec.bottom), (lat[1], rail + tops[1]),
                 (lat[0], rail + tops[0])]
         return shapely.make_valid(Polygon(ring)).buffer(0)
@@ -338,8 +461,9 @@ class UTypeBuilder:
                  _wall_mesh(inner.difference(tunnel), origin, tangent, template)]
         walls = [w for w in walls if w is not None]
         if walls:
-            logging.info(f"U형 구조물 전면 벽 ({station:.0f}): 터널 단면 {tunnel.area:.1f} m², "
-                         f"U형 단면 {inner.area:.1f} m² → 벽 {sum(len(w.faces) for w in walls)}면")
+            kinds = "·".join(sorted({p.kind for p in ends}))
+            logging.info(f"{kinds} 전면 벽 ({station:.0f}): 터널 단면 {tunnel.area:.1f} m², "
+                         f"{kinds} 단면 {inner.area:.1f} m² → 벽 {sum(len(w.faces) for w in walls)}면")
         return walls
 
     def open_ends(self, piece):
@@ -348,7 +472,10 @@ class UTypeBuilder:
         plan = self.plans[i]
         out = []
         for station, here, way in ((plan.start, s, -1), (plan.end, e, 1)):
-            if abs(station - here) < 1e-6 and not any(abs(j - station) <= JOIN_TOL_M for j in self.junctions):
+            joined = any(abs(j - station) <= JOIN_TOL_M for j in self.junctions) or \
+                any(q is not plan and q.track == plan.track and q.kind != plan.kind
+                    and min(abs(q.start - station), abs(q.end - station)) <= JOIN_TOL_M for q in self.plans)
+            if abs(station - here) < 1e-6 and not joined:
                 out.append((station, way))
         return out
 
@@ -393,15 +520,11 @@ class UTypeBuilder:
             pieces = [g for g in getattr(wall, "geoms", [wall]) if isinstance(g, Polygon) and g.area > min_area]
             if not pieces:
                 continue
-            tris = [np.asarray(t.exterior.coords)[:3] for g in pieces
-                    for t in shapely.constrained_delaunay_triangles(g).geoms]
-            flat = np.vstack(tris)
-            verts = np.column_stack([origin[0] + flat[:, 0] * right[0], origin[1] + flat[:, 0] * right[1],
-                                     flat[:, 1]])
-            faces = np.arange(len(verts)).reshape(-1, 3)
-            uv = flat * sec.uv_per_m if sec.texture else None
-            out.append(MeshPart(verts, faces, np.ones(len(faces), dtype=bool), uv, sec.color, sec.texture))
-            logging.info(f"U형 구조물 {plan.name} 끝 날개벽 ({station:.0f}): {sum(g.area for g in pieces):.1f} m²")
+            part = self._flat_wall(shapely.union_all(pieces), origin, right, sec, min_area)
+            if part is None:
+                continue
+            out.append(part)
+            logging.info(f"{plan.kind} {plan.name} 끝 날개벽 ({station:.0f}): {sum(g.area for g in pieces):.1f} m²")
         return out
 
     def _outer(self, plan, station, origin, right):
@@ -421,7 +544,14 @@ class UTypeBuilder:
         origin, tangent = origin[0], tangent[0]
         right = np.array([tangent[1], -tangent[0]])
         out = []
-        for _, poly in end_cap_polygons(sec, self.spec.wall_thickness, top_left, top_right, foot_left, foot_right):
+        if plan.kind == BOX_KIND:
+            poly = box_cap_polygon(sec, self.spec.wall_thickness, plan.ceiling, self.spec.box_slab,
+                                   min(foot_left, foot_right))
+            polys = [] if poly is None else [g for g in getattr(poly, "geoms", [poly]) if isinstance(g, Polygon)]
+        else:
+            polys = [poly for _, poly in end_cap_polygons(sec, self.spec.wall_thickness, top_left, top_right,
+                                                          foot_left, foot_right)]
+        for poly in polys:
             tris = [np.asarray(t.exterior.coords)[:3] for t in shapely.constrained_delaunay_triangles(poly).geoms]
             if not tris:
                 continue
@@ -443,10 +573,11 @@ def _tunnel_end_near(tunnels, station, which):
 
 
 def tunnel_joins(structure_list):
-    """U형 구조물과 맞붙은 터널 끝 측점 (그 터널 끝에는 갱문을 만들지 않음)"""
+    """U형 구조물·개착 박스와 맞붙은 터널 끝 측점 (그 터널 끝에는 갱문을 만들지 않음)"""
     out = set()
     tunnels = structure_list.get("tunnel", []) if structure_list else []
-    for _, s, e, *_ in structure_list.get("utype", []) if structure_list else []:
+    entries = (structure_list.get("utype", []) + structure_list.get("box", [])) if structure_list else []
+    for _, s, e, *_ in entries:
         for st in (_tunnel_end_near(tunnels, float(s), "end"), _tunnel_end_near(tunnels, float(e), "start")):
             if st is not None:
                 out.add(st)
@@ -510,7 +641,8 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
     (상대 선로가 왼쪽이면 반전). 다른 선로는 단선, 본선이 왼쪽에 있으면 반전.
     rail_index: {선로 번호: tracks 인덱스} (없으면 선로 번호 = 인덱스)
     lining_near(측점) → 터널과 맞붙은 측점의 터널 라이닝 MeshPart (전면 벽용, 없으면 전면 벽 없음)"""
-    entries = structure_list.get("utype", []) if structure_list else []
+    entries = [tuple(u[:4]) + (U_KIND,) for u in (structure_list.get("utype", []) if structure_list else [])]
+    entries += [tuple(u[:4]) + (BOX_KIND,) for u in (structure_list.get("box", []) if structure_list else [])]
     if spec is None or not spec.enabled or not entries:
         return None
     spec.validate()
@@ -544,17 +676,20 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
         return single[0], (_mirror if lat < 0 else None), path
 
     items = []
-    for name, s, e, rail in entries:
+    for name, s, e, rail, kind in entries:
         rail = int(rail or 0)
         k = rail if rail_index is None else rail_index.get(rail)
         if k is None or (tracks is not None and k >= len(tracks)) or (tracks is None and k != 0):
-            logging.warning(f"U형 구조물 {name}: 선로 {rail} 번이 없어 건너뜀")
+            logging.warning(f"{kind} {name}: 선로 {rail} 번이 없어 건너뜀")
             continue
-        items.append((name, s, e, k))
+        items.append((name, s, e, k, kind))
     if not items:
         return None
     builder = UTypeBuilder(spec, items, choose, ground_fn or (lambda xy: np.full(len(xy), np.nan)),
                            tunnels=structure_list.get("tunnel", []), lining_near=lining_near, main_path=main)
     builder.textures = sorted(textures)
-    logging.info(f"U형 구조물: {len(builder.plans)}개, 조각 {len(builder.pieces)}개 ({spec.describe()})")
+    builder.path_of = path_of if tracks is not None else (lambda k: main if k == 0 else None)
+    n_box = sum(p.kind == BOX_KIND for p in builder.plans)
+    logging.info(f"U형 구조물: {len(builder.plans) - n_box}개, 개착 박스 {n_box}개, 조각 {len(builder.pieces)}개 "
+                 f"({spec.describe()})")
     return builder
