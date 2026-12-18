@@ -10,6 +10,7 @@
 """
 import logging
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Optional
@@ -121,6 +122,22 @@ def looks_local(read_coords):
         return False
     p = _xyz(read_coords[:1])[0]
     return math.hypot(p[0], p[1]) < _LOCAL_ORIGIN_M
+
+
+def parse_ranges(text):
+    """'0-1500, 23000~23800' → [(0.0, 1500.0), (23000.0, 23800.0)] (측점 범위). 잘못된 값이면 ValueError"""
+    out = []
+    for tok in str(text or "").replace(" ", "").split(","):
+        if not tok:
+            continue
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)[-~](\d+(?:\.\d+)?)", tok)
+        if not m:
+            raise ValueError(f"측점 범위 형식이 올바르지 않습니다: {tok}")
+        a, b = float(m.group(1)), float(m.group(2))
+        if b <= a:
+            raise ValueError(f"측점 범위의 끝이 시작보다 커야 합니다: {tok}")
+        out.append((a, b))
+    return sorted(out)
 
 
 def parse_exclude(text):

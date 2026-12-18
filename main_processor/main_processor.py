@@ -23,7 +23,8 @@ from util.util import is_bridge_tunnel
 
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
-                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None, placement=None):
+                 elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None, placement=None,
+                 yard_ranges=()):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
@@ -40,6 +41,7 @@ class MainProcessor:
         self.bridge = bridge or BridgeSpec()
         self.bridge_builder = None
         self.track_groups = None
+        self.yard_ranges = tuple(yard_ranges or ())  # 구내 노반 묶음 측점 범위
         self.bridge_owners = {}
         self.portal = portal or PortalSpec()
         self.portal_builder = None
@@ -82,7 +84,7 @@ class MainProcessor:
         try:
             self._check_elevation_offset(main_al)
             self._place_structures(main_al)
-            self.track_groups = TrackGroups(self.tracks, self.track_width) if len(self.tracks) > 1 else None
+            self.track_groups = TrackGroups(self.tracks, self.track_width, yard_ranges=self.yard_ranges) if len(self.tracks) > 1 else None
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
             # 메인 파이프 실행

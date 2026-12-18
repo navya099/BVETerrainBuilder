@@ -122,6 +122,7 @@ class MainAPP:
                 bridge=inputdata.get('bridge'),
                 portal=inputdata.get('portal'),
                 placement=placement,
+                yard_ranges=inputdata.get('yard_ranges') or (),
             )
             # GUI에서 선택한 세그먼트와 시각화 여부 적용
             mp.execute(selected_segments=selected_segs, is_visible=is_visible,

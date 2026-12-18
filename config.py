@@ -45,6 +45,10 @@ def ensure_output_dirs():
 SLOPE_TRACK_LEVEL_TOL_M = 2.0
 # 복선 노반 묶음: 본선과 옆 선로 노반 끝 사이 틈이 이 값 이하(선로 간격 <= 트랙 폭 + 이 값)면 노반 하나로 합침 (m)
 TRACK_GROUP_GAP_M = 4.0
+# 구내 노반 묶음 (옵션 측점 범위 안에서만): 승강장이 끼어 선로 간격이 벌어진 평탄한 정거장 구내도 노반 하나로.
+# 바로 안쪽 선로와 높이 차가 YARD_LEVEL_TOL_M 이하이면 간격 YARD_GROUP_GAP_M 까지 묶음
+YARD_GROUP_GAP_M = 30.0
+YARD_LEVEL_TOL_M = 0.3
 # 옆 선로를 찾는 최대 횡거 (m): 교량 형식 선택 등에서 상대 선로로 볼 범위
 TRACK_PAIR_MAX_M = 200.0
 

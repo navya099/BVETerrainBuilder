@@ -162,7 +162,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
                              end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
         'placement': PlacementSpec(),
-        'georef': None, 'exclude_rails': set(),
+        'georef': None, 'exclude_rails': set(), 'yard_ranges': [],
     }
 
 
@@ -173,6 +173,16 @@ def test_collect_inputdata_exclude_rails(make_gui, coord_file, struct_file):
     assert gui._collect_inputdata()['exclude_rails'] == {110, 200, 201}
     gui.exclude_rails.set("1,a")
     with pytest.raises(ValueError, match="제외 선로 번호"):
+        gui._collect_inputdata()
+
+
+def test_collect_inputdata_yard_ranges(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file)
+    gui.yard_ranges.set("23000~23800, 0-1500")
+    assert gui._collect_inputdata()['yard_ranges'] == [(0.0, 1500.0), (23000.0, 23800.0)]
+    gui.yard_ranges.set("1500-0")
+    with pytest.raises(ValueError, match="구내 노반 묶음"):
         gui._collect_inputdata()
 
 
