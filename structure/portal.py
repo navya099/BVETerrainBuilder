@@ -38,7 +38,7 @@ import config
 from corridor.abutment_cone import _ray_ground
 from corridor.cross_section import backfill_profile
 from corridor.track_corridor import slope_grid_mesh
-from structure.bridge import TrackPath, _place, make_pairing
+from structure.bridge import BridgePairing, TrackPath, _place, make_pairing
 from structure.csv_object import MeshPart, load_csv_object, retexture
 from structure.tunnel_lining import (LiningTemplate, _uv_scale, lining_pieces, place_blocks, sweep,
                                      tunnel_section)
@@ -53,17 +53,20 @@ _BEVEL_OVERHANG_M = 1.0       # 경사 절단 갱문: 아치 꼭대기가 갱구
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
 # 파일 경로는 dir 기준 (다른 세트 파일도 "../세트/파일" 로 재사용 가능)
+# single: 상·하선이 벌어진(노반 묶음 밖) 터널에 선로마다 놓을 단선 세트
 # fit: 갱문을 라이닝 단면에 맞추는 변형 (x 원본점, ((변형 후 높이 y, x 대상점), ...), y 배율). 없으면 그대로
 #      x 는 대응점 사이 꺾은선, 대상점은 높이별로 줄 수 있음(사이는 선형 보간: 아래로 좁아지는 벽 등)
 _TUNNEL_DIR = os.path.join(config.ASSETS_DIR, "tunnel")
 TUNNEL_SETS = {
     "hsr_d5": dict(label="고속철도 복선 D=5.0 (경부)", dir=os.path.join(_TUNNEL_DIR, "hsr_d5"),
-                   portal="portal.csv", lining="lining.csv", texture="Polished Concrete New.jpg", spacing=5.0),
+                   portal="portal.csv", lining="lining.csv", texture="Polished Concrete New.jpg", spacing=5.0,
+                   single="hsr_single"),
     # 호남: 경부 갱문을 호남 라이닝 안쪽 단면(벽 -4.23 / 9.03, 아치 꼭대기 8.75, D=4.8)에 맞춰 줄여 씀
     "hsr_d48": dict(label="고속철도 복선 D=4.8 (호남)", dir=os.path.join(_TUNNEL_DIR, "hsr_d48"),
                     portal="../hsr_d5/portal.csv", lining="lining.csv",
                     texture="../hsr_d5/Polished Concrete New.jpg", spacing=4.8,
-                    fit=((-4.6, 0.0, 5.0, 9.6), ((0.0, (-4.23, 0.0, 4.8, 9.03)),), 8.75 / 9.09)),
+                    fit=((-4.6, 0.0, 5.0, 9.6), ((0.0, (-4.23, 0.0, 4.8, 9.03)),), 8.75 / 9.09),
+                    single="hsr_single"),
     # 고속철도 단선(L): 통로가 왼쪽. 상대 선로가 왼쪽이면 반전(R).
     # 갱문 템플릿이 없어 라이닝 블록을 갱구면 밖으로 이어 1:n(갱구부 사면 기울기) 경사면으로 잘라 만듦
     "hsr_single": dict(label="고속철도 단선 (L/R)", dir=os.path.join(_TUNNEL_DIR, "hsr_single"),
@@ -93,6 +96,7 @@ class PortalSpec:
     portal_fit: tuple = ()     # 갱문 변형 (x 원본점, ((높이, x 대상점), ...), y 배율), TUNNEL_SETS 의 fit
     single_bore: bool = False  # 단선 터널 세트: 상대 선로 쪽(거리 무관)에 따라 L/R 반전만, 넓힘 없음
     portal_bevel: bool = False  # 갱문 = 시점 템플릿(라이닝 블록)을 1:slope_ratio 경사면으로 자른 것
+    single_set: str = ""        # 상·하선이 벌어진 터널에 선로마다 놓을 단선 세트 (TUNNEL_SETS 이름)
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -112,7 +116,8 @@ class PortalSpec:
         return cls(start_template=portal, end_template=portal, kind=kind, mirror_end=True,
                    lining_template=path(t["lining"]), texture=path(t["texture"]),
                    track_spacing=t["spacing"], portal_fit=t.get("fit", ()),
-                   single_bore=t.get("single_bore", False), portal_bevel=t.get("bevel", False), **kwargs)
+                   single_bore=t.get("single_bore", False), portal_bevel=t.get("bevel", False),
+                   single_set=t.get("single", ""), **kwargs)
 
     @property
     def enabled(self):
@@ -336,14 +341,16 @@ class Portal:
     tunnel: str
     station: float  # 갱구면 측점
     sign: int       # +1 = 시점(터널이 진행 방향 앞), -1 = 종점
+    track: int = 0  # 선로 번호 (tracks 인덱스, 0 = 본선)
 
 
 class PortalBuilder:
     """터널 목록 → 갱문 배치와 갱구부 사면"""
 
     def __init__(self, spec, start_template, end_template, path, structure_list, section,
-                 formation_half_width=4.0, pairing=None, lining_template=None):
+                 formation_half_width=4.0, pairing=None, lining_template=None, track=0):
         self.spec = spec
+        self.track = track
         self.templates = {1: start_template, -1: end_template}
         # 복선 템플릿: 상대 선로(BridgePairing)로 반전·넓힘, 노반 폭
         self.pairing = pairing if spec.track_spacing > 0 or spec.single_bore else None
@@ -362,9 +369,9 @@ class PortalBuilder:
         for name, s, e in structure_list.get("tunnel", []):
             s, e = float(s), float(e)
             if lo < s < hi:
-                self.portals.append(Portal(name, s, 1))
+                self.portals.append(Portal(name, s, 1, track))
             if lo < e < hi:
-                self.portals.append(Portal(name, e, -1))
+                self.portals.append(Portal(name, e, -1, track))
         # 터널 내부: 시점 템플릿 단면 (종점 템플릿은 좌우 반전 + 180° 회전이라 진행 방향 단면이 같음)
         # 터널 안에는 트랙이 없으므로 템플릿 궤도 바닥 전체를 씀
         self.lining_section = (tunnel_section(start_template, formation_half_width=0.0)
@@ -462,7 +469,7 @@ class PortalBuilder:
 
     def build_lining(self, piece):
         """터널 내부 조각 (이름, 시작, 끝) → 재질별 MeshPart 목록"""
-        _name, s, e = piece
+        _name, s, e = piece[:3]
         if self.lining_template is not None:
             return place_blocks(self.lining_template, self.path, s, e, self.height, self._lining_transform(s, e))
         return sweep(self.lining_section, self.path, s, e, self.height)
@@ -676,16 +683,8 @@ class PortalBuilder:
 _portal_profile = backfill_profile  # 이전 이름 (테스트 호환)
 
 
-def create_portal_builder(spec, alignment, structure_list, section, formation_half_width=4.0,
-                          tracks=None, groups=None):
-    """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)
-
-    복선 터널 세트(spec.track_spacing > 0)는 tracks·groups 로 상대 선로를 찾아 반전·넓힘"""
-    if spec is None or not spec.enabled or not structure_list.get("tunnel"):
-        return None
-    spec.validate()
-    rails = [r for r in alignment.raildata if r]
-    path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
+def _load_set(spec):
+    """설정 → (시점 갱문, 종점 갱문, 라이닝 블록 또는 None) 템플릿 (텍스처 덮어쓰기 포함)"""
     if spec.portal_bevel:
         start = bevel_portal(spec.start_template, spec.slope_ratio, _BEVEL_OVERHANG_M)
     else:
@@ -704,9 +703,145 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
         if lining is not None:
             lining = lining.retextured(name, k)
             lining.source_dir = start.source_dir
-    pairing = make_pairing(path, tracks, groups) if spec.track_spacing > 0 or spec.single_bore else None
-    builder = PortalBuilder(spec, start, end, path, structure_list, section, formation_half_width,
-                            pairing=pairing, lining_template=lining)
+    return start, end, lining
+
+
+def _reverse_pairing(pairing, main_path):
+    """상대 선로에서 본 본선 (선로 0, 횡거 부호 반대): 상대 선로 단선 터널의 L/R 선택용"""
+    return BridgePairing(pairing.stations, np.zeros(len(pairing.stations), dtype=int), -pairing.lateral,
+                         {0: main_path}, pairing.group_limit)
+
+
+def _split_tunnels(tunnels, pairing, spec, bore_width):
+    """터널 → (본선 한 갱문, 선로별 단선 {상대 선로: [터널]}) 
+
+    양 끝 모두 상대 선로가 있고 노반 묶음 밖(복선 세트) / 단선 단면 폭 이상(단선 세트)이면 선로마다 단선"""
+    main, pairs = [], {}
+    for name, s, e in tunnels:
+        tr, lat = pairing.at([float(s), float(e)]) if pairing is not None else (np.array([-1, -1]), np.full(2, np.nan))
+        apart = bore_width if spec.single_bore else pairing.group_limit if pairing is not None else np.inf
+        if np.isfinite(lat).all() and (np.abs(lat) > apart).all() and tr[0] == tr[1] and tr[0] > 0:
+            pairs.setdefault(int(tr[0]), []).append((name, s, e))
+        else:
+            main.append((name, s, e))
+    return main, pairs
+
+
+class PortalGroup:
+    """선로·세트별 PortalBuilder 묶음 (상·하선이 벌어진 터널은 선로마다 단선 갱문·라이닝)
+
+    PortalBuilder 와 같은 메서드를 갱문(Portal.track)·라이닝 조각(끝에 빌더 번호)별 빌더로 넘김.
+    corridor_structures / track_structures 는 본선(선로 0) 빌더만, 상대 선로는 track_structure_lists.
+    """
+
+    def __init__(self, builders):
+        self.builders = builders
+        self.portals = [p for b in builders for p in b.portals]
+        self._owner = {p: b for b in builders for p in b.portals}
+        self.lining = [piece + (i,) for i, b in enumerate(builders) for piece in b.lining]
+        self.spec = builders[0].spec
+
+    def _of(self, portal):
+        return self._owner[portal]
+
+    def footprint_center(self, portal):
+        return self._of(portal).footprint_center(portal)
+
+    def build_hood(self, portal):
+        return self._of(portal).build_hood(portal)
+
+    def build_slopes(self, portal, ground_fn):
+        return self._of(portal).build_slopes(portal, ground_fn)
+
+    def build_lining(self, piece):
+        return self.builders[piece[3]].build_lining(piece[:3])
+
+    def face_distance(self, sign):
+        return self.builders[0].face_distance(sign)
+
+    def crest_distance(self, sign):
+        return self.builders[0].crest_distance(sign)
+
+    def assign_segments(self, boxes, centers):
+        owners = {}
+        for b in self.builders:
+            for k, v in b.assign_segments(boxes, centers).items():
+                owners.setdefault(k, []).extend(v)
+        return owners
+
+    def assign_lining(self, boxes, centers):
+        owners = {}
+        for i, b in enumerate(self.builders):
+            for k, v in b.assign_lining(boxes, centers).items():
+                owners.setdefault(k, []).extend(piece + (i,) for piece in v)
+        return owners
+
+    def _chain(self, method, structure_list, track):
+        for b in self.builders:
+            if b.track == track:
+                structure_list = getattr(b, method)(structure_list)
+        return structure_list
+
+    def corridor_structures(self, structure_list):
+        return self._chain("corridor_structures", structure_list, 0)
+
+    def track_structures(self, structure_list):
+        return self._chain("track_structures", structure_list, 0)
+
+    def track_structure_lists(self, structure_list):
+        """상대 선로별 (코리더 구조물, 트랙 없는 구간) — 단선 갱문이 있는 선로만"""
+        return {t: (self._chain("corridor_structures", structure_list, t),
+                    self._chain("track_structures", structure_list, t))
+                for t in sorted({b.track for b in self.builders} - {0})}
+
+    merge = staticmethod(PortalBuilder.merge)
+
+    def texture_files(self):
+        return sorted({f for b in self.builders for f in b.texture_files()})
+
+
+def create_portal_builder(spec, alignment, structure_list, section, formation_half_width=4.0,
+                          tracks=None, groups=None):
+    """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)
+
+    복선 터널 세트(spec.track_spacing > 0)는 tracks·groups 로 상대 선로를 찾아 반전·넓힘.
+    상·하선이 벌어진 터널은 단선 세트(spec.single_set, 단선 세트면 자신)로 선로마다 놓음 → PortalGroup"""
+    if spec is None or not spec.enabled or not structure_list.get("tunnel"):
+        return None
+    spec.validate()
+    rails = [r for r in alignment.raildata if r]
+    path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
+    start, end, lining = _load_set(spec)
+    paired = spec.track_spacing > 0 or spec.single_bore
+    pairing = make_pairing(path, tracks, groups) if paired else None
+
+    single_spec = None
+    if spec.single_bore:
+        single_spec = spec
+    elif spec.single_set and pairing is not None:
+        single_spec = PortalSpec.from_set(spec.single_set, cover=spec.cover, setback=spec.setback,
+                                          slope_ratio=spec.slope_ratio, lining=spec.lining).validate()
+    main_tunnels, pairs = list(structure_list["tunnel"]), {}
+    single = None
+    if single_spec is not None and pairing is not None:
+        single = (start, end, lining) if single_spec is spec else _load_set(single_spec)
+        main_tunnels, pairs = _split_tunnels(structure_list["tunnel"], pairing, spec,
+                                             single[0].x_right - single[0].x_left)
+    builders = []
+    if main_tunnels:
+        builders.append(PortalBuilder(spec, start, end, path, {"tunnel": main_tunnels}, section,
+                                      formation_half_width, pairing=pairing, lining_template=lining))
+    for k, tunnels in pairs.items():
+        s_start, s_end, s_lining = single
+        builders.append(PortalBuilder(single_spec, s_start, s_end, path, {"tunnel": tunnels}, section,
+                                      formation_half_width, pairing=pairing, lining_template=s_lining))
+        builders.append(PortalBuilder(single_spec, s_start, s_end, pairing.paths[k], {"tunnel": tunnels}, section,
+                                      formation_half_width, pairing=_reverse_pairing(pairing, path),
+                                      lining_template=s_lining, track=k))
+        logging.info(f"갱문: 상·하선이 벌어진 터널 {len(tunnels)}개 ({', '.join(n for n, _, _ in tunnels)}) → "
+                     f"선로0·선로 {k} 에 단선 터널 ({PortalSpec.KINDS.get(single_spec.kind, single_spec.kind)})")
+    builder = builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs else PortalGroup(builders)
+    b0 = builders[0]
     logging.info(f"갱문: 터널 {len(structure_list['tunnel'])}개, 갱문 {len(builder.portals)}개 "
-                 f"(힌지~갱구면 {builder.face_distance(1):.1f} m, 꼭대기 선 {builder.crest_distance(1):.1f} m)")
+                 f"(힌지~갱구면 {b0.face_distance(1):.1f} m, 꼭대기 선 {b0.crest_distance(1):.1f} m)")
     return builder

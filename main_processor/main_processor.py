@@ -210,6 +210,11 @@ class MainProcessor:
             return self.portal_builder.track_structures(self.structure_list)
         return self.structure_list
 
+    def _track_structure_lists(self):
+        """상대 선로별 구조물 목록 (선로마다 단선 터널 갱문이 있는 선로)"""
+        fn = getattr(self.portal_builder, "track_structure_lists", None)
+        return fn(self.structure_list) if fn is not None else {}
+
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
@@ -229,6 +234,7 @@ class MainProcessor:
             portal_builder=self.portal_builder,
             portal_items=self._portal_items(idx, seg),
             track_groups=self.track_groups,
+            track_structure_lists=self._track_structure_lists(),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
 
