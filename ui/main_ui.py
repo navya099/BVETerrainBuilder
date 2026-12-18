@@ -229,6 +229,16 @@ class MainGUI:
         ttk.Label(bridge_frame, text="고속철도/일반철도 복선: 상·하선 간격이 좁으면 복선교,\n"
                                      "벌어지면 단선교 L·R (위 템플릿 CSV 는 쓰지 않음)",
                   foreground="gray").grid(row=5, column=0, columnspan=2, sticky="w")
+        # 라멘 정거장 (구조물표 `라멘` 시트 구간): 코드로 만드는 라멘고가 치수
+        ttk.Label(bridge_frame, text="라멘 정거장 (구조물표 `라멘` 시트)").grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        rahmen_keys = [("rahmen_block", "라멘 블록 길이 (m)"), ("rahmen_col_long", "기둥 진행 방향 간격 (m)"),
+                       ("rahmen_col_cross", "기둥 가로 최대 간격 (m)"), ("rahmen_col", "기둥 단면 (m)"),
+                       ("rahmen_slab", "슬래브 두께 (m)"), ("rahmen_beam", "보 높이 (m, 0=없음)"),
+                       ("rahmen_edge", "바깥 선로~슬래브 끝 (m, 0=교량과 같게)"),
+                       ("rahmen_parapet", "방호벽 높이 (m, 0=없음)")]
+        for key, label in rahmen_keys:
+            add_entry(bridge_frame, key, label, getattr(self.bridge, key))
 
         # ── 터널 갱문 ──
         portal_var = tk.BooleanVar(value=self.portal.enabled)
@@ -359,7 +369,8 @@ class MainGUI:
             try:
                 bridge = BridgeSpec(template_path=bridge_path.get().strip(), span=values["bridge_span"],
                                     abutment=abutment_var.get(),
-                                    kind=bridge_kinds[combo_bridge.current()]).validate()
+                                    kind=bridge_kinds[combo_bridge.current()],
+                                    **{k: values[k] for k, _ in rahmen_keys}).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return

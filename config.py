@@ -70,6 +70,15 @@ HSR_BRIDGE_SPACING_M = 4.8
 # 일반철도 복선 교량 (PSC 거더 복선교, 원점 = 왼쪽 선로, 선로 간격 4.3 m). 단선교는 기본 단선 템플릿(L)과 그 반전(R)
 GEN_BRIDGE_DOUBLE_TEMPLATE = os.path.join(ASSETS_DIR, "bridge", "psc_girder_double.csv")
 GEN_BRIDGE_SPACING_M = 4.3
+# 라멘 정거장(라멘고가) 기본 치수 (m)
+RAHMEN_BLOCK_M = 30.0       # 블록 길이
+RAHMEN_COL_LONG_M = 10.0    # 기둥 진행 방향 간격
+RAHMEN_COL_CROSS_M = 10.0   # 기둥 가로 방향 최대 간격
+RAHMEN_COL_M = 1.2          # 기둥 단면 한 변
+RAHMEN_SLAB_M = 1.0         # 슬래브 두께
+RAHMEN_BEAM_M = 1.0         # 보 높이 (슬래브 아래)
+RAHMEN_PARAPET_M = 1.0      # 방호벽 높이
+RAHMEN_GROUP_GAP_M = 30.0   # 라멘 하나에 넣는 선로 사이 최대 간격 (승강장 포함)
 # 터널 갱문 템플릿 (시점 / 좌우 반전된 종점용)
 DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start.csv")
 DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")

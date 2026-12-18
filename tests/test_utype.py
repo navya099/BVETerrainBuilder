@@ -128,12 +128,15 @@ def test_structure_io_utype_sheet(tmp_path):
                       ["U2", 3200, 3300, 100, 19]]).to_excel(w, sheet_name="U형", header=False, index=False)
         pd.DataFrame([["B1", 2700, 2900, 200, None, None], ["B2", 2500, 2700, 200, 0, 7.8]]).to_excel(
             w, sheet_name="개착박스", header=False, index=False)
+        pd.DataFrame([["R1", 400, 800, 400, 3]]).to_excel(w, sheet_name="라멘", header=False, index=False)
     sl = StructureLoader().load(str(path))
+    assert sl["rahmen"] == [("R1", 400.0, 800.0, 3)]
     assert sl["utype"] == [("U1", 2900.0, 3000.0, 0), ("U2", 3200.0, 3300.0, 19)]
     assert sl["box"] == [("B1", 2700.0, 2900.0, 0), ("B2", 2500.0, 2700.0, 0, 7.8)]
     out = StructureWriter().save(sl, str(tmp_path / "o.xlsx"))
     back = StructureLoader().load(out)
     assert back["utype"] == sl["utype"] and sorted(back["box"]) == sorted(sl["box"])
+    assert back["rahmen"] == sl["rahmen"]
     # U형 시트가 없으면 키도 없음
     plain = StructureWriter().save({"bridge": [], "tunnel": [("T", 1, 2)]}, str(tmp_path / "p.xlsx"))
     assert "utype" not in StructureLoader().load(plain)

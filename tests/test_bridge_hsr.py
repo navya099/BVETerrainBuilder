@@ -246,3 +246,78 @@ def test_far_or_other_level_tracks_are_not_bridged(hsr):
     b = _multi(hsr, paths)
     assert {p.track for p in b.pieces} == {0}
     assert {p.variant for p in b.pieces if p.kind == "deck"} == {"double"}
+
+
+# ── 라멘 정거장 (구조물표 `라멘` 시트) ──
+def _rahmen(kind_set, paths, rahmen, bridge=(100, 300), **spec_kw):
+    spec, variants = kind_set
+    from dataclasses import replace as _replace
+    spec = _replace(spec, **spec_kw)
+    return BridgeBuilder(variants["left"], spec, _path(), {"bridge": [("A", *bridge)], "rahmen": rahmen},
+                         lambda xy: np.full(len(xy), 20.0), 4.0, variants=variants, track_paths=paths,
+                         labels={1: 11, 2: 12, 3: 13})
+
+
+def test_rahmen_replaces_bridge_of_station_tracks(hsr):
+    # 본선 0, 4.8, 15 m 정거장 선로 + 80 m 옆 다른 선로(묶음 밖): 150~250 라멘
+    paths = {1: _path(4.8), 2: _path(15.0), 3: _path(80.0)}
+    b = _rahmen(hsr, paths, [("R", 150, 250, 0)])
+    blocks = sorted((p for p in b.pieces if p.kind == "rahmen"), key=lambda p: p.start)
+    assert [(round(p.start, 1), round(p.end, 1)) for p in blocks] == [(150, 183.3), (183.3, 216.7), (216.7, 250)]
+    assert b.rahmen_tracks[("R", 150, 250)] == {0, 1, 2}
+    w = b.wides[blocks[0].wide]
+    assert (w.left[0], w.right[0]) == (0.0, 15.0)
+    # 라멘 구간 안에는 묶음 밖 선로 3 의 교량만, 밖에는 모든 선로
+    inside = [p for p in b.pieces if p.kind in ("deck", "pier") and 150 < p.station < 250]
+    assert inside and {p.track for p in inside} == {3}
+    outside = {p.track for p in b.pieces if p.kind == "deck" and p.end <= 150}
+    assert outside == {0, 2, 3}  # 0 = 복선교(0·1), 2 = 단선교, 3 = 단선교
+    assert any(p.kind == "pier" and p.station == pytest.approx(150) and p.track == 3 for p in b.pieces)
+    assert b.rahmen_summary() == ["라멘 R: 150~250 블록 3개, 선로 0, 11, 12, 슬래브 폭 23.7~23.7 m"]
+
+
+def test_rahmen_geometry(hsr):
+    paths = {1: _path(4.8), 2: _path(15.0)}
+    b = _rahmen(hsr, paths, [("R", 150, 250, 0)])
+    block = next(p for p in b.pieces if p.kind == "rahmen")
+    (part,) = b._rahmen(block)
+    v = part.vertices
+    lat = -v[:, 1]
+    # 슬래브 폭 = 바깥 선로 ± 복선교 상판 끝 (4.33), 방호벽 위 = 노반면 + 1 m, 기둥 바닥 = 지반 - 근입
+    # (세계 좌표 z 는 세그먼트 객체를 노반 높이만큼 내려 놓는 만큼 올라가 있음: 노반면 = 레일면)
+    assert lat.min() == pytest.approx(-4.33, abs=0.01) and lat.max() == pytest.approx(15 + 4.33, abs=0.01)
+    assert v[:, 2].max() == pytest.approx(50 + 1.0)
+    assert v[:, 2].min() == pytest.approx(20 - config.BRIDGE_FOOTING_EMBED_M)
+    # 기둥: 가로 0~15 m 를 10 m 이하 간격 → 3열, 블록 33.3 m 를 10 m 에 가까운 등분 → 3줄
+    low = v[v[:, 2] < 25]
+    xs = np.unique(np.round(-low[:, 1], 1))
+    assert sorted({round(float(x)) for x in xs}) == [-1, 1, 7, 8, 14, 16]
+    rows = np.unique(np.round(low[:, 0], 1))
+    assert len(rows) == 6 and rows.min() == pytest.approx(150 + 33.33 / 6 - 0.6, abs=0.05)
+    assert part.texture == "concrete.bmp" and part.uv is not None
+
+
+def test_rahmen_at_bridge_end_gets_wide_abutment(hsr):
+    b = _rahmen(hsr, {1: _path(4.8), 2: _path(15.0)}, [("R", 100, 160, 0)], rahmen_edge=2.0)
+    ab = next(p for p in b.pieces if p.kind == "abutment" and p.direction > 0)
+    assert ab.variant == "rahmen" and ab.left == pytest.approx(4.0) and ab.right == pytest.approx(19.0)
+    parts = b._abutment(ab)
+    # 받침부 윗면 = 슬래브 아래
+    assert max(p.vertices[:, 2].max() for p in parts) < 50
+    end = next(p for p in b.pieces if p.kind == "abutment" and p.direction < 0)
+    assert end.variant != "rahmen"
+
+
+def test_merge_rahmen_into_bridges():
+    from structure.bridge import merge_rahmen
+    sl = {"bridge": [("A", 100, 300)], "tunnel": [], "rahmen": [("R1", 250, 400, 0), ("R2", 900, 1000, 0)]}
+    out = merge_rahmen(sl)
+    assert out["bridge"] == [("A", 100, 400), ("R2", 900, 1000)]
+    assert merge_rahmen({"bridge": [("A", 1, 2)]}) == {"bridge": [("A", 1, 2)]}
+
+
+def test_rahmen_spec_validation():
+    with pytest.raises(ValueError):
+        BridgeSpec(kind="hsr", rahmen_col=0).validate()
+    with pytest.raises(ValueError):
+        BridgeSpec(kind="hsr", rahmen_beam=-1).validate()
