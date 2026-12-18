@@ -40,6 +40,11 @@ from structure.csv_object import MeshPart, load_csv_object
 
 _ABUTMENT_COLOR = (170, 170, 165, 255)
 _WALL_BELOW_TRACK_M = 0.05  # 흉벽·날개벽 윗면을 트랙 면 가장 낮은 곳보다 낮출 거리
+_LEVEL_M = 2.0        # 한 교량으로 묶는 선로 높이 차
+_SAMPLE_M = 5.0       # 경간 안에서 선로 배치를 확인하는 간격
+_SAME_TRACK_M = 1.0   # 이보다 가까운 선로는 같은 선로(분기 끝·중복)로 봄
+_COLUMN_GAP_M = 0.5   # 확폭교 교각 기둥 사이 최소 틈 (더 가까우면 기둥 하나로 합침)
+_REACH_M = 100.0      # 본선 교량에 들어오는 선로: 이미 들어온 선로에서 이 거리 안, 같은 높이인 곳이 한 번이라도 있음
 
 
 @dataclass(frozen=True)
@@ -135,9 +140,10 @@ def _components(vertices, faces):
     return np.array([find(i) for i in range(n_vertices)])
 
 
-def _subset(part, vmask):
-    """정점 마스크에 속한 면만 남긴 부분 메쉬 (재색인)"""
-    fmask = vmask[part.faces].all(axis=1)
+def _subset(part, vmask=None, fmask=None):
+    """정점 마스크(또는 면 마스크)에 속한 면만 남긴 부분 메쉬 (재색인)"""
+    if fmask is None:
+        fmask = vmask[part.faces].all(axis=1)
     if not fmask.any():
         return None
     used = np.zeros(len(part.vertices), dtype=bool)
@@ -222,6 +228,29 @@ class BridgeTemplate:
         out.name = f"{self.name} (반전)"
         return out
 
+    def pier_split(self):
+        """교각 → (기둥 부재들, 코핑 부재들)
+
+        기둥 = 정점이 모두 기둥 바닥 평면 범위(x) 안이고 코핑 하단(둘째 높이)보다 아래로 내려가는 면
+        (템플릿 기둥은 코핑 안까지 올라가 있음)"""
+        if not self.pier:
+            return [], []
+        allv = np.vstack([p.vertices for p in self.pier])
+        ys = np.unique(np.round(allv[:, 1], 3))
+        top = (ys[1] if len(ys) > 1 else ys[0]) + 0.01
+        foot = allv[np.abs(allv[:, 1] - self.pier_foot_y) < 0.01, 0]
+        x0, x1 = foot.min() - 0.01, foot.max() + 0.01
+        cols, caps = [], []
+        for part in self.pier:
+            v = part.vertices
+            inside = ((v[:, 0] >= x0) & (v[:, 0] <= x1))[part.faces].all(axis=1)
+            low = inside & (v[:, 1][part.faces].min(axis=1) < top)
+            for target, fm in ((cols, low), (caps, ~low)):
+                sub = _subset(part, fmask=fm) if fm.any() else None
+                if sub is not None:
+                    target.append(sub)
+        return cols, caps
+
     def texture_files(self):
         """템플릿이 참조하는 텍스처 파일의 절대 경로 목록 (형식별 템플릿 포함)"""
         names = {p.texture for p in self.deck + self.pier if p.texture}
@@ -285,6 +314,8 @@ class BridgePiece:
     track: int = 0           # 배치할 선로 (0 = 본선, 그 밖은 tracks 번호)
     left: float = 0.0        # 교대: 선로 중심에서 왼쪽 끝까지 폭 (0 이면 기본)
     right: float = 0.0       # 교대: 오른쪽 끝까지 폭
+    partner: int = -1        # 복선교 상대 선로 (-1 = BridgePairing 값)
+    wide: int = -1           # 확폭교: BridgeBuilder.wides 번호
 
 
 def layout_bridge(name, start, end, span, abutment=True):
@@ -363,17 +394,113 @@ class BridgePairing:
         return np.interp(stations, self.stations[ok], self.lateral[ok])
 
 
+@dataclass
+class WideDeck:
+    """확폭교 조각 하나의 선로 배치 (복선교를 바깥 선로까지 늘림)
+
+    ref: 놓는 선로, stations: 확인 측점, left/right: ref 기준 가장 왼쪽·오른쪽 선로 횡거 (left <= 0 <= right),
+    lats: 측점별 묶음 선로 횡거 (오름차순, 교각 기둥 위치용)
+    """
+    ref: int
+    stations: np.ndarray
+    left: np.ndarray
+    right: np.ndarray
+    lats: list
+    members: tuple
+
+    def bounds(self, stations):
+        s = np.asarray(stations, dtype=np.float64)
+        if len(self.stations) == 1:
+            return np.full(s.shape, self.left[0]), np.full(s.shape, self.right[0])
+        return np.interp(s, self.stations, self.left), np.interp(s, self.stations, self.right)
+
+
+def envelope_x(x, left, right, spacing):
+    """복선 템플릿 x → 확폭: x <= 0 은 left 만큼, x >= 간격 은 (right - 간격) 만큼 옮기고 사이는 늘림"""
+    x = np.asarray(x, dtype=np.float64)
+    mid = left + x / spacing * (right - left)
+    return np.where(x <= 0, x + left, np.where(x >= spacing, x + right - spacing, mid))
+
+
+class _Sets:
+    """선로 번호 union-find"""
+
+    def __init__(self):
+        self.parent = {}
+
+    def find(self, a):
+        self.parent.setdefault(a, a)
+        while self.parent[a] != a:
+            self.parent[a] = self.parent[self.parent[a]]
+            a = self.parent[a]
+        return a
+
+    def union(self, a, b):
+        self.parent[self.find(a)] = self.find(b)
+
+    def groups(self):
+        out = {}
+        for a in list(self.parent):
+            out.setdefault(self.find(a), set()).add(a)
+        return list(out.values())
+
+
+class _RowTracks:
+    """교량 하나의 확인 측점(grid)에서 선로별 위치·접선·존재 여부"""
+
+    def __init__(self, paths, grid):
+        self.grid = np.asarray(grid, dtype=np.float64)
+        self.pos, self.tan, self.present = {}, {}, {}
+        for k, path in paths.items():
+            inside = (self.grid >= path.s[0] - 1e-6) & (self.grid <= path.s[-1] + 1e-6)
+            if not inside.any():
+                continue
+            p, t = path.frames(self.grid)
+            ok = inside & np.isfinite(p).all(axis=1) & np.isfinite(t).all(axis=1)
+            if ok.any():
+                self.pos[k], self.tan[k], self.present[k] = p, t, ok
+
+    def keep(self, tracks):
+        for d in (self.pos, self.tan, self.present):
+            for k in list(d):
+                if k not in tracks:
+                    del d[k]
+
+    def index(self, s):
+        return int(np.argmin(np.abs(self.grid - s)))
+
+    def at(self, g):
+        """grid 칸 g 에 있는 선로 번호들"""
+        return sorted(k for k, ok in self.present.items() if ok[g])
+
+    def lateral(self, ref, k, g):
+        """grid 칸 g 에서 ref 기준 k 의 (횡거 오른쪽 +, 높이 차)"""
+        t = self.tan[ref][g]
+        d = self.pos[k][g] - self.pos[ref][g]
+        return float(d[0] * t[1] - d[1] * t[0]), float(d[2])
+
+
 class BridgeBuilder:
-    """교량 목록 → 배치 단위 → 세계좌표 메쉬"""
+    """교량 목록 → 배치 단위 → 세계좌표 메쉬
+
+    복선 형식(variants)은 교량 측점 범위 안의 모든 선로를 묶음으로 나눠 교량을 놓음:
+    같은 높이(±2 m)이고 단선교끼리 겹치는 간격(overlap_spacing 미만)인 선로들이 한 묶음.
+    1선 → 단선교(L/R: 가장 가까운 같은 높이 선로 반대쪽), 2선 → 복선교, 그 밖 → 확폭교(복선교를 바깥 선로까지 늘림).
+    """
 
     def __init__(self, template, spec, path, structure_list, ground_fn=None, formation_half_width=None,
-                 fill_ratio=1.8, formation_slope=0.0, variants=None, pairing=None):
+                 fill_ratio=1.8, formation_slope=0.0, variants=None, pairing=None, track_paths=None, labels=None):
         self.template = template  # 기본 템플릿 (상대 선로가 없는 곳)
         self.templates = {"single": template, **(variants or {})}
         if "double" in self.templates:
             self.templates["double_m"] = self.templates["double"].mirrored()
+            self.templates["wide"] = self.templates["double"]
         self.pairing = pairing if variants else None
-        self.paths = {0: path, **(self.pairing.paths if self.pairing is not None else {})}
+        self.group_limit = pairing.group_limit if pairing is not None else (
+            2 * (formation_half_width or 0.0) + config.TRACK_GROUP_GAP_M)
+        others = track_paths if track_paths is not None else (pairing.paths if pairing is not None else {})
+        self.paths = {0: path, **({int(k): p for k, p in others.items() if int(k) != 0} if variants else {})}
+        self.labels = labels or {}
         self.spec = spec
         self.path = path
         self.ground_fn = ground_fn
@@ -389,49 +516,17 @@ class BridgeBuilder:
         drop = (template.deck_bottom - 0.5) - (-self.height)
         self.setback = max(2.0, -drop * fill_ratio - 1.0) if spec.abutment else 0.0
         lo, hi = path.s[0], path.s[-1]
-        self.pieces = []
+        self.pieces, self.wides, self.abutment_members = [], [], set()
         for name, s, e in structure_list.get("bridge", []):
             s, e = max(float(s), lo), min(float(e), hi)
             pieces = layout_bridge(name, s, e, spec.span, spec.abutment)
-            self.pieces += self._assign_variants(pieces) if self.pairing is not None else pieces
+            self.pieces += self._layout_tracks(pieces, s, e) if variants else pieces
 
-    # ── 고속철도 복선: 형식 선택 ─────────────────────────────
+    # ── 복선 형식: 선로 묶음별 형식 선택 ─────────────────────
     @property
     def overlap_spacing(self):
         """단선교 L·R 를 나란히 놓아도 겹치지 않는 최소 선로 간격"""
         return self.templates["left"].deck_right + self.templates["right"].deck_left
-
-    def _decide(self, stations):
-        """측점들(경간 시점·중앙·종점 등)에서 (본선 형식, 상대 선로 번호, 상대 형식, 횡거)
-
-        상대 선로가 없으면 본선 단선교만, 두 단선교가 겹치면 복선교(본선이 오른쪽이면 반전),
-        안 겹치면 왼쪽 선로 L / 오른쪽 선로 R.
-        """
-        tracks, lat = self.pairing.at(stations)
-        if not np.isfinite(lat).all() or len(set(tracks.tolist())) != 1:
-            return "single", -1, None, np.nan
-        mid = float(lat[len(lat) // 2])
-        if np.abs(lat).max() < self.overlap_spacing:
-            return ("double" if mid > 0 else "double_m"), -1, None, mid
-        main, other = ("left", "right") if mid > 0 else ("right", "left")
-        return main, int(tracks[0]), other, mid
-
-    def _assign_variants(self, pieces):
-        out = []
-        for p in pieces:
-            if p.kind == "deck":
-                variant, track, other, _ = self._decide([p.start, (p.start + p.end) / 2, p.end])
-            elif p.kind == "pier":
-                variant, track, other, _ = self._decide([p.station])
-            else:
-                continue
-            out.append(replace(p, variant=variant))
-            if other is not None:
-                out.append(replace(p, variant=other, track=track))
-        for p in pieces:
-            if p.kind == "abutment":
-                out += self._abutments(p)
-        return out
 
     def _extent(self, variant, side):
         """형식별 상판 끝까지 폭 (side -1 = 왼쪽, +1 = 오른쪽)
@@ -444,23 +539,215 @@ class BridgeBuilder:
         partner_side = {"double": 1, "double_m": -1}.get(variant)
         return width - self.spec.track_spacing if side == partner_side else width
 
-    def _abutments(self, piece):
-        """교대: 상대 선로가 묶인 노반 안이면 두 선로를 덮는 교대 하나, 멀면 선로마다"""
-        variant, track, other, lat = self._decide([piece.station])
+    def _joining(self, rows):
+        """본선 교량에 들어오는 선로: 본선(또는 들어온 선로)과 같은 높이로 _REACH_M 안에 있는 곳이 있는 선로
+
+        (교량 측점 범위 안이라도 멀리 떨어진 다른 노선·도로 등은 뺌) 한 번 들어오면 범위 안 전체에 놓음"""
+        joined = {0}
+        changed = True
+        while changed:
+            changed = False
+            for k in rows.present:
+                if k in joined:
+                    continue
+                for j in list(joined):
+                    both = np.flatnonzero(rows.present[k] & rows.present[j])
+                    if not len(both):
+                        continue
+                    d = rows.pos[k][both] - rows.pos[j][both]
+                    if ((np.hypot(d[:, 0], d[:, 1]) <= _REACH_M) & (np.abs(d[:, 2]) <= _LEVEL_M)).any():
+                        joined.add(k)
+                        changed = True
+                        break
+        return joined
+
+    def _clusters(self, rows, g, limit):
+        """grid 칸 g 의 선로 묶음: 같은 높이이고 간격 < limit 인 선로끼리 이음 → [set]"""
+        ks = rows.at(g)
+        sets = _Sets()
+        for k in ks:
+            sets.find(k)
+        for i, a in enumerate(ks):
+            for b in ks[i + 1:]:
+                d = rows.pos[b][g] - rows.pos[a][g]
+                if math.hypot(d[0], d[1]) > limit + 1.0:
+                    continue
+                lat, dz = rows.lateral(a, b, g)
+                if abs(dz) <= _LEVEL_M and abs(lat) < limit:
+                    sets.union(a, b)
+        return sets.groups()
+
+    def _side(self, rows, k, gs, exclude=()):
+        """단선교 형식: 가장 가까운 같은 높이 선로가 왼쪽이면 R, 오른쪽이면 L, 없으면 single"""
+        best = None
+        for g in gs:
+            if not rows.present[k][g]:
+                continue
+            for o in rows.at(g):
+                if o == k or o in exclude:
+                    continue
+                lat, dz = rows.lateral(k, o, g)
+                if abs(dz) <= _LEVEL_M and abs(lat) >= _SAME_TRACK_M and abs(lat) <= config.TRACK_PAIR_MAX_M \
+                        and (best is None or abs(lat) < abs(best)):
+                    best = lat
+        if best is None:
+            return "single"
+        return "left" if best > 0 else "right"
+
+    def _distinct(self, rows, members, ref, g):
+        """grid 칸 g 의 묶음 선로 횡거 (ref 기준, 오름차순, 1 m 안 중복은 하나로)"""
+        lats = sorted(rows.lateral(ref, k, g)[0] for k in members if rows.present[k][g])
+        out = []
+        for v in lats:
+            if not out or v - out[-1] >= _SAME_TRACK_M:
+                out.append(v)
+        return out
+
+    def _effective(self, rows, members, gs, count):
+        """묶음에서 다른 선로와 늘 겹치는 선로(분기 끝 등, 1 m 안)를 뺀 선로들"""
+        kept = []
+        for k in sorted(members, key=lambda k: (-count[k], k)):
+            dup = kept and all(any(rows.present[j][g] and abs(rows.lateral(j, k, g)[0]) < _SAME_TRACK_M
+                                   for j in kept) for g in gs if rows.present[k][g])
+            if not dup:
+                kept.append(k)
+        return set(kept)
+
+    def _cluster_pieces(self, rows, members, gs, base):
+        """묶음(members, grid 칸 gs) 하나 → 배치 단위 목록 (base: 경간·교각 BridgePiece)"""
+        count = {k: int(rows.present[k][gs].sum()) for k in members}
+        members = self._effective(rows, members, gs, count)
+        ref = min(members, key=lambda k: (-count[k], k))
+        n = max(len(self._distinct(rows, members, ref, g)) for g in gs)
+        if n <= 1:
+            return [replace(base, variant=self._side(rows, ref, gs, members), track=ref)]
+        everywhere = all(count[k] == len(gs) for k in members)
+        if n == 2 and len(members) == 2 and everywhere:
+            other = next(k for k in members if k != ref)
+            lats = [rows.lateral(ref, other, g) for g in gs]
+            if all(abs(dz) <= _LEVEL_M and abs(v) < self.overlap_spacing for v, dz in lats):
+                variant = "double" if lats[len(lats) // 2][0] > 0 else "double_m"
+                return [replace(base, variant=variant, track=ref, partner=other)]
+            right = lats[len(lats) // 2][0] > 0
+            return [replace(base, variant="left" if right else "right", track=ref),
+                    replace(base, variant="right" if right else "left", track=other)]
+        lats = [self._distinct(rows, members, ref, g) or [0.0] for g in gs]
+        wide = WideDeck(ref, rows.grid[gs], np.array([min(0.0, v[0]) for v in lats]),
+                        np.array([max(0.0, v[-1]) for v in lats]), lats, tuple(sorted(members)))
+        self.wides.append(wide)
+        return [replace(base, variant="wide", track=ref, wide=len(self.wides) - 1)]
+
+    def _span_pieces(self, rows, base, gs):
+        """경간(또는 교각) 하나: grid 칸들 gs 의 묶음을 합쳐(같은 선로 공유) 묶음마다 배치 단위"""
+        sets = _Sets()
+        for g in gs:
+            for c in self._clusters(rows, g, self.overlap_spacing):
+                c = sorted(c)
+                for k in c:
+                    sets.find(k)
+                for k in c[1:]:
+                    sets.union(c[0], k)
+        out = []
+        for members in sorted(sets.groups(), key=min):
+            out += self._cluster_pieces(rows, members, gs, base)
+        return out
+
+    def _layout_tracks(self, pieces, start, end):
+        """교량 하나(본선 측점 start~end)의 배치 단위를 선로 묶음별로"""
+        decks = [p for p in pieces if p.kind == "deck"]
+        if not decks:
+            return []
+        span_grids = []
+        for p in decks:
+            n = max(3, int(math.ceil((p.end - p.start) / _SAMPLE_M)) + 1)
+            span_grids.append(np.linspace(p.start, p.end, n))
+        grid = np.unique(np.round(np.concatenate(span_grids), 6))
+        paths = {k: p for k, p in self.paths.items()
+                 if k == 0 or (p.s[-1] >= start - 1e-6 and p.s[0] <= end + 1e-6)}
+        rows = _RowTracks(paths, grid)
+        rows.keep(self._joining(rows))
+        out, first, last = [], [], []
+        for p, sg in zip(decks, span_grids):
+            gs = np.unique([rows.index(s) for s in sg])
+            made = self._span_pieces(rows, p, gs)
+            out += made
+            if p.start <= start + 1e-6:
+                first += made
+            if p.end >= end - 1e-6:
+                last += made
+        for p in pieces:
+            if p.kind == "pier":
+                out += self._span_pieces(rows, p, np.array([rows.index(p.station)]))
+        for p in pieces:
+            if p.kind == "abutment":
+                out += self._abutments(rows, p, first if p.direction > 0 else last)
+        return out
+
+    def _deck_edges(self, rows, deck, ref, g):
+        """상판 조각 deck 의 왼쪽·오른쪽 끝 (ref 선로 기준 횡거)"""
+        t = self.templates[deck.variant]
+        base = rows.lateral(ref, deck.track, g)[0] if deck.track != ref else 0.0
+        D = self.spec.track_spacing
+        if deck.variant == "wide":
+            lo, hi = self.wides[deck.wide].bounds([rows.grid[g]])
+            return base + lo[0] - t.deck_left, base + hi[0] + t.deck_right - D
+        if deck.variant in ("double", "double_m"):
+            lat = rows.lateral(deck.track, deck.partner, g)[0]
+            a, b = sorted((0.0, lat))
+            if deck.variant == "double":
+                return base + a - t.deck_left, base + b + t.deck_right - D
+            return base + a - (t.deck_left - D), base + b + t.deck_right
+        return base - t.deck_left, base + t.deck_right
+
+    def _abutments(self, rows, piece, decks):
+        """교대: 노반이 묶이는 간격(group_limit) 안의 선로들은 그 상판들을 모두 덮는 교대 하나, 멀면 따로"""
+        g = rows.index(piece.station)
         fw = self.formation_half_width
-        if variant == "single":
-            return [replace(piece, variant=variant)]
-        if abs(lat) <= self.pairing.group_limit:
-            other_v = other or variant
-            if lat > 0:
-                left, right = max(self._extent(variant, -1), fw), lat + max(self._extent(other_v, 1), fw)
+        out = []
+        for members in sorted(self._clusters(rows, g, self.group_limit + 1e-6), key=min):
+            ref = min(members)
+            own = [d for d in decks if d.track in members or d.partner in members
+                   or (d.variant == "wide" and set(self.wides[d.wide].members) & members)]
+            if not own:
+                continue
+            lo, hi = [], []
+            for d in own:
+                a, b = self._deck_edges(rows, d, ref, g)
+                lo.append(a)
+                hi.append(b)
+            for k in members:
+                lat = rows.lateral(ref, k, g)[0]
+                lo.append(lat - fw)
+                hi.append(lat + fw)
+            main = next((d for d in own if d.track == ref), own[0])
+            ab = replace(piece, variant=main.variant, track=main.track, partner=main.partner, wide=main.wide,
+                         left=max(1e-3, -min(lo)), right=max(1e-3, max(hi)))
+            if main.track != ref:  # 교대 폭은 ref 기준 → 놓는 선로 기준으로 옮김
+                lat = rows.lateral(ref, main.track, g)[0]
+                ab = replace(ab, left=max(1e-3, ab.left + lat), right=max(1e-3, ab.right - lat))
+            out.append(ab)
+            self.abutment_members |= {k for k in members if k > 0}
+            if piece.direction > 0:  # 받침은 상판마다
+                out += [replace(piece, kind="bearing", variant=d.variant, track=d.track, partner=d.partner,
+                                wide=d.wide) for d in own if d is not main]
+        return out
+
+    def wide_summary(self):
+        """확폭교 구간 로그: 교량·놓는 선로별로 이어진 경간을 묶어 (측점 범위, 선로, 최대 폭)"""
+        runs = []
+        for p in sorted((p for p in self.pieces if p.kind == "deck" and p.variant == "wide"),
+                        key=lambda p: (p.bridge, p.track, p.start)):
+            w = self.wides[p.wide]
+            if runs and runs[-1][0] == p.bridge and runs[-1][1] == p.track and abs(runs[-1][3] - p.start) < 1e-3:
+                r = runs[-1]
+                runs[-1] = (r[0], r[1], r[2], p.end, r[4] | set(w.members), max(r[5], float((w.right - w.left).max())),
+                            r[6] + 1)
             else:
-                left, right = -lat + max(self._extent(other_v, -1), fw), max(self._extent(variant, 1), fw)
-            out = [replace(piece, variant=variant, left=left, right=right)]
-            if other is not None:  # 받침은 선로마다
-                out.append(replace(piece, kind="bearing", variant=other, track=track))
-            return out
-        return [replace(piece, variant=variant), replace(piece, variant=other, track=track)]
+                runs.append((p.bridge, p.track, p.start, p.end, set(w.members), float((w.right - w.left).max()), 1))
+        label = self.labels.get
+        return [f"교량 {name}: 확폭교 {s:.0f}~{e:.0f} ({n}경간, 선로 "
+                f"{', '.join(str(label(k, k)) for k in sorted(members))}, 바깥 선로 간격 최대 {w:.1f} m)"
+                for name, _, s, e, members, w, n in runs]
 
     def abutment_crests(self, track=0):
         """선로 track 의 교대마다 원추형 사면 꼭대기 선 위치: [(측점, xy (2,), 교량 쪽 수평 방향 (2,))]"""
@@ -475,8 +762,8 @@ class BridgeBuilder:
 
     @property
     def partner_tracks(self):
-        """교대를 따로 만드는 상대 선로 번호 (상·하선이 벌어진 교량)"""
-        return sorted({p.track for p in self.pieces if p.kind == "abutment" and p.track > 0})
+        """교대가 있는 상대 선로 번호 (토공을 교대 뒤 꼭대기 선에서 끝냄)"""
+        return sorted(self.abutment_members | {p.track for p in self.pieces if p.kind == "abutment" and p.track > 0})
 
     def texture_files(self):
         """모든 형식 템플릿의 텍스처 파일 절대 경로"""
@@ -494,7 +781,7 @@ class BridgeBuilder:
     def assign_segments(self, boxes, centers):
         if not self.pieces:
             return {}
-        pts, _ = self.path.frames([p.station for p in self.pieces])
+        pts = np.vstack([self.paths[p.track].frames([p.station])[0] for p in self.pieces])
         boxes = np.asarray(boxes, dtype=np.float64)
         centers = np.asarray(centers, dtype=np.float64)[:, :2]
         owners = {}
@@ -511,13 +798,29 @@ class BridgeBuilder:
         z = np.asarray(self.ground_fn(np.asarray(xy, dtype=np.float64)), dtype=np.float64)
         return z
 
+    def _partner_lateral(self, piece, stations):
+        """복선교 상대 선로 횡거 (놓는 선로 기준, 측점마다)"""
+        stations = np.atleast_1d(np.asarray(stations, dtype=np.float64))
+        if piece.partner < 0:
+            return np.asarray(self.pairing.spacing(stations)) if self.pairing is not None else \
+                np.full(len(stations), np.nan)
+        p, t = self.paths[piece.track].frames(stations)
+        q, _ = self.paths[piece.partner].frames(stations)
+        d = q - p
+        return d[:, 0] * t[:, 1] - d[:, 1] * t[:, 0]
+
     def _widen(self, piece, local, stations):
-        """복선교: 상대 선로 쪽 절반(|x| > 간격/2)을 실제 선로 간격만큼 옮김"""
-        if piece.variant not in ("double", "double_m") or self.pairing is None:
-            return local
+        """복선교: 상대 선로 쪽 절반(|x| > 간격/2)을 실제 선로 간격만큼 옮김. 확폭교: 바깥 선로까지 늘림"""
         spacing = self.spec.track_spacing
+        if piece.variant == "wide":
+            lo, hi = self.wides[piece.wide].bounds(np.broadcast_to(stations, (len(local),)))
+            local = local.copy()
+            local[:, 0] = envelope_x(local[:, 0], lo, hi, spacing)
+            return local
+        if piece.variant not in ("double", "double_m") or (self.pairing is None and piece.partner < 0):
+            return local
         sign = 1.0 if piece.variant == "double" else -1.0
-        lat = np.abs(np.broadcast_to(self.pairing.spacing(stations), (len(local),)))
+        lat = np.abs(np.broadcast_to(self._partner_lateral(piece, np.atleast_1d(stations)), (len(local),)))
         shift = np.where(np.isfinite(lat), lat - spacing, 0.0)
         far = local[:, 0] * sign > spacing / 2
         local = local.copy()
@@ -550,10 +853,90 @@ class BridgeBuilder:
                 out.append(part.copy_with(_place(local, origin[0], tangent[0], self.height)))
         return out
 
+    def _foot_y(self, foot_xy, origin, t):
+        """기둥 바닥 높이 (템플릿 y): 기둥 바닥·선로 아래 지반 중 가장 낮은 곳 - 근입, 코핑 하단보다 낮게"""
+        g = self._ground(np.vstack(foot_xy + [origin[:, :2]]))
+        g = g[np.isfinite(g)]
+        if not len(g):
+            return None
+        return min(float(g.min()) - config.BRIDGE_FOOTING_EMBED_M - origin[0, 2] - self.height, t.pier_top_limit)
+
+    def _column_centers(self, lats, lo, hi, width, bottom):
+        """확폭교 기둥 묶음 중심: 선로 둘씩 가운데(홀수면 마지막 선로), 코핑 하단 안, 겹치면 합침"""
+        lats = sorted(lats)
+        centers = [(a + b) / 2 for a, b in zip(lats[0::2], lats[1::2])]
+        if len(lats) % 2:
+            centers.append(lats[-1])
+        a, b = bottom[0] + width / 2, bottom[1] - width / 2
+        centers = [min(max(c, a), b) if a <= b else (bottom[0] + bottom[1]) / 2 for c in centers]
+        merged = []
+        for c in sorted(centers):
+            if merged and c - merged[-1][0] / merged[-1][1] < width + _COLUMN_GAP_M:
+                merged[-1] = (merged[-1][0] + c, merged[-1][1] + 1)
+            else:
+                merged.append((c, 1))
+        return [v / n for v, n in merged]
+
+    def _wide_pier(self, piece):
+        """확폭교 교각: 코핑은 상판처럼 바깥 선로까지 늘리고, 기둥은 선로 둘마다 템플릿 기둥(복선교 기둥 묶음)을 반복"""
+        t = self.templates["wide"]
+        cols, caps = t.pier_split()
+        if not cols:
+            return []
+        wide = self.wides[piece.wide]
+        D = self.spec.track_spacing
+        lo, hi = (float(v[0]) for v in wide.bounds([piece.station]))
+        lats = wide.lats[int(np.argmin(np.abs(wide.stations - piece.station)))]
+        origin, tangent = self.paths[piece.track].frames([piece.station])
+        cap_parts = []
+        for part in caps:
+            local = part.vertices.copy()
+            local[:, 2] -= t.block_length
+            local[:, 0] = envelope_x(local[:, 0], lo, hi, D)
+            cap_parts.append((part, local))
+        cv = np.vstack([p.vertices for p in cols])
+        cx, width = (cv[:, 0].min() + cv[:, 0].max()) / 2, cv[:, 0].max() - cv[:, 0].min()
+        y0 = min(float(p.vertices[:, 1].min()) for p in caps) if caps else float(cv[:, 1].max())
+        bottom = [envelope_x(np.array(v), lo, hi, D) for v in (cv[:, 0].min(), cv[:, 0].max())]
+        if caps:  # 코핑 아래 끝 폭 (늘린 뒤)
+            low = np.vstack([l[np.abs(p.vertices[:, 1] - y0) < 0.01] for p, l in cap_parts])
+            if len(low):
+                bottom = [low[:, 0].min(), low[:, 0].max()]
+        centers = self._column_centers(lats, lo, hi, width, bottom)
+        col_parts = []
+        for c in centers:
+            for part in cols:
+                local = part.vertices.copy()
+                local[:, 2] -= t.block_length
+                local[:, 0] += c - cx
+                col_parts.append((part, local))
+        foot = [_place(l[np.abs(l[:, 1] - t.pier_foot_y) < 0.01], origin[0], tangent[0], self.height)[:, :2]
+                for _, l in col_parts]
+        foot_y = self._foot_y(foot, origin, t)
+        out = []
+        for part, local in col_parts:
+            if foot_y is not None:
+                local[np.abs(local[:, 1] - t.pier_foot_y) < 0.01, 1] = foot_y
+            out.append(part.copy_with(_place(local, origin[0], tangent[0], self.height)))
+        out += [part.copy_with(_place(local, origin[0], tangent[0], self.height)) for part, local in cap_parts]
+        if caps and len(centers) > 1:  # 늘린 코핑 아래 면 (템플릿은 기둥 윗면이 막고 있어 없음)
+            ref = caps[0]
+            zs = np.concatenate([l[:, 2] for _, l in cap_parts])
+            z0, z1 = float(zs.min()), float(zs.max())
+            y = y0 - 0.01
+            quad = np.array([[bottom[0], y, z0], [bottom[1], y, z0], [bottom[1], y, z1], [bottom[0], y, z1]])
+            faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)
+            uv = quad[:, [0, 2]] * t.concrete_uv_per_m if ref.uv is not None else None
+            out.append(MeshPart(_place(quad, origin[0], tangent[0], self.height), faces,
+                                np.ones(2, dtype=bool), uv, ref.color, ref.texture))
+        return out
+
     def _pier(self, piece):
         t = self.templates[piece.variant]
         if not t.pier:
             return []
+        if piece.variant == "wide":
+            return self._wide_pier(piece)
         origin, tangent = self.paths[piece.track].frames([piece.station])
         foot_xy = []
         for part in t.pier:
@@ -561,12 +944,7 @@ class BridgeBuilder:
             local[:, 2] -= t.block_length
             foot = np.abs(local[:, 1] - t.pier_foot_y) < 0.01
             foot_xy.append(_place(local[foot], origin[0], tangent[0], self.height)[:, :2])
-        g = self._ground(np.vstack(foot_xy + [origin[:, :2]]))
-        g = g[np.isfinite(g)]
-        foot_y = None
-        if len(g):
-            foot_y = min(float(g.min()) - config.BRIDGE_FOOTING_EMBED_M - origin[0, 2] - self.height,
-                         t.pier_top_limit)
+        foot_y = self._foot_y(foot_xy, origin, t)
         out = []
         for part in t.pier:
             local = self._widen(piece, part.vertices.copy(), [piece.station])
@@ -585,7 +963,7 @@ class BridgeBuilder:
         wl = piece.left or max(self._extent(piece.variant, -1), fw)
         wr = piece.right or max(self._extent(piece.variant, 1), fw)
         if piece.variant in ("double", "double_m") and not (piece.left or piece.right):
-            lat = abs(float(self.pairing.spacing([piece.station])[0]))
+            lat = abs(float(self._partner_lateral(piece, [piece.station])[0]))
             wl, wr = (wl, lat + wr) if piece.variant == "double" else (lat + wl, wr)
         if piece.direction < 0:  # 종점 교대는 진행 방향을 뒤집어 배치하므로 좌우가 바뀜
             wl, wr = wr, wl
@@ -659,8 +1037,19 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
         template = BridgeTemplate.load(spec.template_path, spec.block_length)
     path = _track_path(alignment)
     pairing = make_pairing(path, tracks, groups) if variants is not None else None
+    track_paths, labels = None, {0: 0}
+    if variants is not None and tracks is not None:
+        track_paths = {}
+        for k, al in enumerate(tracks[1:], start=1):
+            try:
+                track_paths[k] = _track_path(al)
+            except ValueError:  # 점이 하나뿐인 선로
+                continue
+            no = next((r.railindex for r in al.raildata if r), None)
+            labels[k] = k if no is None else no
     builder = BridgeBuilder(template, spec, path, structure_list, ground_fn, formation_half_width, fill_ratio,
-                            formation_slope, variants=variants, pairing=pairing)
+                            formation_slope, variants=variants, pairing=pairing, track_paths=track_paths,
+                            labels=labels)
     n_deck = sum(p.kind == "deck" for p in builder.pieces)
     n_pier = sum(p.kind == "pier" for p in builder.pieces)
     logging.info(f"교량: {len(structure_list['bridge'])}개, 경간 {n_deck}개, 교각 {n_pier}개 "
@@ -671,8 +1060,10 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
             if p.kind == "deck":
                 counts[p.variant] = counts.get(p.variant, 0) + 1
         names = {"single": "단선교 L(상대 선로 없음)", "double": "복선교", "double_m": "복선교(반전)",
-                 "left": "단선교 L", "right": "단선교 R"}
+                 "left": "단선교 L", "right": "단선교 R", "wide": "확폭교"}
         logging.info(f"{spec.KINDS[spec.kind]} 교량 형식: " + ", ".join(f"{names[k]} {v}경간" for k, v in sorted(counts.items())))
+        for line in builder.wide_summary():
+            logging.info(line)
     return builder
 
 

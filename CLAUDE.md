@@ -66,6 +66,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
   - 복선교 `hsr_double.csv`(원점 = 왼쪽 선로, 오른쪽 +4.8 m) — 단선교 L·R이 겹치는 간격(< 5.42 m)에서 사용. 간격이 4.8 m와 다르면 x > 2.4 부분을 이동, 선로0이 오른쪽 선로면 반전.
   - 그 밖은 선로마다 단선교 L(`hsr_single_left.csv`)/R(`hsr_single_right.csv`), 상대 선로 없으면 L.
   - 교대: 묶음이면 묶음 폭, 아니면 선로마다(상대 선로도 토공을 교대 뒤 꼭대기 선에서 끝내고 원추형 사면, `partner_tracks`·`abutment_crests(track)`). 상대 선로 탐색은 `make_pairing`(교량·터널 공용).
+- **여러 선로 교량** (사용자 선택 "선로 묶음별 + 확폭", 교각 "선로마다 기둥"): 교량 측점 범위 안 모든 선로 중 본선(또는 들어온 선로)과 같은 높이 ±2 m로 100 m 안에 오는 곳이 있는 선로(`_joining`, 호남선 2.7 km·천안논산고속도로 rail 400 등 제외 — rail 400은 B(함) 근처 1경간 들어옴, 사용자가 제외 선로에 넣으면 됨). 경간마다 단선교 겹침 간격(< 5.42) 사슬로 묶음 → 1선 단선 L/R, 2선 복선, 3선 이상 확폭교(`WideDeck`, `envelope_x`: 복선 템플릿 x≤0 → 가장 왼쪽, x≥D → 가장 오른쪽). 확폭 교각 = 코핑 늘림 + 선로 둘마다 템플릿 기둥 묶음(`pier_split`: 기둥 바닥 x 범위 안·코핑 하단 아래로 내려가는 면). 1 m 안 겹친 선로는 뺌(`_effective`). 교대는 group_limit 안 선로 묶음마다. 검증: 호남 오송고가 864–3075(`structure_osong.xlsx`, SEGS=1,2) → 세 교량, 경부 4선 864–914 확폭교.
 - "일반철도 복선"(`kind="gen"`): 복선교 `assets/bridge/psc_girder_double.csv`(원점 = 왼쪽 선로, +4.3 m, 텍스처 원본 유지 + `프로젝트 교량배치2.png`), 단선교 L = `psc_girder_single.csv`, R = L 반전. 형식 세트는 `BridgeSpec.variant_paths`/`load_variants`, 간격은 `track_spacing`.
 
 ### 터널 (`structure/portal.py`, `structure/tunnel_lining.py`)
