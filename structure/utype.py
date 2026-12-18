@@ -38,6 +38,9 @@ _PROBE_M = 0.5       # 맞붙은 측점에서 터널 쪽으로 이만큼 들어�
 _COVER_M = 0.2       # 직선 벽 꼭대기가 지반보다 낮은 곳은 지반 + 이만큼까지 올림 (잘린 지형 끝 가림)
 _BEAM_M = 0.7        # 복선 박스 가운데 기둥 위 천장 보 깊이 (참고 템플릿)
 _MIN_SWITCH_M = 20.0  # 복선 ↔ 단선 단면 자동 전환: 이보다 짧은 구간은 앞 구간에 붙임
+_WIDE_GAP_M = 25.0    # 다선 박스: 본선에서 이 간격 이하로 이어지는 같은 높이(±2 m) 선로를 박스 안 선로로 봄
+_WIDE_MIN_TRACKS = 3  # 박스 안 선로가 이 개수 이상인 측점이 있으면 다선(외곽 포락) 박스
+_WIDE_PILLAR_GAP_M = 4.0  # 다선 박스 기둥: 이웃 선로 간격이 이 이상이면 가운데에 기둥 열
 _PARTNER_MAX_M = 30.0  # 단선 구간 상대 선로 U형·박스 자동 생성: 시작 측점에서 본선과 이 거리 안 (높이 차 ±2 m)
 
 
@@ -258,6 +261,7 @@ class _Plan:
     ground: np.ndarray = None  # (n, 2) 벽 바깥 면 지반고 (레일면 기준, nan = 없음)
     ceiling: float = float("nan")  # 개착 박스 내공 높이 (레일면 기준)
     group: int = -1            # 같은 구조물표 행에서 나뉜 계획 (복선 ↔ 단선 자동 전환), -1 = 나뉘지 않음
+    members: np.ndarray = None  # 다선 박스: (n, m) 측점별 박스 안 선로 횡거 (본선 기준 오른쪽 +, nan = 없음)
 
 
 class UTypeBuilder:
@@ -289,6 +293,8 @@ class UTypeBuilder:
             section, transform, path = choose(track, s, e, mode) if mode else choose(track, s, e)
             plan = self._plan(name, s, e, track, path, section, transform, kind, ceiling)
             plan.group = group
+            if isinstance(mode, WideLayout):
+                plan.members = mode.members_at(plan.stations)
             self.plans.append(plan)
         self.pieces = [piece + (i,) for i, p in enumerate(self.plans)
                        for piece in lining_pieces(p.name, p.start, p.end)]
@@ -317,6 +323,12 @@ class UTypeBuilder:
                 before = [i for i in members if abs(self.plans[i].end - station) <= 1e-6]
                 after = [i for i in members if abs(self.plans[i].start - station) <= 1e-6]
                 self.switches.append((station, before, after))
+        # 같은 선로·같은 종류 구조물 행이 맞붙은 곳 (다선 정거장 박스 → 복선 박스 등): 끝 막음 대신 단차 벽
+        for i, p in enumerate(self.plans):
+            for j, q in enumerate(self.plans):
+                if i != j and p.track == q.track and p.kind == q.kind and abs(p.end - q.start) <= 0.5 and \
+                        not any(i in w[1] and j in w[2] for w in self.switches):
+                    self.switches.append((p.end, [i], [j]))
         # 나뉜 U형의 직선 벽 꼭대기는 원래 행 전체(시점 ~ 종점)로 구함: 계획마다 고치기 전에 양 끝 높이를 먼저 정함
         self._group_lines = {}
         for g in sorted({p.group for p in self.plans if p.group >= 0 and p.kind == U_KIND}):
@@ -494,11 +506,11 @@ class UTypeBuilder:
         walls = wall_segments(sec, self.thickness(plan), tl, tr, fl, fr, roof=roof)
         parts.append(sweep_segments(walls, st, plan.path, self.height, sec.texture, sec.color, sec.uv_per_m,
                                     plan.transform))
-        if plan.kind == BOX_KIND and sec.double and self.spec.pillar_width > 0:
+        if plan.kind == BOX_KIND and (sec.double or plan.members is not None) and self.spec.pillar_width > 0:
             parts += self.pillars(plan, s, e)
         for station, k in ((plan.start, 0), (plan.end, -1)):
             if abs(station - (s if k == 0 else e)) < 1e-6:
-                switch = [w for w in self.switches if abs(w[0] - station) <= 1e-6 and i in w[1] + w[2]]
+                switch = [w for w in self.switches if abs(w[0] - station) <= 0.5 and i in w[1] + w[2]]
                 if switch:
                     if i == switch[0][1][0]:
                         parts += self.switch_walls(*switch[0])
@@ -518,6 +530,7 @@ class UTypeBuilder:
         기둥 중심 = 계획 시점 + 간격 × (k + 0.5). 조각 [s, e) 안에 중심이 있는 기둥만 (조각 사이 중복 없음)."""
         spec, sec = self.spec, plan.section
         w, half = spec.pillar_width, spec.pillar_width / 2
+        wide = plan.members is not None
 
         def centre(stations):
             st = np.asarray(stations, dtype=np.float64)
@@ -526,6 +539,7 @@ class UTypeBuilder:
             return (xl + xr) / 2
 
         bottom, top = sec.bottom, plan.ceiling
+        y_top = top if wide else top - _BEAM_M  # 다선 박스는 천장 보 없이 천장까지
         out = []
         k0 = int(np.ceil((s - plan.start) / spec.pillar_spacing - 0.5))
         cs = plan.start + spec.pillar_spacing * (np.arange(k0, k0 + int((e - s) / spec.pillar_spacing) + 2) + 0.5)
@@ -534,26 +548,29 @@ class UTypeBuilder:
         for c in cs:
             a, b = c - spec.pillar_length / 2, c + spec.pillar_length / 2
             origin, tangent = plan.path.frames([a, b])
-            mid = centre([a, b])
-            corner = {}
-            for j in (0, 1):
-                for sx in (-1, 1):
-                    for y in (bottom, top - _BEAM_M):
-                        corner[(j, sx, y)] = _place(np.array([[mid[j] + sx * half, y, 0.0]]), origin[j],
-                                                    tangent[j], self.height)[0]
-            quads = [[(0, -1), (1, -1)], [(0, 1), (1, 1)], [(0, -1), (0, 1)], [(1, -1), (1, 1)]]
-            for (p0, p1) in quads:
-                n = len(verts)
-                for (j, sx) in (p0, p1):
-                    for y in (bottom, top - _BEAM_M):
-                        verts.append(corner[(j, sx, y)])
-                horiz = spec.pillar_length if p0[0] != p1[0] else w
-                uvs += [(0, bottom), (0, top - _BEAM_M), (horiz, bottom), (horiz, top - _BEAM_M)]
-                faces += [(n, n + 2, n + 3), (n, n + 3, n + 1)]
+            lines = [centre([a, b])] if not wide else [np.full(2, m) for m in self._pillar_lines(plan, c)]
+            for mid in lines:
+                corner = {}
+                for j in (0, 1):
+                    for sx in (-1, 1):
+                        for y in (bottom, y_top):
+                            corner[(j, sx, y)] = _place(np.array([[mid[j] + sx * half, y, 0.0]]), origin[j],
+                                                        tangent[j], self.height)[0]
+                quads = [[(0, -1), (1, -1)], [(0, 1), (1, 1)], [(0, -1), (0, 1)], [(1, -1), (1, 1)]]
+                for (p0, p1) in quads:
+                    n = len(verts)
+                    for (j, sx) in (p0, p1):
+                        for y in (bottom, y_top):
+                            verts.append(corner[(j, sx, y)])
+                    horiz = spec.pillar_length if p0[0] != p1[0] else w
+                    uvs += [(0, bottom), (0, y_top), (horiz, bottom), (horiz, y_top)]
+                    faces += [(n, n + 2, n + 3), (n, n + 3, n + 1)]
         if verts:
             uv = np.array(uvs) * sec.uv_per_m if sec.texture else None
             out.append(MeshPart(np.array(verts), np.array(faces), np.ones(len(faces), dtype=bool), uv,
                                 sec.color, sec.texture))
+        if wide:
+            return out
         # 천장 보: 기둥 위를 따라 이어짐 (아래 면 + 양 옆 면)
         st = plan.stations[(plan.stations > s + 1e-6) & (plan.stations < e - 1e-6)]
         st = np.r_[s, st, e]
@@ -563,6 +580,13 @@ class UTypeBuilder:
                                    ((m + half, y0), (m + half, y1))]) for m in c])
         out.append(sweep_segments(segs, st, plan.path, self.height, sec.texture, sec.color, sec.uv_per_m))
         return out
+
+    def _pillar_lines(self, plan, c):
+        """다선 박스 측점 c 의 기둥 열 횡거 (본선 기준): 이웃한 박스 안 선로 사이 가운데 (간격 _WIDE_PILLAR_GAP_M 이상)"""
+        i = int(np.clip(np.searchsorted(plan.stations, c), 0, len(plan.stations) - 1))
+        lat = np.sort(plan.members[i][np.isfinite(plan.members[i])])
+        gaps = np.diff(lat)
+        return [float((lat[k] + lat[k + 1]) / 2) for k in np.flatnonzero(gaps >= _WIDE_PILLAR_GAP_M)]
 
     def switch_walls(self, station, before, after):
         """복선 ↔ 단선 단면이 바뀌는 측점의 단차 벽 (연직, 양면)
@@ -582,7 +606,7 @@ class UTypeBuilder:
         if part is None:
             return []
         names = "·".join(sorted({self.plans[j].name for j in before + after}))
-        logging.info(f"{self.plans[before[0]].kind} {names} 복선 ↔ 단선 단차 벽 ({station:.0f}): {wall.area:.1f} m²")
+        logging.info(f"{self.plans[before[0]].kind} {names} 단면 단차 벽 ({station:.0f}): {wall.area:.1f} m²")
         return [part]
 
     def box_join_walls(self, u, station, b):
@@ -671,7 +695,7 @@ class UTypeBuilder:
         out = []
         for station, here, way in ((plan.start, s, -1), (plan.end, e, 1)):
             joined = any(abs(j - station) <= JOIN_TOL_M for j in self.junctions) or \
-                any(abs(w[0] - station) <= 1e-6 and piece[3] in w[1] + w[2] for w in self.switches) or \
+                any(abs(w[0] - station) <= 0.5 and piece[3] in w[1] + w[2] for w in self.switches) or \
                 any(q is not plan and q.track == plan.track and q.kind != plan.kind
                     and min(abs(q.start - station), abs(q.end - station)) <= JOIN_TOL_M for q in self.plans)
             if abs(station - here) < 1e-6 and not joined:
@@ -804,6 +828,88 @@ def _mirror(local, stations):
     out = local.copy()
     out[:, 0] = -out[:, 0]
     return out, True
+
+
+class WideLayout:
+    """다선(외곽 포락) 박스: 측점별 박스 안 선로 횡거 → 벽이 가장 바깥 선로를 따라가는 단면 변환
+
+    복선 단면(본선 x = 0, 상대 선로 x = D)에서 x <= 0 은 가장 왼쪽 선로로, x >= D 는 가장 오른쪽 선로로 옮기고
+    사이(선로 사이 바닥)는 늘림. 통로·헌치·벽은 바깥 선로 옆에 그대로 남음."""
+
+    def __init__(self, stations, members, spacing):
+        self.stations = np.asarray(stations, dtype=np.float64)
+        self.members = np.asarray(members, dtype=np.float64)  # (n, m) 횡거, 본선(0) 포함
+        self.spacing = float(spacing)
+        self.left = np.nanmin(self.members, axis=1)
+        self.right = np.nanmax(self.members, axis=1)
+
+    def members_at(self, stations):
+        i = np.clip(np.searchsorted(self.stations, stations), 0, len(self.stations) - 1)
+        return self.members[i]
+
+    def transform(self, local, stations):
+        l = np.interp(stations, self.stations, self.left)
+        r = np.interp(stations, self.stations, self.right)
+        d = self.spacing
+        x = local[:, 0]
+        out = local.copy()
+        out[:, 0] = np.where(x <= 0, x + l, np.where(x >= d, x + r - d, l + (r - l) * x / d))
+        return out, False
+
+
+def _wide_layouts(items, tracks, main, path_of, spacing):
+    """본선 행 번호 → WideLayout (같은 높이 선로가 본선에서 _WIDE_GAP_M 간격으로 이어져 _WIDE_MIN_TRACKS 개 이상인 행)"""
+    from corridor.track_group import lateral_offsets
+    out = {}
+    if tracks is None or len(tracks) < _WIDE_MIN_TRACKS:
+        return out
+    for g, (name, s, e, k, kind, *_) in enumerate(items):
+        if k != 0:
+            continue
+        st = np.linspace(s, e, max(2, int(np.ceil((e - s) / _STEP_M)) + 1))
+        pos, _ = main.frames(st)
+        lats = [np.zeros(len(st))]
+        for j in range(1, len(tracks)):
+            try:
+                path = path_of(j)
+            except ValueError:
+                continue
+            if path.s[-1] < s or path.s[0] > e:
+                continue
+            lat = lateral_offsets(pos, path.p, level_tol=2.0)
+            if np.isfinite(lat).any():
+                lats.append(lat)
+        lat = np.column_stack(lats)
+        member = np.zeros(lat.shape, dtype=bool)
+        member[:, 0] = True
+        for i in range(len(st)):
+            order = np.argsort(np.nan_to_num(lat[i], nan=np.inf))
+            vals = lat[i][order]
+            ok = np.isfinite(vals)
+            vals, order = vals[ok], order[ok]
+            c = int(np.flatnonzero(order == 0)[0])
+            for step in (1, -1):
+                j = c
+                while 0 <= j + step < len(vals) and abs(vals[j + step] - vals[j]) <= _WIDE_GAP_M:
+                    j += step
+                    member[i, order[j]] = True
+        count = member.sum(axis=1)
+        many = count >= _WIDE_MIN_TRACKS
+        if not any(v and st[b] - st[a] >= _MIN_SWITCH_M for v, a, b in _runs(many, st, 0.0)):
+            continue  # 끝 측점 몇 곳만 여러 선로 (맞붙은 정거장 박스 끝 등)
+        members = np.where(member, lat, np.nan)
+        members = members[:, member.any(axis=0)]
+        # 선로 끝점 근처는 횡거가 비므로(nan) 앞뒤 _STEP_M 2칸까지 이웃 값으로 넓혀 끝이 박스 밖으로 빠지지 않게 함
+        for _ in range(2):
+            grow = members.copy()
+            grow[1:] = np.where(np.isnan(grow[1:]), members[:-1], grow[1:])
+            grow[:-1] = np.where(np.isnan(grow[:-1]), members[1:], grow[:-1])
+            members = grow
+        layout = WideLayout(st, members, spacing)
+        out[g] = layout
+        logging.info(f"{kind} {name}: 다선 박스 (박스 안 선로 최대 {int(count.max())}개, "
+                     f"본선 기준 폭 {np.min(layout.left):.1f} ~ +{np.max(layout.right):.1f} m)")
+    return out
 
 
 def _runs(values, stations, min_len):
@@ -948,6 +1054,8 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
 
     def choose(k, s, e, mode=None):
         mid = (s + e) / 2
+        if isinstance(mode, WideLayout):
+            return double[0], mode.transform, main
         if k == 0:
             use_double = double is not None and np.isfinite(paired_lateral(pairing, double_spec, [mid])[0]) \
                 if mode is None else mode == "double"
@@ -970,8 +1078,15 @@ def create_utype_builder(spec, portal, alignment, structure_list, tracks=None, g
         items.append((name, s, e, k, kind, ceiling[0] if ceiling else None))
     if not items:
         return None
+    wide = _wide_layouts(items, tracks, main, path_of, double_spec.track_spacing) if double is not None else {}
+    if wide:
+        rest = [it for g, it in enumerate(items) if g not in wide]
+        items = [it + (None, wide[g]) for g, it in enumerate(items) if g in wide]
+    else:
+        rest = items
     if double is not None and pairing is not None:
-        items = _split_by_partner(items, pairing, double_spec, single[0], spec, main, path_of)
+        rest = _split_by_partner(rest, pairing, double_spec, single[0], spec, main, path_of)
+    items = items + rest if wide else rest
     builder = UTypeBuilder(spec, items, choose, ground_fn or (lambda xy: np.full(len(xy), np.nan)),
                            tunnels=structure_list.get("tunnel", []), lining_near=lining_near, main_path=main)
     builder.textures = sorted(textures)
