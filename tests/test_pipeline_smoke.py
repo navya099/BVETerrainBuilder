@@ -1,5 +1,6 @@
 """합성 DEM/좌표/구조물 파일로 전체 파이프라인을 끝까지 실행해보는 스모크 테스트"""
 import logging
+import pytest
 
 from app import MainAPP
 
@@ -242,8 +243,9 @@ def test_double_track_virtual_counterpart(pipeline_workspace, caplog):
     assert any("복선 노반 묶음" in r.message for r in caplog.records)
 
 
-def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog):
-    """상·하선이 30 m 벌어진 터널: 복선 세트(호남)는 단선 세트로 선로마다 갱문·라이닝"""
+@pytest.mark.parametrize("kind, single_label", [("hsr_d48", "고속철도 단선"), ("gen_d43", "일반철도 단선")])
+def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, kind, single_label):
+    """상·하선이 30 m 벌어진 터널: 복선 세트(호남·일반철도)는 짝 단선 세트로 선로마다 갱문·라이닝"""
     import math
 
     from structure.portal import PortalSpec
@@ -262,9 +264,9 @@ def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog):
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
-                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48")})
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set(kind)})
     msgs = [r.message for r in caplog.records]
-    assert any("상·하선이 벌어진 터널 1개 (1터널)" in m and "선로 1" in m for m in msgs)
+    assert any("상·하선이 벌어진 터널 1개 (1터널)" in m and "선로 1" in m and single_label in m for m in msgs)
     assert any("갱문: 터널 1개, 갱문 4개" in m for m in msgs)  # 선로마다 시점·종점
     import re
     owned = sum(int(m.group(1)) for x in msgs for m in [re.search(r"Segment \d+ 갱문 (\d+)개", x)] if m)
