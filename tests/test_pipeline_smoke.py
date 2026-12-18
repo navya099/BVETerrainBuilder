@@ -282,3 +282,44 @@ def test_diverged_tunnel_gets_single_bore_per_track(pipeline_workspace, caplog, 
     assert any("Segment 1 교대 원추형 사면 4개" in x for x in msgs)
     text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
     assert "Tunnel portal" in text and "Tunnel lining" in text and "Track 선로1" in text
+
+
+def test_double_to_single_bore_joint_gets_transition_wall(pipeline_workspace, caplog):
+    """땅속에서 복선 터널(3000~3100)이 상·하선 단선 터널(3100~3200)로 이어지는 곳: 갱문 대신 전이 벽체"""
+    import math
+    import re
+
+    import pandas as pd
+
+    from structure.portal import PortalSpec
+    ws = pipeline_workspace
+    rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
+    main = {r[0]: r for r in rows if r[1] == "0"}
+
+    def lateral(s):  # 3050 까지 4.8 m, 그 뒤 1 m 당 0.1 m 씩 벌어짐 (3100 에서 9.8 m)
+        return 4.8 + max(0.0, s - 3050.0) * 0.1
+    out = []
+    for r in rows:
+        if r[1] == "1":
+            m = main[r[0]]
+            mx, my, x, y = float(m[2]), float(m[3]), float(r[2]), float(r[3])
+            k = lateral(float(r[0])) / math.hypot(x - mx, y - my)
+            r = r[:2] + [f"{mx + (x - mx) * k:.4f}", f"{my + (y - my) * k:.4f}"] + r[4:]
+        out.append(",".join(r))
+    ws["rail"].write_text("\n".join(out) + "\n", encoding="utf-8")
+    with pd.ExcelWriter(ws["struct"]) as writer:
+        pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
+        pd.DataFrame([["복선터널", 3000, 3100, 100], ["단선터널", 3100, 3200, 100]]).to_excel(
+            writer, sheet_name="터널", header=False, index=False)
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48")})
+    msgs = [r.message for r in caplog.records]
+    assert any("맞붙은 터널 끝 1곳" in m and "3100" in m for m in msgs)
+    assert any("상·하선이 벌어진 터널 1개 (단선터널)" in m for m in msgs)
+    assert any("갱문: 터널 2개, 갱문 3개" in m for m in msgs)  # 복선 시점 1 + 단선 종점 2
+    walls = [m for m in msgs if m.startswith("터널 전이 벽체 (3100)")]
+    assert len(walls) == 1
+    front, back = map(float, re.search(r"앞 단면 ([\d.]+) m², 뒤 단면 ([\d.]+) m²", walls[0]).groups())
+    assert front > 80 and back > 2 * 40  # 복선(넓힘) 단면, 단선 두 개
