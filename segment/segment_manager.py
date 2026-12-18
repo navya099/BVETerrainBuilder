@@ -63,7 +63,7 @@ class SegmentProcessor:
         all_slope_lefts = []
         all_slope_rights = []
         slope_owners = []  # 각 사면(좌/우 쌍)이 속한 트랙 번호 (track_meshes 인덱스)
-        main_slopes = []   # 본선 사면 쌍 인덱스 (원추형 사면 대상)
+        track_slopes = {}  # 선로 번호 → 사면 쌍 인덱스 (원추형 사면 대상)
         track_meshes = []  # 시각화/저장용
 
         #트랙별 순회
@@ -106,8 +106,8 @@ class SegmentProcessor:
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
                         idx, label, track_stations, track_coords, terrain_mesh, structures, no_track,
                         groups=self.track_groups if track_idx == 0 else None)
-                    if track_idx == 0:
-                        main_slopes.extend(range(len(all_slope_lefts), len(all_slope_lefts) + len(slope_lefts)))
+                    track_slopes.setdefault(track_idx, []).extend(
+                        range(len(all_slope_lefts), len(all_slope_lefts) + len(slope_lefts)))
                     slope_owners.extend([len(track_meshes)] * len(slope_lefts))
                     track_meshes.append(track_mesh)
                     # 메쉬가 생성된 트랙만 이름을 기록해야 zip(track_meshes, track_names) 순서가 맞음
@@ -120,16 +120,20 @@ class SegmentProcessor:
             all_slope_lefts, _ = trim_slopes_against_tracks(all_slope_lefts, slope_owners, footprints)
             all_slope_rights, _ = trim_slopes_against_tracks(all_slope_rights, slope_owners, footprints)
 
-        # ── 2-2. 교대 주변 원추형 사면 (본선 토공 끝이 교대 꼭대기 선에 닿는 곳) ──
+        # ── 2-2. 교대 주변 원추형 사면 (선로 토공 끝이 그 선로 교대 꼭대기 선에 닿는 곳) ──
+        #       본선 + 교대를 따로 만드는 상대 선로(상·하선이 벌어진 교량)
         cones = []
         ground_fn = None
-        if self.bridge_builder is not None and main_slopes:
+        cone_tracks = [0] + (self.bridge_builder.partner_tracks if self.bridge_builder is not None else [])
+        if self.bridge_builder is not None and any(track_slopes.get(t) for t in cone_tracks):
             ground_fn = _terrain_sampler(terrain_mesh)
-            cones = cones_at_abutments(self.section,
-                                       [all_slope_lefts[i] for i in main_slopes],
-                                       [all_slope_rights[i] for i in main_slopes],
-                                       self.bridge_builder.abutment_crests(), ground_fn,
-                                       setback=self.bridge_builder.setback)
+            for t in cone_tracks:
+                ids = track_slopes.get(t, [])
+                if ids:
+                    cones += cones_at_abutments(self.section, [all_slope_lefts[i] for i in ids],
+                                                [all_slope_rights[i] for i in ids],
+                                                self.bridge_builder.abutment_crests(t), ground_fn,
+                                                setback=self.bridge_builder.setback)
             if cones:
                 logging.info(f"Segment {idx} 교대 원추형 사면 {len(cones)}개 생성")
 

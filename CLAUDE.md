@@ -63,7 +63,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 - 단선 템플릿(`psc_girder_single.csv`) 또는 "고속철도 복선"(`assets/bridge/hsr`, PR #18):
   - 복선교 `hsr_double.csv`(원점 = 왼쪽 선로, 오른쪽 +4.8 m) — 단선교 L·R이 겹치는 간격(< 5.42 m)에서 사용. 간격이 4.8 m와 다르면 x > 2.4 부분을 이동, 선로0이 오른쪽 선로면 반전.
   - 그 밖은 선로마다 단선교 L(`hsr_single_left.csv`)/R(`hsr_single_right.csv`), 상대 선로 없으면 L.
-  - 교대: 묶음이면 묶음 폭, 아니면 선로마다. 상대 선로 탐색은 `make_pairing`(교량·터널 공용).
+  - 교대: 묶음이면 묶음 폭, 아니면 선로마다(상대 선로도 토공을 교대 뒤 꼭대기 선에서 끝내고 원추형 사면, `partner_tracks`·`abutment_crests(track)`). 상대 선로 탐색은 `make_pairing`(교량·터널 공용).
 - "일반철도 복선"(`kind="gen"`): 복선교 `assets/bridge/psc_girder_double.csv`(원점 = 왼쪽 선로, +4.3 m, 텍스처 원본 유지 + `프로젝트 교량배치2.png`), 단선교 L = `psc_girder_single.csv`, R = L 반전. 형식 세트는 `BridgeSpec.variant_paths`/`load_variants`, 간격은 `track_spacing`.
 
 ### 터널 (`structure/portal.py`, `structure/tunnel_lining.py`)
@@ -85,4 +85,4 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 - 일반철도용 교량·터널 템플릿 (요청 시 제공받음).
 - OSM 건물 (사용자가 .osm/.pbf 제공 필요).
 - DXF 지형 (보류).
-- 상대 선로 쪽 교대 원추형 사면, 측구-수로 연결 (README "보류 사항" 참고).
+- 벌어진 두 선로의 토공 사면끼리 겹침 정리, 단선 갱문 두 개의 갱구부 사면 겹침 정리, 측구-수로 연결 (README "보류 사항" 참고).

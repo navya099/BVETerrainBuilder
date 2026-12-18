@@ -211,9 +211,20 @@ class MainProcessor:
         return self.structure_list
 
     def _track_structure_lists(self):
-        """상대 선로별 구조물 목록 (선로마다 단선 터널 갱문이 있는 선로)"""
+        """상대 선로별 (코리더 구조물, 트랙 없는 구간)
+
+        선로마다 단선 터널 갱문이 있는 선로, 교대를 따로 만드는 선로(토공을 교대 뒤 꼭대기 선에서 끝냄)"""
+        sl = self.structure_list
+        base = self.bridge_builder.corridor_structures(sl) if self.bridge_builder is not None else sl
+        out = {}
         fn = getattr(self.portal_builder, "track_structure_lists", None)
-        return fn(self.structure_list) if fn is not None else {}
+        if fn is not None:
+            corridor, raw = fn(base), fn(sl)
+            out = {t: (corridor[t][0], raw[t][1]) for t in corridor}
+        if self.bridge_builder is not None:
+            for t in self.bridge_builder.partner_tracks:
+                out.setdefault(t, (base, sl))
+        return out
 
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
