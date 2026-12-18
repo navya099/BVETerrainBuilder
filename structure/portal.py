@@ -32,6 +32,7 @@ import os
 from dataclasses import dataclass, replace
 
 import numpy as np
+import shapely
 from shapely import Polygon
 
 import config
@@ -748,6 +749,57 @@ def _split_tunnels(tunnels, pairing, spec, bore_width):
     return main, pairs
 
 
+def _plane_section(parts, origin, tangent):
+    """MeshPart 들을 origin 을 지나고 수평 법선이 tangent 인 연직 평면으로 자른 선분 (횡거 오른쪽 +, 높이)"""
+    right = np.array([tangent[1], -tangent[0]])
+    lines = []
+    for part in parts:
+        tri = part.vertices[part.faces]
+        d = (tri[:, :, :2] - origin[:2]) @ tangent
+        cross = (d.min(axis=1) < 0) & (d.max(axis=1) > 0)
+        for t, dd in zip(tri[cross], d[cross]):
+            pts = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                if dd[a] * dd[b] < 0:
+                    q = t[a] + (t[b] - t[a]) * (dd[a] / (dd[a] - dd[b]))
+                    pts.append(((q[:2] - origin[:2]) @ right, q[2]))
+            if len(pts) == 2:
+                lines.append(pts)
+    return lines
+
+
+def _clear_section(lines, gap=0.05):
+    """단면 선분 → 안쪽 빈 공간 폴리곤 (선분을 gap 만큼 두껍게 해 작은 틈을 메운 뒤 가장 큰 구멍)"""
+    if not lines:
+        return None
+    body = shapely.union_all(shapely.buffer(shapely.linestrings(lines), gap))
+    holes = [Polygon(r) for g in getattr(body, "geoms", [body]) for r in g.interiors]
+    if not holes:
+        return None
+    return max(holes, key=lambda h: h.area).buffer(gap)
+
+
+def _wall_mesh(poly, origin, tangent, template_part, min_area=0.05):
+    """(횡거, 높이) 평면 폴리곤 → origin 위치 연직 벽 MeshPart (양면, 라이닝 텍스처 같은 축척)"""
+    polys = [g for g in getattr(poly, "geoms", [poly]) if isinstance(g, Polygon) and g.area > min_area]
+    if not polys:
+        return None
+    right = np.array([tangent[1], -tangent[0]])
+    tris = []
+    for g in polys:
+        tris += [np.asarray(t.exterior.coords)[:3] for t in shapely.constrained_delaunay_triangles(g).geoms]
+    if not tris:
+        return None
+    flat = np.vstack(tris)  # (3m, 2) = (횡거, 높이)
+    verts = np.column_stack([origin[0] + flat[:, 0] * right[0], origin[1] + flat[:, 0] * right[1], flat[:, 1]])
+    faces = np.arange(len(verts)).reshape(-1, 3)
+    texture, uv = template_part.texture, None
+    if texture and template_part.uv is not None:
+        k = _uv_scale(template_part)
+        uv = np.column_stack([flat[:, 0] * k, flat[:, 1] * k])
+    return MeshPart(verts, faces, np.ones(len(faces), dtype=bool), uv, template_part.color, texture)
+
+
 class PortalGroup:
     """선로·세트별 PortalBuilder 묶음 (상·하선이 벌어진 터널은 선로마다 단선 갱문·라이닝)
 
@@ -755,12 +807,20 @@ class PortalGroup:
     corridor_structures / track_structures 는 본선(선로 0) 빌더만, 상대 선로는 track_structure_lists.
     """
 
-    def __init__(self, builders):
+    def __init__(self, builders, joined=()):
         self.builders = builders
         self.portals = [p for b in builders for p in b.portals]
         self._owner = {p: b for b in builders for p in b.portals}
         self.lining = [piece + (i,) for i, b in enumerate(builders) for piece in b.lining]
         self.spec = builders[0].spec
+        # 맞붙은 터널 끝(땅속 복선 → 단선 등): 그 측점에서 끝나는 라이닝 조각 중 첫 조각이 전이 벽체를 만듦
+        self._wall_at = {}
+        for j in joined:
+            ends = [(i, piece) for i, b in enumerate(builders) for piece in b.lining
+                    if abs(piece[2] - j) <= _JOIN_TOL_M]
+            if ends:
+                i, piece = min(ends, key=lambda x: x[0])
+                self._wall_at[(i, piece)] = float(piece[2])
 
     def _of(self, portal):
         return self._owner[portal]
@@ -775,7 +835,47 @@ class PortalGroup:
         return self._of(portal).build_slopes(portal, ground_fn)
 
     def build_lining(self, piece):
-        return self.builders[piece[3]].build_lining(piece[:3])
+        parts = self.builders[piece[3]].build_lining(piece[:3])
+        station = self._wall_at.get((piece[3], tuple(piece[:3])))
+        if station is not None:
+            parts = parts + self.transition_walls(station)
+        return parts
+
+    def transition_walls(self, station, probe=0.5):
+        """맞붙은 터널 측점의 전이 벽체: 앞(끝나는) 라이닝과 뒤(시작하는) 라이닝 안쪽 단면이 다른 부분을 막음
+
+        - 앞 단면 - 뒤 단면들 (복선 터널 끝 격벽, 두 단선 터널 입구 사이 기둥 포함)
+        - 뒤 단면들 - 앞 단면 (단선 터널이 복선 단면 밖으로 나간 부분)
+        """
+        before, after = [], []
+        for b in self.builders:
+            for name, s, e in b.lining:
+                if abs(e - station) <= _JOIN_TOL_M:
+                    before.append((b, (name, max(s, e - 2.0), e)))
+                if abs(s - station) <= _JOIN_TOL_M:
+                    after.append((b, (name, s, min(e, s + 2.0))))
+        if not before or not after:
+            return []
+        origin, tangent = self.builders[0].path.frames([station])
+        origin, tangent = origin[0], tangent[0]
+        sec_before = [(_clear_section(_plane_section(parts, origin - np.r_[tangent, 0] * probe, tangent)), parts)
+                      for parts in (b.build_lining(p) for b, p in before)]
+        sec_after = [_clear_section(_plane_section(b.build_lining(p), origin + np.r_[tangent, 0] * probe, tangent))
+                     for b, p in after]
+        front = shapely.union_all([p for p, _ in sec_before if p is not None])
+        back = shapely.union_all([p for p in sec_after if p is not None])
+        if front.is_empty or back.is_empty:
+            return []
+        textured = [q for _, parts in sec_before for q in parts if q.texture] or \
+            [q for _, parts in sec_before for q in parts]
+        template = max(textured, key=lambda q: len(q.faces))
+        walls = [_wall_mesh(front.difference(back), origin, tangent, template),
+                 _wall_mesh(back.difference(front), origin, tangent, template)]
+        walls = [w for w in walls if w is not None]
+        if walls:
+            logging.info(f"터널 전이 벽체 ({station:.0f}): 앞 단면 {front.area:.1f} m², 뒤 단면 {back.area:.1f} m² → "
+                         f"벽 {sum(len(w.faces) for w in walls)}면")
+        return walls
 
     def face_distance(self, sign):
         return self.builders[0].face_distance(sign)
@@ -865,7 +965,8 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
                                       lining_template=s_lining, track=k, joined=joined))
         logging.info(f"갱문: 상·하선이 벌어진 터널 {len(tunnels)}개 ({', '.join(n for n, _, _ in tunnels)}) → "
                      f"선로0·선로 {k} 에 단선 터널 ({PortalSpec.KINDS.get(single_spec.kind, single_spec.kind)})")
-    builder = builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs else PortalGroup(builders)
+    builder = (builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs
+               else PortalGroup(builders, joined))
     b0 = builders[0]
     logging.info(f"갱문: 터널 {len(structure_list['tunnel'])}개, 갱문 {len(builder.portals)}개 "
                  f"(힌지~갱구면 {b0.face_distance(1):.1f} m, 꼭대기 선 {b0.crest_distance(1):.1f} m)")

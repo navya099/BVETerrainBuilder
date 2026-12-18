@@ -73,7 +73,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
   - `hsr_d48` — 호남고속 복선 D=4.8 (`assets/tunnel/hsr_d48/lining.csv`). 사용자 판단: 형상이 경부와 거의 같아 **갱문은 경부 것을 재사용**하되, 세트의 `fit`으로 호남 라이닝 안쪽 단면(벽 -4.23/9.03, 아치 8.75, D=4.8)에 맞춰 줄임. 세트 경로는 `"../hsr_d5/…"`처럼 다른 세트 파일을 가리킬 수 있음.
   - `hsr_single` — 고속철도 단선 L/R (`assets/tunnel/hsr_single/lining.csv` = 받은 L. R은 L의 정확한 반전이라 코드로 반전). 갱문이 없어 사용자 제안대로 **라이닝 블록을 1:n(갱구부 사면 기울기) 경사면으로 잘라 갱문을 만듦**(`bevel_portal`, 아치 꼭대기 1 m 돌출, `portal_bevel`). 일반철도 갱문 변형(`fit`)은 단면이 안 맞아 버림. 상대 선로 왼쪽 → R, 그 밖 → L, 넓힘 없음(`single_bore`).
 - **상·하선이 벌어진 터널** (`PortalGroup`, `_split_tunnels`): 터널 양 끝에서 같은 상대 선로가 단선 단면 폭보다 멀면(두 단선이 겹치지 않으면) 선로마다 단선 터널. 복선 세트는 `single` 짝 세트(hsr_d5·hsr_d48 → hsr_single) 사용. 상대 선로 빌더는 `track=k`, 역방향 pairing으로 L/R 선택, 그 선로 코리더는 `track_structure_lists`로 힌지·갱문 구간 반영. 라이닝 조각은 끝에 빌더 번호를 붙임. 호남 0–80 km에는 벌어진 터널이 없어 합성 노선 테스트와 수도권고속철도 평택단선(57450–58725, 세그먼트 29·30)으로 검증.
-  - 맞붙은 터널 끝(`joined_ends`, 5 m 이내)은 갱문 없이 이어짐 (통복 복선 → 평택단선 단선 두 개).
+  - 맞붙은 터널 끝(`joined_ends`, 5 m 이내)은 갱문 없이 이어짐 (통복 복선 → 평택단선 단선 두 개). 그 측점에 전이 벽체(`PortalGroup.transition_walls`: 앞·뒤 라이닝 안쪽 단면 차집합을 연직 벽으로, 제약 들로네 삼각분할).
   - `gen_d43` — 일반철도 복선 D=4.3 (`assets/tunnel/gen_d43`: 갱문 10 m + 라이닝, 원점 = 왼쪽 선로). 갱문의 grass 사면 제거, 원본 텍스처(`..._dark.bmp`, `Blacktop Old 02.jpg`)는 받지 않아 기본 콘크리트로 덮어씀. `single` 짝 = `gen_single`.
   - `gen_single` — 일반철도 단선 = 기본 템플릿 갱문을 단선 세트로 (lining·texture 빈 값 → 단면 늘림·원본 텍스처, `single_bore`로 상대 선로 왼쪽이면 갱문·단면 반전).
 - `fit` 형식: `(x 원본점, ((변형 후 높이, x 대상점), ...), y 배율)` — `PortalTemplate.fitted`.
