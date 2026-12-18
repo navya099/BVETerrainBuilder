@@ -138,3 +138,33 @@ def test_spec_validation():
     with pytest.raises(ValueError):
         UTypeSpec(protrusion=-1.0).validate()
     assert "0.6" in UTypeSpec().describe() and "안 함" in UTypeSpec(enabled=False).describe()
+
+
+def test_end_wall_closes_cut_beyond_open_end():
+    """토공(깎기)과 이어지는 끝: 깎기 횡단과 지반 사이, U형 바깥 단면을 뺀 곳을 날개벽으로 막음"""
+    sec = haunch_section(_box_section(), top=1.0)
+    path = TrackPath([0.0, 100.0], [(0.0, 0.0, 10.0), (0.0, 100.0, 10.0)])  # 노반 10, 레일 10.68
+
+    def ground(xy):
+        return np.full(len(xy), 20.0)
+    b = UTypeBuilder(UTypeSpec(wall_thickness=0.5, protrusion=1.0), [("U", 0.0, 100.0, 0)],
+                     lambda *_: (sec, None, path), ground)
+    # 측점 100 너머 깎기: 노반 x = ±4 (표고 10), 1:1.5 사면이 x = ±19 에서 지반 20 에 닿음
+    prof = [(-19.0, 20.0), (-4.0, 10.0), (4.0, 10.0), (19.0, 20.0)]
+    pts = np.array([(x, y, z) for y in (100.0, 110.0) for x, z in prof])
+    n = len(prof)
+    faces = np.array([f for k in range(n - 1) for f in ((k, k + 1, n + k), (k + 1, n + k + 1, n + k))])
+    assert b.open_ends(b.pieces[0]) == [(0.0, -1), (100.0, 1)]
+    walls = b.end_walls(b.pieces[0], [(pts, faces)])
+    assert len(walls) == 1  # 시점(0) 쪽은 토공 단면이 없음
+    v = walls[0].vertices
+    assert v[:, 1] == pytest.approx(100.0)
+    assert v[:, 0].min() == pytest.approx(-19.0, abs=0.3) and v[:, 0].max() == pytest.approx(19.0, abs=0.3)
+    tri = v[walls[0].faces]
+    a, c = tri[:, 1, [0, 2]] - tri[:, 0, [0, 2]], tri[:, 2, [0, 2]] - tri[:, 0, [0, 2]]
+    area = 0.5 * np.abs(a[:, 0] * c[:, 1] - a[:, 1] * c[:, 0]).sum()
+    # 깎기 단면 230 m² - U형 바깥(x = ±4.5) 안쪽 89.8 m²
+    assert area == pytest.approx(140.2, rel=0.03)
+    # U형 바깥 면 안쪽에는 벽 없음
+    centers = tri.mean(axis=1)
+    assert (np.abs(centers[:, 0]) > 4.5 - 1e-6).all()

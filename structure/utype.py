@@ -35,6 +35,13 @@ JOIN_TOL_M = 5.0     # U형 끝이 터널 끝과 이 거리 안이면 맞붙은 
 _PROBE_M = 0.5       # 맞붙은 측점에서 터널 쪽으로 이만큼 들어간 곳 단면을 터널 단면으로 씀
 
 
+@dataclass
+class _Tri:
+    """_plane_section 에 넘길 삼각형 메쉬 (vertices, faces)"""
+    vertices: np.ndarray
+    faces: np.ndarray
+
+
 @dataclass(frozen=True)
 class UTypeSpec:
     """U형 구조물 설정"""
@@ -334,6 +341,78 @@ class UTypeBuilder:
             logging.info(f"U형 구조물 전면 벽 ({station:.0f}): 터널 단면 {tunnel.area:.1f} m², "
                          f"U형 단면 {inner.area:.1f} m² → 벽 {sum(len(w.faces) for w in walls)}면")
         return walls
+
+    def open_ends(self, piece):
+        """조각이 만드는 계획 끝 중 터널과 맞붙지 않은 끝: [(측점, 토공 쪽 방향 -1 = 앞 / 1 = 뒤)]"""
+        _, s, e, i = piece
+        plan = self.plans[i]
+        out = []
+        for station, here, way in ((plan.start, s, -1), (plan.end, e, 1)):
+            if abs(station - here) < 1e-6 and not any(abs(j - station) <= JOIN_TOL_M for j in self.junctions):
+                out.append((station, way))
+        return out
+
+    def end_walls(self, piece, meshes, step=0.25, reach=80.0, min_area=0.05):
+        """터널과 맞붙지 않은 U형 끝의 날개벽 (끝 측점 연직 평면, 양면)
+
+        끝 너머 토공(깎기)의 횡단(노반·사면 meshes 를 그 평면으로 자른 선)과 지반 사이 빈 곳을 막음.
+        깎기 사면은 노반 끝에서 시작해 U형 벽 바깥보다 넓으므로, 막지 않으면 끝 단면에 틈이 보임.
+        meshes: 세계좌표 (points (n,3), faces (m,3)) 목록 — 노반·사면
+        """
+        from structure.portal import _plane_section
+        plan = self.plans[piece[3]]
+        sec = plan.section
+        parts = [_Tri(np.asarray(p, dtype=np.float64), np.asarray(f)) for p, f in meshes if len(f)]
+        out = []
+        for station, way in self.open_ends(piece):
+            origin, tangent = plan.path.frames([station])
+            origin, tangent = origin[0], tangent[0]
+            right = np.array([tangent[1], -tangent[0]])
+            probe = origin + np.r_[tangent, 0] * way * _PROBE_M
+            lines = _plane_section(parts, probe, tangent)
+            if not lines:
+                continue
+            u = np.arange(-reach, reach + step / 2, step)
+            low = np.full(len(u), np.inf)
+            for (u0, z0), (u1, z1) in lines:
+                if abs(u1 - u0) < 1e-9:
+                    continue
+                k = (u >= min(u0, u1)) & (u <= max(u0, u1))
+                low[k] = np.minimum(low[k], z0 + (z1 - z0) * (u[k] - u0) / (u1 - u0))
+            xy = probe[:2] + u[:, None] * right
+            ground = np.asarray(self.ground_fn(xy), dtype=np.float64)
+            ok = np.isfinite(low) & np.isfinite(ground) & (ground - low > 0.02)
+            polys = []
+            for run in np.split(np.arange(len(u)), np.flatnonzero(np.diff(ok.astype(int))) + 1):
+                if ok[run[0]] and len(run) > 1:
+                    ring = np.r_[np.column_stack([u[run], low[run]]), np.column_stack([u[run], ground[run]])[::-1]]
+                    polys.append(shapely.make_valid(Polygon(ring)).buffer(0))
+            if not polys:
+                continue
+            wall = shapely.union_all(polys).simplify(0.02).difference(self._outer(plan, station, origin, right))
+            pieces = [g for g in getattr(wall, "geoms", [wall]) if isinstance(g, Polygon) and g.area > min_area]
+            if not pieces:
+                continue
+            tris = [np.asarray(t.exterior.coords)[:3] for g in pieces
+                    for t in shapely.constrained_delaunay_triangles(g).geoms]
+            flat = np.vstack(tris)
+            verts = np.column_stack([origin[0] + flat[:, 0] * right[0], origin[1] + flat[:, 0] * right[1],
+                                     flat[:, 1]])
+            faces = np.arange(len(verts)).reshape(-1, 3)
+            uv = flat * sec.uv_per_m if sec.texture else None
+            out.append(MeshPart(verts, faces, np.ones(len(faces), dtype=bool), uv, sec.color, sec.texture))
+            logging.info(f"U형 구조물 {plan.name} 끝 날개벽 ({station:.0f}): {sum(g.area for g in pieces):.1f} m²")
+        return out
+
+    def _outer(self, plan, station, origin, right):
+        """U형 바깥 단면 (끝 측점 평면 횡거, 표고): 벽 바깥 면 사이, 벽 아래끝 ~ 벽 꼭대기"""
+        inner = self._interior(plan, station, origin, right)
+        x0, _, x1, _ = inner.bounds
+        t = self.spec.wall_thickness
+        rail = plan.path.frames([station])[0][0, 2] + self.height
+        top = max(np.interp(station, plan.stations, plan.tops[:, k]) for k in (0, 1))
+        foot = min(np.interp(station, plan.stations, plan.feet[:, k]) for k in (0, 1))
+        return shapely.box(x0 - t, rail + foot, x1 + t, rail + top)
 
     def _caps(self, plan, station, top_left, top_right, foot_left, foot_right):
         """끝 단면 막음 (양면)"""
