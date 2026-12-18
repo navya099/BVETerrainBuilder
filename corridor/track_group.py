@@ -9,6 +9,8 @@
 - 높이 차가 config.SLOPE_TRACK_LEVEL_TOL_M 보다 큰 선로(입체교차)는 묶지 않음. 간격·높이 차는 바로 안쪽에
   묶인 선로 기준(사슬)이라, 정거장 측선처럼 본선에서 멀어지며 조금씩 낮아지는 선로도 계속 묶임
 - 노반 면은 묶인 선로마다 그 선로 높이를 지남 (본선과 높이가 다른 측선)
+- 따로 노반을 가진 선로가 _MIN_GROUP_RUN_M 보다 짧게만 묶이는 구간은 묶지 않음 (갈라지는 유치선이
+  분기 근처에서 잠깐 붙었다 떨어지며 노반 폭이 튀고 부채꼴 면이 생기던 문제)
 
 선로 간격은 본선 측점마다 옆 선로 중심선까지의 횡거(오른쪽 +)로 계산하므로 간격이 변해도 따라갑니다.
 """
@@ -27,6 +29,7 @@ from myalignment.assembly.subassembly import Subassembly
 
 _MIN_SPACING_M = 1.0   # 이보다 가까운 선로는 같은 선로(중복)로 봄
 _END_EXTEND_M = 0.05   # 옆 선로 양 끝 연장 길이 (끝 측점 교차 판정용)
+_MIN_GROUP_RUN_M = 100.0  # 옆 선로가 이보다 짧게 묶였다가 따로 노반으로 이어지면 묶지 않음 (노반 폭이 튀는 것 방지)
 VALUE_KEY = {-1: "group_left", 1: "group_right"}
 HEIGHT_KEY = {-1: "group_left_z", 1: "group_right_z"}
 
@@ -170,30 +173,61 @@ class TrackGroups:
                 level = np.where(np.abs(dz) <= level_tol, lat, np.nan)
                 if np.isfinite(level).any():
                     self.offsets[k] = level
-        n = len(self.stations)
-        self.members = [((), ()) for _ in range(n)]  # 측점별 (왼쪽 [(거리, 트랙, 높이)], 오른쪽 [...])
-        self.member_mask = {k: np.zeros(n, dtype=bool) for k in raw}
-        for i in range(n):
-            sides = []
-            for sign in (-1, 1):
-                cand = sorted((sign * lat[i], k, dz[i]) for k, (lat, dz) in raw.items()
-                              if np.isfinite(lat[i]) and sign * lat[i] > 0)
-                chosen, prev, prev_z = [], 0.0, 0.0
-                for d, k, z in cand:
-                    if d - prev > self.limit:
-                        break
-                    if abs(z - prev_z) > level_tol:
-                        continue  # 입체교차 등: 묶지 않고 건너뜀 (더 바깥 선로는 계속 봄)
-                    if d - prev >= _MIN_SPACING_M:
-                        chosen.append((float(d), k, float(z)))
-                        prev, prev_z = d, z
-                    self.member_mask[k][i] = True  # 앞 선로와 겹친 선로도 묶음에 흡수
-                sides.append(tuple(chosen))
-            self.members[i] = tuple(sides)
+        self._raw, self._level_tol = raw, level_tol
+        self.members, self.member_mask = self._chain(set())
+        drop = self._short_runs(raw)
+        if drop:
+            self.members, self.member_mask = self._chain(drop)
         grouped = sum(m.any() for m in self.member_mask.values())
         if grouped:
             logging.info(f"복선 노반 묶음: 본선과 같은 노반으로 묶이는 선로 {grouped}개 "
                          f"(선로 간격 {self.limit:g} m 이하)")
+
+    def _chain(self, drop):
+        """측점마다 안쪽부터 사슬로 묶음 → (측점별 (왼쪽, 오른쪽) [(거리, 트랙, 높이)], 트랙별 마스크)
+
+        drop: 묶지 않을 (트랙, 측점 번호)"""
+        n = len(self.stations)
+        members = [((), ()) for _ in range(n)]
+        mask = {k: np.zeros(n, dtype=bool) for k in self._raw}
+        for i in range(n):
+            sides = []
+            for sign in (-1, 1):
+                cand = sorted((sign * lat[i], k, dz[i]) for k, (lat, dz) in self._raw.items()
+                              if np.isfinite(lat[i]) and sign * lat[i] > 0 and (k, i) not in drop)
+                chosen, prev, prev_z = [], 0.0, 0.0
+                for d, k, z in cand:
+                    if d - prev > self.limit:
+                        break
+                    if abs(z - prev_z) > self._level_tol:
+                        continue  # 입체교차 등: 묶지 않고 건너뜀 (더 바깥 선로는 계속 봄)
+                    if d - prev >= _MIN_SPACING_M:
+                        chosen.append((float(d), k, float(z)))
+                        prev, prev_z = d, z
+                    mask[k][i] = True  # 앞 선로와 겹친 선로도 묶음에 흡수
+                sides.append(tuple(chosen))
+            members[i] = tuple(sides)
+        return members, mask
+
+    def _short_runs(self, raw):
+        """짧게 묶였다가 앞이나 뒤로 따로(묶이지 않은 채) 이어지는 구간의 (트랙, 측점 번호)"""
+        drop = set()
+        for k, m in self.member_mask.items():
+            present = np.isfinite(raw[k][0])
+            i = 0
+            while i < len(m):
+                if not m[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < len(m) and m[j + 1]:
+                    j += 1
+                apart = ((i > 0 and present[i - 1] and not m[i - 1])
+                         or (j + 1 < len(m) and present[j + 1] and not m[j + 1]))
+                if apart and self.stations[j] - self.stations[i] < _MIN_GROUP_RUN_M:
+                    drop.update((k, t) for t in range(i, j + 1))
+                i = j + 1
+        return drop
 
     @property
     def enabled(self):

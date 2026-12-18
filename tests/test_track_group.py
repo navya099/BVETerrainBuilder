@@ -85,3 +85,16 @@ def test_yard_tracks_chain_by_neighbor_height():
 def test_side_profile_follows_track_heights():
     pts = side_profile((5.0,), half_width=4.0, slope=-0.03, heights=(-2.0,))
     assert [(round(d, 3), round(z, 4)) for d, z, _ in pts] == [(0, 0), (2.5, -0.925), (5.0, -2.0), (9.0, -2.12)]
+
+
+def test_short_grouped_run_of_diverging_siding_is_dropped():
+    """분기 근처에서 잠깐(100 m 미만)만 묶였다가 따로 노반으로 벌어지는 유치선은 처음부터 따로"""
+    main = _track(_straight(lambda s: 0.0))
+    # 500 m 에서 11 m 로 시작해 1 m 당 0.05 m 씩 벌어짐 → 520 m 에서 12 m 넘음 (묶임 50 m 미만)
+    siding = _track([p for p in _straight(lambda s: 11.0 + (s - 500) * 0.05) if p[0] >= 500])
+    g = TrackGroups([main, siding], track_width=8.0, gap=4.0)
+    assert not g.grouped(1, [500.0, 525.0, 600.0]).any()
+    assert g.offsets_at(500.0) == ((), ())
+    # 오래 붙어 있는 선로는 그대로 묶임
+    long = _track(_straight(lambda s: 5.0 if s <= 400 else 5.0 + (s - 400) * 0.06))
+    assert TrackGroups([main, long], track_width=8.0, gap=4.0).grouped(1, [100.0, 400.0]).all()
