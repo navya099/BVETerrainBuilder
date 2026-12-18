@@ -267,3 +267,16 @@ def test_single_bore_mirrors_by_partner_side(caplog):
     with caplog.at_level(logging.WARNING):
         b._variant(_portal(b, 1))
     assert "겹칩니다" in caplog.text
+
+
+def test_general_double_set():
+    s = PortalSpec.from_set("gen_d43").validate()
+    assert s.track_spacing == 4.3 and not s.single_bore and not s.portal_bevel
+    t = PortalTemplate.load(s.start_template)
+    assert len(t.parts) == 2  # 지형(grass) 메쉬 제거
+    assert all("grass" not in (p.texture or "") for p in t.parts)
+    assert t.hood_length == pytest.approx(10.0) and (t.x_left, t.x_right) == pytest.approx((-3.77, 8.07))
+    lining = LiningTemplate.load(s.lining_template)
+    lv = np.vstack([p.vertices[p.faces].reshape(-1, 3) for p in lining.parts])
+    # 두 선로 가운데(2.15)에 대칭인 안쪽 단면
+    assert (lv[:, 0].min() + lv[:, 0].max()) / 2 == pytest.approx(2.15, abs=0.01)

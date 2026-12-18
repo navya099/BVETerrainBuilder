@@ -69,6 +69,10 @@ TUNNEL_SETS = {
     "hsr_single": dict(label="고속철도 단선 (L/R)", dir=os.path.join(_TUNNEL_DIR, "hsr_single"),
                        portal="lining.csv", lining="lining.csv", bevel=True,
                        texture="../hsr_d5/Polished Concrete New.jpg", spacing=0.0, single_bore=True),
+    # 일반철도 복선 D=4.3: 갱문(10 m, 라이닝과 같은 단면) + 라이닝 블록. 원점 = 왼쪽 선로, 오른쪽 +4.3 m
+    "gen_d43": dict(label="일반철도 복선 D=4.3", dir=os.path.join(_TUNNEL_DIR, "gen_d43"),
+                    portal="portal.csv", lining="lining.csv", texture="../hsr_d5/Polished Concrete New.jpg",
+                    spacing=4.3),
 }
 
 
