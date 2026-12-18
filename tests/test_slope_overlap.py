@@ -80,3 +80,40 @@ def test_benched_slope_trimmed_section_becomes_flat():
     np.testing.assert_allclose(day[:, 2], 100.0)
     np.testing.assert_allclose(edge, np.asarray(main_r))
     np.testing.assert_allclose(out.points[:, 2], 100.0)  # 측구·소단 점도 모두 노반 높이
+
+
+def test_mutual_flat_trim_keeps_one_side():
+    # 중심간격 12 m: 자선 우측 사면과 병행선 좌측 사면이 서로의 트랙까지 닿음
+    # → 같은 높이 수평면 두 장이 겹치지 않도록 번호가 큰 트랙(1) 쪽은 폭 0
+    main_mesh, (main_l, main_r) = _track(0.0, 100.0)
+    side_mesh, (side_l, side_r) = _track(-12.0, 100.0)
+    fps = [track_footprint(main_mesh), track_footprint(side_mesh)]
+    right = _slope(main_r, -15.0, -8.0)
+    left = _slope(side_l, 15.0, -8.0)
+    (r_out, l_out), trimmed = trim_slopes_against_tracks([right, left], [0, 1], fps)
+    n = len(main_r)
+    assert trimmed == 2 * n
+    np.testing.assert_allclose(r_out.points[n:, 1], -8.0)  # 자선 사면은 병행선 가장자리까지 수평
+    np.testing.assert_allclose(l_out.points[n:], l_out.points[:n])  # 병행선 사면은 폭 0
+    assert len(l_out.cells[0].data) == 0
+
+
+def test_facing_fill_slopes_meet_in_valley():
+    from slope.slope_overlap import trim_slopes_against_slopes
+    # 중심간격 40 m (틈 32 m), 두 성토 사면이 20 m 씩 1:2 로 내려가 가운데에서 엇갈림
+    main_mesh, (main_l, main_r) = _track(0.0, 100.0)
+    side_mesh, (side_l, side_r) = _track(-40.0, 100.0)
+    right = slope_grid_mesh([[np.array(p), np.array(p) + [0, -20.0, -10.0]] for p in main_r])
+    left = slope_grid_mesh([[np.array(p), np.array(p) + [0, 20.0, -10.0]] for p in side_l])
+    (r_out, l_out), n_cut = trim_slopes_against_slopes([right, left], [0, 1])
+    n = len(main_r)
+    assert n_cut == 2 * n
+    _, r_day = slope_edge_and_daylight(r_out)
+    _, l_day = slope_edge_and_daylight(l_out)
+    np.testing.assert_allclose(r_day[:, 1], -20.0, atol=0.01)  # 가운데(y=-20)에서 만남
+    np.testing.assert_allclose(r_day[:, 2], 100.0 - 8.0, atol=0.01)
+    np.testing.assert_allclose(l_day, r_day, atol=0.01)
+    # 엇갈리지 않으면 그대로
+    far = slope_grid_mesh([[np.array(p), np.array(p) + [0, 5.0, -2.5]] for p in side_l])
+    (_, same), n_cut = trim_slopes_against_slopes([right, far], [0, 1])
+    assert same is far

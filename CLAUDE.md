@@ -50,7 +50,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
   - "복선-하선"/"복선-상선"은 rail_info에 상대선이 없는 구간만 가상 상대선을 만듦. 실제 상대선이 같은 쪽으로 벌어지는 구간은 상대선이 있는 것으로 봄(`_covered_by_rail_info`, 수도권 평택 분기에서 가상 선로가 짝을 가로채던 문제).
 - **노반 묶음** (`corridor/track_group.py`, PR #18): 옆 선로가 같은 높이(±2 m)이고 간격 ≤ 트랙 폭 + 4 m(`TRACK_GROUP_GAP_M`)이면 선로0 노반을 넓혀 공용 노반 하나로 만들고 사면은 바깥에만. 간격은 측점마다 선로0 법선과 옆 선로의 교점으로 잼(벌어지는 구간 대응). 묶음 밖 구간은 그 선로가 자기 노반·사면을 만듦.
 - **구조물 위치 판별** (`structure/placement.py`): xlsx 그대로 / xlsx 보정(기본) / 자동. 기준 기본값: 교량 성토고 10 m, 터널 절토고 20 m, 최대 이동 200 m. 결과는 `structure_adjust.xlsx` / `structure_auto.xlsx`로 내보냄.
-- 사면·지형: 사면끼리 겹치면 정리, DEM nodata는 보간, 표고 보정(+100 등)은 옵션.
+- 사면·지형: 사면끼리 겹치면 정리(옆 트랙까지 수평 연결은 서로 마주 보면 번호 작은 트랙만, 엇갈리는 사면·두 갱문 둘레 사면은 만나는 선에서 자름 `trim_slopes_against_slopes`), DEM nodata는 보간, 표고 보정(+100 등)은 옵션.
 
 ## 구조물 템플릿
 
@@ -85,4 +85,4 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 - 일반철도용 교량·터널 템플릿 (요청 시 제공받음).
 - OSM 건물 (사용자가 .osm/.pbf 제공 필요).
 - DXF 지형 (보류).
-- 벌어진 두 선로의 토공 사면끼리 겹침 정리, 단선 갱문 두 개의 갱구부 사면 겹침 정리, 측구-수로 연결 (README "보류 사항" 참고).
+- 측구-수로 연결 (README "보류 사항" 참고).

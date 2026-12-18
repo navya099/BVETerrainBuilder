@@ -17,7 +17,7 @@ from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
 from corridor.abutment_cone import cones_at_abutments
 from terrain.terrain_modifyer import TerrainModifier, snap_to_edges
-from slope.slope_overlap import track_footprint, trim_slopes_against_tracks
+from slope.slope_overlap import track_footprint, trim_slopes_against_slopes, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
 from terrain.terrain_builder import TerrainBuilder
 
@@ -117,8 +117,11 @@ class SegmentProcessor:
         # ── 2-1. 옆 트랙과 겹치는 사면 정리 (기존 TODO: 사면끼리 클리핑) ──
         if all_slope_lefts and len(track_meshes) > 1:
             footprints = [track_footprint(tm) for tm in track_meshes]
-            all_slope_lefts, _ = trim_slopes_against_tracks(all_slope_lefts, slope_owners, footprints)
-            all_slope_rights, _ = trim_slopes_against_tracks(all_slope_rights, slope_owners, footprints)
+            # 좌·우 사면을 한꺼번에: 마주 보는 두 트랙 사면(한쪽은 좌, 한쪽은 우)을 같이 봐야 함
+            both, _ = trim_slopes_against_tracks(all_slope_lefts + all_slope_rights, slope_owners * 2, footprints)
+            # 다른 트랙 사면과 엇갈리는 곳은 두 사면이 만나는 선에서 자름
+            both, _ = trim_slopes_against_slopes(both, slope_owners * 2)
+            all_slope_lefts, all_slope_rights = both[:len(all_slope_lefts)], both[len(all_slope_lefts):]
 
         # ── 2-2. 교대 주변 원추형 사면 (선로 토공 끝이 그 선로 교대 꼭대기 선에 닿는 곳) ──
         #       본선 + 교대를 따로 만드는 상대 선로(상·하선이 벌어진 교량)
@@ -158,14 +161,21 @@ class SegmentProcessor:
                 ground_fn = _terrain_sampler(terrain_mesh)
             portal_ground = _with_fallback(ground_fn, self.portal_items.get("ground_fn"))
             seg_box = shapely.box(*seg)
-            for portal in owned + near:
-                face, outer, poly = self.portal_builder.build_slopes(portal, portal_ground)
+            built = [(portal, *self.portal_builder.build_slopes(portal, portal_ground)) for portal in owned + near]
+            # 가까운 두 갱문(선로마다 놓은 단선 갱문 등)의 둘레 사면이 겹치면 만나는 선에서 자름
+            outers = [(k, outer) for k, (_, _, outer, _) in enumerate(built) if outer is not None]
+            if len(outers) > 1:
+                trimmed, _ = trim_slopes_against_slopes([m for _, m in outers], [k for k, _ in outers])
+                cut = {k: m for (k, _), m in zip(outers, trimmed)}
+            else:
+                cut = {}
+            for k, (portal, face, outer, poly) in enumerate(built):
                 if poly is not None and poly.intersects(seg_box):
                     portal_polygons.append(poly)
                     if outer is not None:
                         portal_edges.append(slope_edge_and_daylight(outer)[1])
                 if portal in owned:
-                    portal_slopes += [m for m in (face, outer) if m is not None]
+                    portal_slopes += [m for m in (face, cut.get(k, outer)) if m is not None]
                     portal_parts += self.portal_builder.build_hood(portal)
             portal_parts = self.portal_builder.merge(portal_parts) if portal_parts else []
             if owned or portal_polygons:
