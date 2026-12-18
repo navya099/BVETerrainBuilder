@@ -288,3 +288,12 @@ def test_joined_tunnel_ends_get_no_portal():
     assert joined_ends(tunnels) == [500.0]
     assert joined_ends([("A", 100.0, 500.0), ("B", 503.0, 900.0)]) == [500.0, 503.0]
     assert joined_ends([("A", 100.0, 500.0), ("B", 520.0, 900.0)]) == []
+
+
+def test_general_single_set_is_default_portal():
+    import config
+    s = PortalSpec.from_set("gen_single").validate()
+    assert s.single_bore and not s.portal_bevel and s.track_spacing == 0.0
+    assert s.start_template == os.path.normpath(config.DEFAULT_PORTAL_START_TEMPLATE)
+    assert s.lining_template == "" and s.texture == ""  # 라이닝은 갱문 단면을 늘림, 원본 텍스처
+    assert PortalSpec.from_set("gen_d43").single_set == "gen_single"

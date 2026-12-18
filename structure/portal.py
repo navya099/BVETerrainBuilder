@@ -76,7 +76,11 @@ TUNNEL_SETS = {
     # 일반철도 복선 D=4.3: 갱문(10 m, 라이닝과 같은 단면) + 라이닝 블록. 원점 = 왼쪽 선로, 오른쪽 +4.3 m
     "gen_d43": dict(label="일반철도 복선 D=4.3", dir=os.path.join(_TUNNEL_DIR, "gen_d43"),
                     portal="portal.csv", lining="lining.csv", texture="../hsr_d5/Polished Concrete New.jpg",
-                    spacing=4.3),
+                    spacing=4.3, single="gen_single"),
+    # 일반철도 단선: 저장소 기본 갱문(충남선 등에서 쓰던 portal_start.csv, 종점 = 반전). 라이닝은 갱문 단면을 늘려 만듦
+    # 원본 텍스처 유지. 상대 선로가 왼쪽이면 좌우 반전(R)
+    "gen_single": dict(label="일반철도 단선 (기본 갱문)", dir=_TUNNEL_DIR, portal="portal_start.csv", lining="",
+                       texture="", spacing=0.0, single_bore=True),
 }
 
 
@@ -111,7 +115,7 @@ class PortalSpec:
         t = TUNNEL_SETS[kind]
 
         def path(name):
-            return os.path.normpath(os.path.join(t["dir"], name))
+            return os.path.normpath(os.path.join(t["dir"], name)) if name else ""
         portal = path(t["portal"])
         kwargs = {k: v for k, v in kwargs.items() if k not in ("start_template", "end_template")}
         return cls(start_template=portal, end_template=portal, kind=kind, mirror_end=True,
@@ -475,7 +479,11 @@ class PortalBuilder:
         _name, s, e = piece[:3]
         if self.lining_template is not None:
             return place_blocks(self.lining_template, self.path, s, e, self.height, self._lining_transform(s, e))
-        return sweep(self.lining_section, self.path, s, e, self.height)
+        section = self.lining_section
+        if self.spec.single_bore and self.pairing is not None and self._lateral([(s + e) / 2])[0] < 0:
+            # 단선 터널 R: 갱문처럼 단면 좌우 반전 (선분 양 끝을 바꿔 면 방향 유지)
+            section = [replace(sp, segments=sp.segments[:, ::-1] * np.array([-1.0, 1.0])) for sp in section]
+        return sweep(section, self.path, s, e, self.height)
 
     # ── 복선 템플릿: 상대 선로 ──
     def _lateral(self, stations):
