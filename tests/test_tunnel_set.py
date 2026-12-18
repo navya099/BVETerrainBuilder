@@ -280,3 +280,11 @@ def test_general_double_set():
     lv = np.vstack([p.vertices[p.faces].reshape(-1, 3) for p in lining.parts])
     # 두 선로 가운데(2.15)에 대칭인 안쪽 단면
     assert (lv[:, 0].min() + lv[:, 0].max()) / 2 == pytest.approx(2.15, abs=0.01)
+
+
+def test_joined_tunnel_ends_get_no_portal():
+    from structure.portal import joined_ends
+    tunnels = [("A", 100.0, 500.0), ("B", 500.0, 900.0), ("C", 1500.0, 1800.0)]
+    assert joined_ends(tunnels) == [500.0]
+    assert joined_ends([("A", 100.0, 500.0), ("B", 503.0, 900.0)]) == [500.0, 503.0]
+    assert joined_ends([("A", 100.0, 500.0), ("B", 520.0, 900.0)]) == []

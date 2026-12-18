@@ -113,6 +113,18 @@ def test_virtual_track_skips_where_rail_info_has_the_track():
     assert [al.name for al in tracks] == ["선로2-1", "선로2-2"]
 
 
+def test_virtual_track_not_made_where_real_partner_diverges():
+    coords = _straight(13)
+    # 선로1이 0~100 m는 4.5 m, 그 뒤로 오른쪽으로 점점 벌어짐 (상·하선 분리)
+    lines = [f"{c[0]},1,{4.5 + max(0.0, c[0] - 100.0) * 0.2},{c[2]},100.0,1,1" for c in coords]
+    existing = RailInfoLoader().parse(lines)
+    assert virtual_track(coords, 4.5, +1, existing) == []
+    # 왼쪽으로 벌어지는 선로는 오른쪽 상대선이 아님
+    lines = [f"{c[0]},1,{4.5 - max(0.0, c[0] - 100.0) * 0.2},{c[2]},100.0,1,1" for c in coords]
+    tracks = virtual_track(coords, 4.5, +1, RailInfoLoader().parse(lines))
+    assert [(al.raildata[0].station, al.raildata[-1].station) for al in tracks] == [(100.0, 300.0)]
+
+
 def test_virtual_track_none_when_fully_covered():
     coords = _straight(5)
     existing = RailInfoLoader().parse([f"{c[0]},1,4.8,{c[2]},100.0,1,1" for c in coords])

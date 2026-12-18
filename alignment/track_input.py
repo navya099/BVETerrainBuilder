@@ -26,6 +26,9 @@ _LOCAL_ORIGIN_M = 1000.0
 # 운반용 레일 판별: 선로0에서 이 거리 안인데 높이가 이만큼 다른 점이 절반 이상
 _CARRIER_LATERAL_M = 60.0
 _CARRIER_DZ_M = 2.0
+# 가상 상대선: 실제 상대선이 같은 쪽으로 이만큼까지 벌어져도 상대선이 있는 것으로 봄
+_DIVERGE_LIMIT_M = 500.0
+_DIVERGE_ALONG_M = 20.0
 
 
 @dataclass(frozen=True)
@@ -169,6 +172,47 @@ def carrier_rail_candidates(lines, exclude=()):
     return out
 
 
+def _covered_by_rail_info(base, out_dir, target, existing, tol):
+    """가상 선로 위치마다 rail_info 상대선이 있는지
+
+    그 위치(±tol)에 선로가 있으면 덮인 측점이고, 그 선로가 같은 쪽으로 이어서 벌어지는
+    측점(상·하선이 갈라지는 구간)도 덮인 것으로 봅니다. 그래야 실제 상대선이 멀어질 때
+    가상 선로가 끼어들어 짝을 가로채지 않습니다.
+    """
+    n = len(base)
+    by_rail = defaultdict(list)
+    for al in existing:
+        for r in al.raildata:
+            by_rail[r.railindex].append((r.coord.x, r.coord.y))
+    if not by_rail:
+        return np.zeros(n, dtype=bool)
+    trees = {k: cKDTree(np.array(v)) for k, v in by_rail.items()}
+    owner = [None] * n
+    for k, tree in trees.items():
+        d, _ = tree.query(target)
+        for i in np.flatnonzero(d <= tol):
+            if owner[i] is None:
+                owner[i] = k
+
+    fwd = np.c_[-out_dir[:, 1], out_dir[:, 0]]  # 진행 방향(부호 무관)
+
+    def alongside(i, k):
+        """선로 k가 측점 i에서 바깥쪽(out_dir)으로 _DIVERGE_LIMIT_M 안에 나란히 있는지"""
+        pts = trees[k].data
+        rel = pts - base[i]
+        lat = rel @ out_dir[i]
+        along = np.abs(rel @ fwd[i])
+        return bool(np.any((along <= _DIVERGE_ALONG_M) & (lat > 0) & (lat <= _DIVERGE_LIMIT_M)))
+
+    for order in (range(1, n), range(n - 2, -1, -1)):
+        step = 1 if order.step > 0 else -1
+        for i in order:
+            k = owner[i - step]
+            if owner[i] is None and k is not None and alongside(i, k):
+                owner[i] = k
+    return np.array([o is not None for o in owner])
+
+
 def virtual_track(read_coords, distance, side, existing=(), rail_no=1, tol=1.5):
     """선로0에서 side(+1 오른쪽, -1 왼쪽) 방향으로 distance 떨어진 가상 선로
 
@@ -183,11 +227,7 @@ def virtual_track(read_coords, distance, side, existing=(), rail_no=1, tol=1.5):
     right = np.c_[t[:, 1], -t[:, 0]]
     target = pts[:, :2] + right * side * distance
 
-    others = [r.coord for al in existing for r in al.raildata]
-    covered = np.zeros(len(st), dtype=bool)
-    if others:
-        tree = cKDTree(np.array([(c.x, c.y) for c in others]))
-        covered = np.array([len(tree.query_ball_point(p, tol)) > 0 for p in target])
+    covered = _covered_by_rail_info(pts[:, :2], right * side, target, existing, tol)
 
     runs, cur = [], []
     for i in range(len(st)):

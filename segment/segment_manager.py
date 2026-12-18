@@ -26,7 +26,7 @@ class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
                  main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None,
-                 track_groups=None):
+                 track_groups=None, track_structure_lists=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -48,6 +48,8 @@ class SegmentProcessor:
         self.portal_items = portal_items or {}
         # 복선 노반 묶음 (corridor/track_group.TrackGroups): 본선에 묶인 선로는 자체 노반을 만들지 않음
         self.track_groups = track_groups
+        # 상대 선로별 (코리더 구조물, 트랙 없는 구간): 선로마다 단선 터널 갱문이 있는 선로
+        self.track_structure_lists = track_structure_lists or {}
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -96,8 +98,11 @@ class SegmentProcessor:
                     label = track_name if len(runs) == 1 else f"{track_name} #{run_no}"
                     track_coords = [(x, y, z) for (station, x, y, z) in run]
                     track_stations = [station for (station, x, y, z) in run]
-                    structures = self.main_structure_list if track_idx == 0 else self.structure_list
-                    no_track = self.main_track_structure_list if track_idx == 0 else self.structure_list
+                    if track_idx == 0:
+                        structures, no_track = self.main_structure_list, self.main_track_structure_list
+                    else:
+                        structures, no_track = self.track_structure_lists.get(
+                            track_idx, (self.structure_list, self.structure_list))
                     track_mesh, slope_lefts, slope_rights = self._build_slopes_for_track(
                         idx, label, track_stations, track_coords, terrain_mesh, structures, no_track,
                         groups=self.track_groups if track_idx == 0 else None)
@@ -166,7 +171,7 @@ class SegmentProcessor:
         if self.portal_builder is not None and lining:
             parts = [m for piece in lining for m in self.portal_builder.build_lining(piece)]
             portal_parts += [("Tunnel lining", p) for p in self.portal_builder.merge(parts)]
-            logging.info(f"Segment {idx} 터널 내부 {sum(e - s for _, s, e in lining):.0f} m")
+            logging.info(f"Segment {idx} 터널 내부 {sum(p[2] - p[1] for p in lining):.0f} m")
 
         # 지형 클리핑은 한 번 할 때마다 지형 전체를 다시 만들므로 원추형·갱구부 사면을 합쳐서 1회
         clip_polygons = [p for _, p in cones] + portal_polygons
