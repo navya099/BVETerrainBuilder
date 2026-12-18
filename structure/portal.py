@@ -108,6 +108,7 @@ class PortalSpec:
     single_bore: bool = False  # 단선 터널 세트: 상대 선로 쪽(거리 무관)에 따라 L/R 반전만, 넓힘 없음
     portal_bevel: bool = False  # 갱문 = 시점 템플릿(라이닝 블록)을 1:slope_ratio 경사면으로 자른 것
     single_set: str = ""        # 상·하선이 벌어진 터널에 선로마다 놓을 단선 세트 (TUNNEL_SETS 이름)
+    widen_crown_max: float = 0.0  # 확폭 터널 최대 천장 높이 (레일면 기준 안쪽 꼭대기, 0 = 제한 없음)
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -135,7 +136,7 @@ class PortalSpec:
         return bool(self.start_template and self.end_template)
 
     def validate(self):
-        for name in ("cover", "slope_ratio", "setback"):
+        for name in ("cover", "slope_ratio", "setback", "widen_crown_max"):
             v = getattr(self, name)
             if not math.isfinite(v) or v < 0 or (name == "slope_ratio" and v == 0):
                 raise ValueError(f"갱문 {name} 값이 올바르지 않습니다: {v}")
@@ -975,10 +976,30 @@ class TunnelEnvelope:
     복선 단면(본선 x = 0, 상대 선로 x = D)에서 x <= 0 은 가장 왼쪽 선로로, x >= D 는 가장 오른쪽 선로로 옮기고
     사이는 늘림 (다선 박스 WideLayout 과 같은 방식). runs: [(시작, 끝, 측점, 왼쪽, 오른쪽)]"""
 
-    def __init__(self, runs, breaks, spacing):
+    def __init__(self, runs, breaks, spacing, arch=None, crown_max=0.0):
         self.runs = runs
         self.breaks = sorted(breaks)
         self.spacing = float(spacing)
+        # arch = (스프링라인 높이, 스프링라인 바깥 반폭, 안쪽 꼭대기 높이): 있으면 아치를 폭 비율대로 키움
+        self.arch = arch
+        self.crown_max = float(crown_max)
+
+    def crown(self, width):
+        """포락 폭(가장 왼쪽 ~ 오른쪽 선로) → 확폭 안쪽 꼭대기 높이 (아치 정보가 없으면 None)"""
+        if self.arch is None:
+            return None
+        spring, half, top = self.arch
+        _, kv = self._scales(np.atleast_1d(width))
+        return float(spring + (top - spring) * kv[0])
+
+    def _scales(self, width):
+        """포락 폭 → (아치 가로 배율, 세로 배율): 스프링라인 바깥 폭 비율, 세로는 최대 천장 높이로 제한"""
+        spring, half, top = self.arch
+        k = np.maximum(1.0, (width + 2 * half - self.spacing) / (2 * half))
+        kv = k
+        if self.crown_max > 0 and top > spring:
+            kv = np.clip((self.crown_max - spring) / (top - spring), 1.0, k)
+        return k, kv
 
     def transform(self, s, e):
         mid = (s + e) / 2
@@ -993,8 +1014,32 @@ class TunnelEnvelope:
             x = local[:, 0]
             out = local.copy()
             out[:, 0] = np.where(x <= 0, x + l, np.where(x >= d, x + r - d, l + (r - l) * x / d))
+            if self.arch is not None:
+                # 스프링라인 위(아치)는 가운데를 기준으로 닮음꼴로 키움: 스프링라인 바깥 폭이 벽 위치와 맞음
+                spring, _, _ = self.arch
+                k, kv = self._scales(r - l)
+                up = local[:, 1] > spring
+                out[:, 0] = np.where(up, (l + r) / 2 + (x - d / 2) * k, out[:, 0])
+                out[:, 1] = np.where(up, spring + (local[:, 1] - spring) * kv, local[:, 1])
             return out, False
         return fn
+
+
+def _arch_profile(template, spacing):
+    """복선 라이닝 단면 → (스프링라인 높이, 스프링라인 바깥 반폭, 안쪽 꼭대기 높이)
+
+    스프링라인 = 레일면 위에서 단면 가운데(x = D/2)로부터 가장 먼 바깥 점의 높이 (벽이 아치로 바뀌는 곳)"""
+    v = np.vstack([p.vertices for p in template.parts])[:, :2]
+    c = spacing / 2
+    above = v[v[:, 1] > 0]
+    if len(above) == 0:
+        return None
+    i = int(np.argmax(np.abs(above[:, 0] - c)))
+    spring, half = float(above[i, 1]), float(abs(above[i, 0] - c))
+    mid = v[(np.abs(v[:, 0] - c) < 0.3) & (v[:, 1] > spring + 1.0), 1]
+    if len(mid) == 0:
+        return None
+    return spring, half, float(mid.min())
 
 
 def _state_runs(states, stations, min_len):
@@ -1020,14 +1065,14 @@ def _state_runs(states, stations, min_len):
     return [tuple(r) for r in merged]
 
 
-def _branch_bores(tunnels, path, tracks, pairing, spec, double_ext, single_ext, skip=()):
+def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, skip=()):
     """복선 터널 안의 같은 높이 분기 선로 → (TunnelEnvelope 또는 None, {선로: [(이름, 시작, 끝, 횡거 함수)]})
 
     분기 선로 단선 단면이 복선(또는 확폭) 단면과 겹치지 않는 곳은 그 선로에 단선 터널,
     겹치는 곳은 복선 라이닝을 가장 바깥 선로까지 넓힘 (겹치는 선로를 차례로 포락에 넣음)"""
     from corridor.track_group import lateral_offsets
     D = spec.track_spacing
-    xl_d, xr_d = double_ext
+    xl_d, xr_d = _x_extent(double_tpl)
     xl_s, xr_s = single_ext
     others = {}
     for k in range(1, len(tracks)):
@@ -1110,7 +1155,13 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_ext, single_ext, 
                 bores.setdefault(k, []).append((name, a, b, st, -lats[k]))
                 logging.info(f"터널 {name}: 분기 선로 {label(k)} 단선 터널 {a:.0f}~{b:.0f} "
                              f"(본선에서 {np.nanmin(np.abs(lats[k][(st >= a) & (st <= b)])):.1f} m 이상 떨어짐)")
-    envelope = TunnelEnvelope(runs, breaks, D) if runs or breaks else None
+    arch = _arch_profile(double_tpl, D) if runs else None
+    envelope = TunnelEnvelope(runs, breaks, D, arch, spec.widen_crown_max) if runs or breaks else None
+    if arch is not None:
+        for a, b, _, left, right in runs:
+            w = float(np.max(right - left))
+            logging.info(f"터널 확폭 {a:.0f}~{b:.0f}: 아치를 폭 비율대로 키움 (스프링라인 {arch[0]:.2f} m, "
+                         f"천장 {arch[2]:.2f} → 최대 {envelope.crown(w):.2f} m)")
     return envelope, bores
 
 
@@ -1159,7 +1210,7 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
         if single is None and single_spec is not None:
             single = _load_set(single_spec)
         s_ext = _x_extent(single[2] or single[0]) if single is not None else _x_extent(start)
-        envelope, bores = _branch_bores(main_tunnels, path, tracks, pairing, spec, _x_extent(lining or start),
+        envelope, bores = _branch_bores(main_tunnels, path, tracks, pairing, spec, lining or start,
                                         s_ext, skip=set(pairs))
         if envelope is not None:
             joined = sorted(set(joined) | set(envelope.breaks))
