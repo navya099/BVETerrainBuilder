@@ -9,6 +9,8 @@
 - 높이 차가 config.SLOPE_TRACK_LEVEL_TOL_M 보다 큰 선로(입체교차)는 묶지 않음. 간격·높이 차는 바로 안쪽에
   묶인 선로 기준(사슬)이라, 정거장 측선처럼 본선에서 멀어지며 조금씩 낮아지는 선로도 계속 묶임
 - 노반 면은 묶인 선로마다 그 선로 높이를 지남 (본선과 높이가 다른 측선)
+- 구내 측점 범위(yard_ranges) 안에서는 바로 안쪽 선로와 높이가 거의 같으면(config.YARD_LEVEL_TOL_M)
+  간격 config.YARD_GROUP_GAP_M 까지 묶음 (승강장이 낀 평탄한 정거장 구내를 노반 하나로)
 - 따로 노반을 가진 선로가 _MIN_GROUP_RUN_M 보다 짧게만 묶이는 구간은 묶지 않음 (갈라지는 유치선이
   분기 근처에서 잠깐 붙었다 떨어지며 노반 폭이 튀고 부채꼴 면이 생기던 문제)
 
@@ -154,13 +156,18 @@ class TrackGroups:
     - partner(측점들) → (트랙 번호, 횡거): 가장 가까운 옆 선로 (교량 형식 선택용, 묶임과 무관)
     """
 
-    def __init__(self, tracks, track_width, gap=None, level_tol=None):
+    def __init__(self, tracks, track_width, gap=None, level_tol=None, yard_ranges=()):
         gap = config.TRACK_GROUP_GAP_M if gap is None else gap
         level_tol = config.SLOPE_TRACK_LEVEL_TOL_M if level_tol is None else level_tol
         self.half_width = track_width / 2
         self.limit = track_width + gap
         main = _rails(tracks[0])
         self.stations = main[:, 0]
+        self.yard_ranges = tuple(yard_ranges or ())
+        self.in_yard = np.zeros(len(self.stations), dtype=bool)
+        for a, b in self.yard_ranges:
+            self.in_yard |= (self.stations >= a) & (self.stations <= b)
+        self.yard_limit = max(self.limit, config.YARD_GROUP_GAP_M)
         self.offsets = {}  # 트랙 번호 → 본선 측점별 횡거 (본선과 같은 높이만: 교량·터널 짝 찾기용)
         raw = {}           # 트랙 번호 → (횡거, 높이 차) 높이 제한 없음 (사슬 묶음 판정용)
         for k, track in enumerate(tracks[1:], start=1):
@@ -182,6 +189,9 @@ class TrackGroups:
         if grouped:
             logging.info(f"복선 노반 묶음: 본선과 같은 노반으로 묶이는 선로 {grouped}개 "
                          f"(선로 간격 {self.limit:g} m 이하)")
+        if self.yard_ranges:
+            logging.info(f"구내 노반 묶음: 측점 {', '.join(f'{a:g}~{b:g}' for a, b in self.yard_ranges)} "
+                         f"(높이 차 {config.YARD_LEVEL_TOL_M:g} m 이하 선로는 간격 {self.yard_limit:g} m 까지)")
 
     def _chain(self, drop):
         """측점마다 안쪽부터 사슬로 묶음 → (측점별 (왼쪽, 오른쪽) [(거리, 트랙, 높이)], 트랙별 마스크)
@@ -197,7 +207,8 @@ class TrackGroups:
                               if np.isfinite(lat[i]) and sign * lat[i] > 0 and (k, i) not in drop)
                 chosen, prev, prev_z = [], 0.0, 0.0
                 for d, k, z in cand:
-                    if d - prev > self.limit:
+                    flat = self.in_yard[i] and abs(z - prev_z) <= config.YARD_LEVEL_TOL_M
+                    if d - prev > (self.yard_limit if flat else self.limit):
                         break
                     if abs(z - prev_z) > self._level_tol:
                         continue  # 입체교차 등: 묶지 않고 건너뜀 (더 바깥 선로는 계속 봄)

@@ -6,7 +6,7 @@ import queue
 import logging
 
 from alignment.calculoatr import AlignmentCalculator
-from alignment.track_input import GeoReference, parse_exclude
+from alignment.track_input import GeoReference, parse_exclude, parse_ranges
 from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
@@ -68,6 +68,12 @@ class MainGUI:
         ttk.Label(frame, text="제외 선로 번호").grid(row=3, column=0, sticky="w")
         ttk.Entry(frame, textvariable=self.exclude_rails).grid(row=3, column=1, sticky="ew", padx=5)
         ttk.Label(frame, text="예: 110,200,201", foreground="gray").grid(row=3, column=2, sticky="w")
+
+        # 정거장 구내: 승강장이 끼어 선로 간격이 벌어져도 같은 높이 선로는 노반 하나로 (비우면 끔)
+        self.yard_ranges = tk.StringVar()
+        ttk.Label(frame, text="구내 노반 묶음 측점").grid(row=4, column=0, sticky="w")
+        ttk.Entry(frame, textvariable=self.yard_ranges).grid(row=4, column=1, sticky="ew", padx=5)
+        ttk.Label(frame, text="예: 0-1500, 23000-23800 (비우면 끔)", foreground="gray").grid(row=4, column=2, sticky="w")
 
         frame.columnconfigure(1, weight=1)
 
@@ -499,6 +505,10 @@ class MainGUI:
             exclude_rails = parse_exclude(self.exclude_rails.get())
         except ValueError as err:
             raise ValueError(f"제외 선로 번호는 쉼표로 구분한 1 이상의 정수로 입력해주세요. (예: 110,200) {err}")
+        try:
+            yard_ranges = parse_ranges(self.yard_ranges.get())
+        except ValueError as err:
+            raise ValueError(f"구내 노반 묶음 측점은 '시작-끝'을 쉼표로 구분해 입력해주세요. (예: 0-1500) {err}")
 
         try:
             segs = [int(s.strip()) for s in self.seg_input.get().split(",") if s.strip()]
@@ -518,6 +528,7 @@ class MainGUI:
             'placement': self.placement,  # 구조물 시/종점 위치 판별
             'georef': self.georef,  # 로컬 좌표 → EPSG:5186 (None이면 변환 안 함)
             'exclude_rails': exclude_rails,  # 노반을 만들지 않을 선로 번호
+            'yard_ranges': yard_ranges,  # 구내 노반 묶음 측점 범위 (빈 리스트면 끔)
             'track_type': self.track_type,  # 선로 타입 구분(단선,복선-하선,복선-상선)
             'track_distance': self.track_distance,  # 선로중심간격
             'elevation_offset': self.elevation_offset  # 지형 표고 보정

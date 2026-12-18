@@ -98,3 +98,26 @@ def test_short_grouped_run_of_diverging_siding_is_dropped():
     # 오래 붙어 있는 선로는 그대로 묶임
     long = _track(_straight(lambda s: 5.0 if s <= 400 else 5.0 + (s - 400) * 0.06))
     assert TrackGroups([main, long], track_width=8.0, gap=4.0).grouped(1, [100.0, 400.0]).all()
+
+
+def test_yard_ranges_group_tracks_across_platform():
+    """구내 측점 범위 안: 승강장이 끼어 13 m·20 m 벌어진 같은 높이 선로도 노반 하나. 범위 밖·높이 다르면 따로"""
+    main = _track(_straight(lambda s: 0.0))
+    a = _track(_straight(lambda s: 13.0))                      # 승강장 건너 13 m
+    b = _track(_straight(lambda s: 33.0))                      # 다시 20 m
+    low = _track(_straight(lambda s: -14.0, z=99.5))           # 높이 0.5 m 다름
+    g = TrackGroups([main, a, b, low], track_width=8.0, gap=4.0, yard_ranges=[(200.0, 600.0)])
+    assert g.offsets_at(400.0) == ((), (pytest.approx(13.0), pytest.approx(33.0)))
+    assert g.offsets_at(800.0) == ((), ())
+    assert g.grouped(1, [400.0, 800.0]).tolist() == [True, False]
+    assert not g.grouped(3, [400.0]).any()
+    assert TrackGroups([main, a, b], track_width=8.0, gap=4.0).offsets_at(400.0) == ((), ())
+
+
+def test_parse_ranges():
+    from alignment.track_input import parse_ranges
+    assert parse_ranges("23000~23800, 0-1500") == [(0.0, 1500.0), (23000.0, 23800.0)]
+    assert parse_ranges("") == []
+    for bad in ("100", "500-100", "a-b"):
+        with pytest.raises(ValueError):
+            parse_ranges(bad)
