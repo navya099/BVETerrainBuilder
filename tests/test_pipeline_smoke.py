@@ -329,3 +329,45 @@ def test_double_to_single_bore_joint_gets_transition_wall(pipeline_workspace, ca
     assert len(walls) == 1
     front, back = map(float, re.search(r"앞 단면 ([\d.]+) m², 뒤 단면 ([\d.]+) m²", walls[0]).groups())
     assert front > 80 and back > 2 * 40  # 복선(넓힘) 단면, 단선 두 개
+
+
+def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
+    """터널(3000~3200) 양 끝에 맞붙은 U형 구조물: 갱문 대신 전면 벽, 코리더는 U형 구간(사면·노반 없음)"""
+    import re
+
+    import pandas as pd
+
+    from structure.portal import PortalSpec
+    from structure.utype import UTypeSpec
+    ws = pipeline_workspace
+    with pd.ExcelWriter(ws["struct"]) as writer:
+        pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
+        pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
+        pd.DataFrame([["U1", 2850, 3000, 150, None], ["U2", 3200, 3330, 130, 0]]).to_excel(
+            writer, sheet_name="U형", header=False, index=False)
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
+                        'utype': UTypeSpec(wall_thickness=0.5, protrusion=1.5)})
+    msgs = [r.message for r in caplog.records]
+    assert any("U형 구조물과 맞붙은 터널 끝 2곳" in m for m in msgs)
+    assert any("갱문: 터널 1개, 갱문 0개" in m for m in msgs)
+    assert any("U형 구조물: 2개" in m for m in msgs)
+    assert sum(m.startswith("U형 구조물 전면 벽") for m in msgs) == 2
+    assert any(re.search(r"\[자선\] 코리더 구간: .*토공 \d+~2850, U형 2850~3000, 터널 3000~", m) for m in msgs)
+    assert any(re.search(r"\[자선\] 코리더 구간: .*터널 \d+~3200, U형 3200~3330, 토공 3330~", m) for m in msgs)
+    built = sum(float(m.group(1)) for x in msgs for m in [re.search(r"Segment \d+ U형 구조물 (\d+) m", x)] if m)
+    assert built == pytest.approx(280)
+    text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
+    assert "U-type" in text and "Tunnel lining" in text and "Tunnel portal" not in text
+
+    # 끄면 U형 없이 갱문
+    caplog.clear()
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
+                        'utype': UTypeSpec(enabled=False)})
+    msgs = [r.message for r in caplog.records]
+    assert any("갱문: 터널 1개, 갱문 2개" in m for m in msgs)
+    assert not any("U형 2850" in m for m in msgs)

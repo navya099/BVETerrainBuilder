@@ -18,13 +18,14 @@ from structure.bridge import BridgeSpec, create_bridge_builder
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
 from structure.structure_io import StructureWriter
+from structure.utype import JOIN_TOL_M, UTypeSpec, create_utype_builder, tunnel_joins
 from util.util import is_bridge_tunnel
 
 
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None, placement=None,
-                 yard_ranges=()):
+                 yard_ranges=(), utype=None):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
@@ -48,6 +49,9 @@ class MainProcessor:
         self.portal_owners = {}
         self.lining_owners = {}
         self._portal_cache = {}
+        self.utype = utype or UTypeSpec()
+        self.utype_builder = None
+        self.utype_owners = {}
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
         logging.debug("MainProcessor 실행 시작")
@@ -65,6 +69,7 @@ class MainProcessor:
         logging.info(f"토공 표준횡단: {self.section.describe()}")
         logging.info(f"교량: {self.bridge.describe()}")
         logging.info(f"갱문: {self.portal.describe()}")
+        logging.info(self.utype.describe())
         logging.info(self.placement.describe())
 
         if selected_segments:
@@ -87,6 +92,7 @@ class MainProcessor:
             self.track_groups = TrackGroups(self.tracks, self.track_width, yard_ranges=self.yard_ranges) if len(self.tracks) > 1 else None
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
+            self._prepare_utypes(main_al, segments)
             # 메인 파이프 실행
             for idx, seg in enumerate(segments, start=1):
                 if selected_segments and idx not in selected_segments:
@@ -174,7 +180,9 @@ class MainProcessor:
         """본선 터널 갱문 배치를 만들고 세그먼트에 배분, 템플릿 텍스처 복사"""
         self.portal_builder = create_portal_builder(self.portal, main_al, self.structure_list, self.section,
                                                     formation_half_width=self.track_width / 2,
-                                                    tracks=self.tracks, groups=self.track_groups)
+                                                    tracks=self.tracks, groups=self.track_groups,
+                                                    joined_extra=tunnel_joins(self.structure_list)
+                                                    if self.utype.enabled else ())
         self._portal_cache = {}
         self.portal_owners, self.lining_owners = {}, {}
         if self.portal_builder is None:
@@ -182,6 +190,47 @@ class MainProcessor:
         self.portal_owners = self.portal_builder.assign_segments(segments, self.xyz_list)
         self.lining_owners = self.portal_builder.assign_lining(segments, self.xyz_list)
         _copy_textures(self.portal_builder.texture_files(), "갱문")
+
+    def _prepare_utypes(self, main_al, segments):
+        """U형 구조물(구조물표 `U형` 시트): 선로별 배치를 만들고 조각을 세그먼트에 배분"""
+        rail_index = {0: 0}
+        for i, al in enumerate(self.tracks[1:], start=1):
+            no = next((r.railindex for r in al.raildata if r), None)
+            if no is not None:
+                rail_index.setdefault(int(no), i)
+        self.utype_builder = create_utype_builder(self.utype, self.portal, main_al, self.structure_list,
+                                                  tracks=self.tracks, groups=self.track_groups,
+                                                  ground_fn=self._ground_at, rail_index=rail_index,
+                                                  lining_near=self._lining_near)
+        self.utype_owners = {}
+        if self.utype_builder is None:
+            return
+        self.utype_owners = self.utype_builder.assign_segments(segments, self.xyz_list)
+        _copy_textures(self.utype_builder.textures, "U형 구조물")
+
+    def _lining_near(self, station, length=2.0):
+        """측점에서 끝나거나 시작하는 터널 라이닝 (끝 length m 만): U형 구조물 전면 벽 단면용"""
+        pb = self.portal_builder
+        if pb is None:
+            return []
+        parts = []
+        for piece in pb.lining:
+            name, s, e = piece[:3]
+            if abs(e - station) <= JOIN_TOL_M:
+                cut = (name, max(s, e - length), e)
+            elif abs(s - station) <= JOIN_TOL_M:
+                cut = (name, s, min(e, s + length))
+            else:
+                continue
+            parts += pb.build_lining(cut + tuple(piece[3:]))
+        return parts
+
+    def _with_utype(self, structure_list, track=0):
+        """코리더용 구조물 목록에 그 선로의 U형 구간 추가 (본선 U형은 모든 선로에, 다른 선로 U형은 그 선로만)"""
+        out = {k: v for k, v in structure_list.items() if k != "utype"}  # 구조물표 원본(선로 번호 포함)은 빼고
+        if self.utype_builder is not None:
+            out["utype"] = [(p.name, p.start, p.end) for p in self.utype_builder.plans if p.track in (0, track)]
+        return out
 
     def _portal_items(self, idx, seg):
         """세그먼트에 넣을 갱문: 소유(갱문·사면 저장)와 근처(지형 클리핑만) 갱문 목록, 터널 내부 조각"""
@@ -226,13 +275,16 @@ class MainProcessor:
         if self.bridge_builder is not None:
             for t in self.bridge_builder.partner_tracks:
                 out.setdefault(t, (base, sl))
-        return out
+        if self.utype_builder is not None:
+            for t in {p.track for p in self.utype_builder.plans} - {0}:
+                out.setdefault(t, (base, sl))
+        return {t: (self._with_utype(c, t), self._with_utype(r, t)) for t, (c, r) in out.items()}
 
     def _process_segment(self, idx, seg, is_visible=False, on_visualize=None):
         processor = SegmentProcessor(
             dem_processor=self.dem_processor,
             xyz_list=self.xyz_list,
-            structure_list=self.structure_list,
+            structure_list=self._with_utype(self.structure_list),
             tracks=self.tracks,
             read_coords=self.read_coords,
             track_width=self.track_width,
@@ -242,12 +294,14 @@ class MainProcessor:
             elevation_offset=self.elevation_offset,
             bridge_builder=self.bridge_builder,
             bridge_pieces=self.bridge_owners.get(idx, []),
-            main_structure_list=self._main_structures(),
-            main_track_structure_list=self._main_track_structures(),
+            main_structure_list=self._with_utype(self._main_structures()),
+            main_track_structure_list=self._with_utype(self._main_track_structures()),
             portal_builder=self.portal_builder,
             portal_items=self._portal_items(idx, seg),
             track_groups=self.track_groups,
             track_structure_lists=self._track_structure_lists(),
+            utype_builder=self.utype_builder,
+            utype_pieces=self.utype_owners.get(idx, []),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
 

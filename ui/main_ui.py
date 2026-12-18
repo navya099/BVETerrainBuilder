@@ -13,6 +13,7 @@ from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
 from structure.placement import MODES as PLACEMENT_MODES, PlacementSpec
 from structure.portal import PortalSpec
+from structure.utype import UTypeSpec
 import config
 from file_manager.file_controller import FileController
 from log.tklogging import TkinterLogHandler
@@ -27,6 +28,8 @@ class MainGUI:
                                  if os.path.isfile(config.DEFAULT_BRIDGE_TEMPLATE) else "")
         # 터널 갱문: 저장소에 포함된 시점/종점 템플릿 (옵션 창에서 끄면 생성 안 함)
         self.portal = self._default_portal()
+        # U형 구조물: 구조물표 `U형` 시트 구간 (단면 = 터널 형식의 하부 헌치부 + 코드로 만든 벽체)
+        self.utype = UTypeSpec()
         # 구조물 위치: xlsx 그대로 / xlsx 보정(기본) / 자동 판별
         self.placement = PlacementSpec()
         # 로컬 좌표 노선의 시점 좌표·방위각 (None = 좌표 파일이 이미 EPSG:5186)
@@ -149,6 +152,8 @@ class MainGUI:
         bridge_frame.pack(fill="x", pady=(8, 0))
         portal_frame = ttk.LabelFrame(left_col, text="터널 갱문", padding=8)
         portal_frame.pack(fill="x", pady=4)
+        utype_frame = ttk.LabelFrame(left_col, text="U형 구조물 (구조물표 'U형' 시트)", padding=8)
+        utype_frame.pack(fill="x", pady=4)
         placement_frame = ttk.LabelFrame(right_col, text="구조물 위치 (교량·터널 시/종점)", padding=8)
         placement_frame.pack(fill="x", pady=(8, 0))
         geo_frame = ttk.LabelFrame(right_col, text="좌표 기준점 (로컬 좌표 노선)", padding=8)
@@ -247,6 +252,16 @@ class MainGUI:
         combo_tunnel.grid(row=tunnel_row, column=1, sticky="e", padx=(8, 0), pady=2)
         option_win.combo_tunnel = combo_tunnel
 
+        # ── U형 구조물 ──
+        utype_var = tk.BooleanVar(value=self.utype.enabled)
+        option_win.utype_var = utype_var
+        ttk.Checkbutton(utype_frame, text="U형 구조물 생성", variable=utype_var).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        add_entry(utype_frame, "utype_wall", "벽체 두께 (m)", self.utype.wall_thickness)
+        add_entry(utype_frame, "utype_protrusion", "지상 돌출 높이 (m)", self.utype.protrusion)
+        ttk.Label(utype_frame, text="  단면: 터널 형식의 하부 헌치부 + 연직 벽\n  시트 열: 이름, 시점, 종점, 연장, 선로 번호",
+                  foreground="gray").grid(row=3, column=0, columnspan=2, sticky="w")
+
         # ── 구조물 위치 ──
         ttk.Label(placement_frame, text="판별 방식").grid(row=0, column=0, sticky="w", pady=2)
         mode_keys = list(PLACEMENT_MODES)
@@ -343,6 +358,13 @@ class MainGUI:
                 return
 
             try:
+                utype = UTypeSpec(enabled=utype_var.get(), wall_thickness=values["utype_wall"],
+                                  protrusion=values["utype_protrusion"]).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
+                return
+
+            try:
                 placement = PlacementSpec(mode=mode_keys[combo_placement.current()],
                                           bridge_fill=values["placement_bridge_fill"],
                                           tunnel_cut=values["placement_tunnel_cut"],
@@ -365,12 +387,13 @@ class MainGUI:
             self.georef = georef
             self.placement = placement
             self.portal = portal
+            self.utype = utype
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
-                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}, "
+                f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}, {self.utype.describe()}, "
                 f"{self.placement.describe()}, "
                 f"{self.georef.describe() if self.georef else '좌표 기준점: 사용 안 함'}"
             )
@@ -545,6 +568,7 @@ class MainGUI:
             'section': self.section,  # 토공 표준횡단
             'bridge': self.bridge,  # 교량
             'portal': self.portal,  # 터널 갱문
+            'utype': self.utype,  # U형 구조물
             'placement': self.placement,  # 구조물 시/종점 위치 판별
             'georef': self.georef,  # 로컬 좌표 → EPSG:5186 (None이면 변환 안 함)
             'exclude_rails': exclude_rails,  # 노반을 만들지 않을 선로 번호

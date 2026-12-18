@@ -489,42 +489,13 @@ class PortalBuilder:
     # ── 복선 템플릿: 상대 선로 ──
     def _lateral(self, stations):
         """측점별 상대 선로 횡거 (오른쪽 +). 상대 선로가 없거나 노반 묶음 밖이면 nan"""
-        if self.pairing is None:
-            return np.full(len(np.atleast_1d(stations)), np.nan)
-        _, lat = self.pairing.at(stations)
-        near = np.isfinite(lat) & ((np.abs(lat) <= self.pairing.group_limit) | self.spec.single_bore)
-        smooth = self.pairing.spacing(stations)
-        return np.where(near, smooth, np.nan)
+        return paired_lateral(self.pairing, self.spec, stations)
 
     def _travel_fn(self, lat):
-        """진행 방향 기준 x 변환 (상대 선로가 왼쪽이면 반전, 간격 D 와 다르면 상대 선로 쪽 이동), 반전 여부"""
-        D = self.spec.track_spacing
-        lat = np.asarray(lat, dtype=np.float64)
-        sign = np.where(np.nan_to_num(lat, nan=1.0) < 0, -1.0, 1.0)
-
-        def fn(x):
-            x = np.asarray(x, dtype=np.float64) * sign
-            shift = np.where(np.isfinite(lat) & (not self.spec.single_bore), np.abs(lat) - D, 0.0)
-            return np.where(x * sign > D / 2, x + sign * shift, x)
-        return fn, bool(np.all(sign < 0))
+        return travel_fn(self.spec, lat)
 
     def _lining_transform(self, s, e):
-        if self.pairing is None:
-            return None
-        mid = self._lateral([(s + e) / 2])[0]
-        if not np.isfinite(mid):
-            return None
-        mirror = mid < 0
-
-        def transform(local, stations):
-            lat = self._lateral(stations)
-            lat = np.where(np.isfinite(lat), lat, mid)  # 조각 안 측점은 같은 쪽으로
-            lat = np.where(np.sign(lat) == np.sign(mid), lat, mid)
-            fn, _ = self._travel_fn(lat)
-            out = local.copy()
-            out[:, 0] = fn(local[:, 0])
-            return out, mirror
-        return transform
+        return paired_transform(self.pairing, self.spec, s, e)
 
     def _variant(self, portal):
         """갱문별 (템플릿, 노반 끝 횡거 {-1: 왼쪽, 1: 오른쪽}) — 갱문 기준 좌표(터널 쪽 방향)"""
@@ -716,6 +687,51 @@ def _load_set(spec):
             lining = lining.retextured(name, k)
             lining.source_dir = start.source_dir
     return start, end, lining
+
+
+def paired_lateral(pairing, spec, stations):
+    """측점별 상대 선로 횡거 (오른쪽 +). 상대 선로가 없거나 노반 묶음 밖이면 nan (단선 세트는 거리 무관)"""
+    if pairing is None:
+        return np.full(len(np.atleast_1d(stations)), np.nan)
+    _, lat = pairing.at(stations)
+    near = np.isfinite(lat) & ((np.abs(lat) <= pairing.group_limit) | spec.single_bore)
+    smooth = pairing.spacing(stations)
+    return np.where(near, smooth, np.nan)
+
+
+def travel_fn(spec, lat):
+    """진행 방향 기준 x 변환 (상대 선로가 왼쪽이면 반전, 간격 D 와 다르면 상대 선로 쪽 이동), 반전 여부"""
+    D = spec.track_spacing
+    lat = np.asarray(lat, dtype=np.float64)
+    sign = np.where(np.nan_to_num(lat, nan=1.0) < 0, -1.0, 1.0)
+
+    def fn(x):
+        x = np.asarray(x, dtype=np.float64) * sign
+        shift = np.where(np.isfinite(lat) & (not spec.single_bore), np.abs(lat) - D, 0.0)
+        return np.where(x * sign > D / 2, x + sign * shift, x)
+    return fn, bool(np.all(sign < 0))
+
+
+def paired_transform(pairing, spec, s, e):
+    """측점 s~e 조각의 템플릿 국소좌표 변환 transform(local (n,3), stations (n,)) → (local, 면 뒤집기)
+
+    상대 선로가 없으면 None (템플릿 그대로)"""
+    if pairing is None:
+        return None
+    mid = paired_lateral(pairing, spec, [(s + e) / 2])[0]
+    if not np.isfinite(mid):
+        return None
+    mirror = mid < 0
+
+    def transform(local, stations):
+        lat = paired_lateral(pairing, spec, stations)
+        lat = np.where(np.isfinite(lat), lat, mid)  # 조각 안 측점은 같은 쪽으로
+        lat = np.where(np.sign(lat) == np.sign(mid), lat, mid)
+        fn, _ = travel_fn(spec, lat)
+        out = local.copy()
+        out[:, 0] = fn(local[:, 0])
+        return out, mirror
+    return transform
 
 
 def _reverse_pairing(pairing, main_path):
@@ -922,11 +938,12 @@ class PortalGroup:
 
 
 def create_portal_builder(spec, alignment, structure_list, section, formation_half_width=4.0,
-                          tracks=None, groups=None):
+                          tracks=None, groups=None, joined_extra=()):
     """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)
 
     복선 터널 세트(spec.track_spacing > 0)는 tracks·groups 로 상대 선로를 찾아 반전·넓힘.
-    상·하선이 벌어진 터널은 단선 세트(spec.single_set, 단선 세트·기본 템플릿이면 자신)로 선로마다 놓음 → PortalGroup"""
+    상·하선이 벌어진 터널은 단선 세트(spec.single_set, 단선 세트·기본 템플릿이면 자신)로 선로마다 놓음 → PortalGroup
+    joined_extra: 갱문을 만들지 않을 터널 끝 측점 (U형 구조물과 맞붙은 곳)"""
     if spec is None or not spec.enabled or not structure_list.get("tunnel"):
         return None
     spec.validate()
@@ -946,9 +963,13 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
         single_spec = PortalSpec.from_set(spec.single_set, cover=spec.cover, setback=spec.setback,
                                           slope_ratio=spec.slope_ratio, lining=spec.lining).validate()
     joined = joined_ends(structure_list["tunnel"])
+    if joined_extra:
+        logging.info(f"갱문: U형 구조물과 맞붙은 터널 끝 {len(joined_extra)}곳은 갱문 없이 이어짐 "
+                     f"({', '.join(f'{j:.0f}' for j in joined_extra)})")
     if joined:
         logging.info(f"갱문: 다른 터널과 맞붙은 터널 끝 {len(joined)}곳은 갱문 없이 이어짐 "
                      f"({', '.join(f'{j:.0f}' for j in joined)})")
+    joined = sorted(set(joined) | {float(j) for j in joined_extra})
     main_tunnels, pairs = list(structure_list["tunnel"]), {}
     single = None
     if single_spec is not None and pairing is not None:
