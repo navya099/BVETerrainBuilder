@@ -41,6 +41,9 @@ _MIN_SWITCH_M = 20.0  # 복선 ↔ 단선 단면 자동 전환: 이보다 짧은
 _WIDE_GAP_M = 25.0    # 다선 박스: 본선에서 이 간격 이하로 이어지는 같은 높이(±2 m) 선로를 박스 안 선로로 봄
 _WIDE_MIN_TRACKS = 3  # 박스 안 선로가 이 개수 이상인 측점이 있으면 다선(외곽 포락) 박스
 _WIDE_PILLAR_GAP_M = 4.0  # 다선 박스 기둥: 이웃 선로 간격이 이 이상이면 가운데에 기둥 열
+_WIDE_STEP_M = 1.5    # 다선 박스: 이웃 측점 사이 폭이 이보다 크게 바뀌면(선로 시작·끝) 직각 끝벽으로 꺾음
+_WIDE_STEP_EPS = 0.01  # 끝벽 두께 방향 측점 간격
+_BEAM_JOIN_M = 1.0    # 다선 박스 천장 보: 이웃 기둥 횡거 차가 이 안이면 같은 열로 이음
 _PARTNER_MAX_M = 30.0  # 단선 구간 상대 선로 U형·박스 자동 생성: 시작 측점에서 본선과 이 거리 안 (높이 차 ±2 m)
 
 
@@ -262,6 +265,7 @@ class _Plan:
     ceiling: float = float("nan")  # 개착 박스 내공 높이 (레일면 기준)
     group: int = -1            # 같은 구조물표 행에서 나뉜 계획 (복선 ↔ 단선 자동 전환), -1 = 나뉘지 않음
     members: np.ndarray = None  # 다선 박스: (n, m) 측점별 박스 안 선로 횡거 (본선 기준 오른쪽 +, nan = 없음)
+    layout: object = None      # 다선 박스 WideLayout
 
 
 class UTypeBuilder:
@@ -295,6 +299,7 @@ class UTypeBuilder:
             plan.group = group
             if isinstance(mode, WideLayout):
                 plan.members = mode.members_at(plan.stations)
+                plan.layout = mode
             self.plans.append(plan)
         self.pieces = [piece + (i,) for i, p in enumerate(self.plans)
                        for piece in lining_pieces(p.name, p.start, p.end)]
@@ -495,9 +500,16 @@ class UTypeBuilder:
         _, s, e, i = piece
         plan = self.plans[i]
         sec = plan.section
-        parts = sweep(sec.parts, plan.path, s, e, self.height, transform=plan.transform)
-        st = plan.stations[(plan.stations > s + 1e-6) & (plan.stations < e - 1e-6)]
-        st = np.r_[s, st, e]
+        if plan.layout is not None:
+            # 다선 박스: 폭이 꺾이는 측점(직각 끝벽)을 그대로 쓰도록 측점을 맞춤
+            st = plan.layout.stations_in(s, e)
+            parts = [sweep_segments(np.broadcast_to(sp.segments, (len(st),) + sp.segments.shape), st, plan.path,
+                                    self.height, sp.texture, sp.color, sp.uv_per_m, plan.transform)
+                     for sp in sec.parts]
+        else:
+            parts = sweep(sec.parts, plan.path, s, e, self.height, transform=plan.transform)
+            st = plan.stations[(plan.stations > s + 1e-6) & (plan.stations < e - 1e-6)]
+            st = np.r_[s, st, e]
         tl = np.interp(st, plan.stations, plan.tops[:, 0])
         tr = np.interp(st, plan.stations, plan.tops[:, 1])
         fl = np.interp(st, plan.stations, plan.feet[:, 0])
@@ -539,7 +551,7 @@ class UTypeBuilder:
             return (xl + xr) / 2
 
         bottom, top = sec.bottom, plan.ceiling
-        y_top = top if wide else top - _BEAM_M  # 다선 박스는 천장 보 없이 천장까지
+        y_top = top - _BEAM_M
         out = []
         k0 = int(np.ceil((s - plan.start) / spec.pillar_spacing - 0.5))
         cs = plan.start + spec.pillar_spacing * (np.arange(k0, k0 + int((e - s) / spec.pillar_spacing) + 2) + 0.5)
@@ -570,6 +582,9 @@ class UTypeBuilder:
             out.append(MeshPart(np.array(verts), np.array(faces), np.ones(len(faces), dtype=bool), uv,
                                 sec.color, sec.texture))
         if wide:
+            beams = self._wide_beams(plan, cs)
+            if beams is not None:
+                out.append(beams)
             return out
         # 천장 보: 기둥 위를 따라 이어짐 (아래 면 + 양 옆 면)
         st = plan.stations[(plan.stations > s + 1e-6) & (plan.stations < e - 1e-6)]
@@ -580,6 +595,36 @@ class UTypeBuilder:
                                    ((m + half, y0), (m + half, y1))]) for m in c])
         out.append(sweep_segments(segs, st, plan.path, self.height, sec.texture, sec.color, sec.uv_per_m))
         return out
+
+    def _wide_beams(self, plan, cs):
+        """다선 박스 천장 보: 기둥 c 에서 다음 기둥(c + 간격)까지, 같은 열(횡거 차 _BEAM_JOIN_M 안)끼리 이음"""
+        spec, sec = self.spec, plan.section
+        half = spec.pillar_width / 2
+        y0, y1 = plan.ceiling - _BEAM_M, plan.ceiling
+        verts, faces, uvs = [], [], []
+        for c in cs:
+            nxt = c + spec.pillar_spacing
+            if nxt + spec.pillar_length / 2 > plan.end:
+                continue
+            here, there = self._pillar_lines(plan, c), self._pillar_lines(plan, nxt)
+            for m in here:
+                near = [m2 for m2 in there if abs(m2 - m) <= _BEAM_JOIN_M]
+                if not near:
+                    continue
+                m2 = min(near, key=lambda v: abs(v - m))
+                segs = np.stack([np.array([((x - half, y1), (x - half, y0)), ((x - half, y0), (x + half, y0)),
+                                           ((x + half, y0), (x + half, y1))]) for x in (m, m2)])
+                part = sweep_segments(segs, np.array([c, nxt]), plan.path, self.height, sec.texture, sec.color,
+                                      sec.uv_per_m)
+                faces.append(part.faces + sum(len(v) for v in verts))
+                verts.append(part.vertices)
+                if part.uv is not None:
+                    uvs.append(part.uv)
+        if not verts:
+            return None
+        uv = np.vstack(uvs) if uvs and len(uvs) == len(verts) else None
+        faces = np.vstack(faces)
+        return MeshPart(np.vstack(verts), faces, np.ones(len(faces), dtype=bool), uv, sec.color, sec.texture)
 
     def _pillar_lines(self, plan, c):
         """다선 박스 측점 c 의 기둥 열 횡거 (본선 기준): 이웃한 박스 안 선로 사이 가운데 (간격 _WIDE_PILLAR_GAP_M 이상)"""
@@ -842,14 +887,38 @@ class WideLayout:
         self.spacing = float(spacing)
         self.left = np.nanmin(self.members, axis=1)
         self.right = np.nanmax(self.members, axis=1)
+        self.steps = 0
+        # 폭이 크게 바뀌는 측점 사이에 넓은 쪽 값을 가진 점 두 개를 넣어, 측점 하나에서 직각으로 꺾이게 함
+        s_aug, l_aug, r_aug = [self.stations[0]], [self.left[0]], [self.right[0]]
+        for i in range(len(self.stations) - 1):
+            a, b = self.stations[i], self.stations[i + 1]
+            dl, dr = abs(self.left[i + 1] - self.left[i]), abs(self.right[i + 1] - self.right[i])
+            if (dl > _WIDE_STEP_M or dr > _WIDE_STEP_M) and b - a > 4 * _WIDE_STEP_EPS:
+                self.steps += 1
+                for x in (a + _WIDE_STEP_EPS, b - _WIDE_STEP_EPS):
+                    f = (x - a) / (b - a)
+                    s_aug.append(x)
+                    l_aug.append(min(self.left[i], self.left[i + 1]) if dl > _WIDE_STEP_M
+                                 else self.left[i] + (self.left[i + 1] - self.left[i]) * f)
+                    r_aug.append(max(self.right[i], self.right[i + 1]) if dr > _WIDE_STEP_M
+                                 else self.right[i] + (self.right[i + 1] - self.right[i]) * f)
+            s_aug.append(b)
+            l_aug.append(self.left[i + 1])
+            r_aug.append(self.right[i + 1])
+        self.s_aug, self.l_aug, self.r_aug = np.array(s_aug), np.array(l_aug), np.array(r_aug)
+
+    def stations_in(self, s, e):
+        """조각 s~e 를 늘릴 측점: 끝 + 그 사이 모든 꺾임 점"""
+        inner = self.s_aug[(self.s_aug > s + 1e-6) & (self.s_aug < e - 1e-6)]
+        return np.r_[s, inner, e]
 
     def members_at(self, stations):
         i = np.clip(np.searchsorted(self.stations, stations), 0, len(self.stations) - 1)
         return self.members[i]
 
     def transform(self, local, stations):
-        l = np.interp(stations, self.stations, self.left)
-        r = np.interp(stations, self.stations, self.right)
+        l = np.interp(stations, self.s_aug, self.l_aug)
+        r = np.interp(stations, self.s_aug, self.r_aug)
         d = self.spacing
         x = local[:, 0]
         out = local.copy()
@@ -899,8 +968,8 @@ def _wide_layouts(items, tracks, main, path_of, spacing):
             continue  # 끝 측점 몇 곳만 여러 선로 (맞붙은 정거장 박스 끝 등)
         members = np.where(member, lat, np.nan)
         members = members[:, member.any(axis=0)]
-        # 선로 끝점 근처는 횡거가 비므로(nan) 앞뒤 _STEP_M 2칸까지 이웃 값으로 넓혀 끝이 박스 밖으로 빠지지 않게 함
-        for _ in range(2):
+        # 선로 끝점은 횡거가 비므로(nan) 앞뒤 한 칸(_STEP_M)을 이웃 값으로 넓혀 끝이 박스 밖으로 빠지지 않게 함
+        for _ in range(1):
             grow = members.copy()
             grow[1:] = np.where(np.isnan(grow[1:]), members[:-1], grow[1:])
             grow[:-1] = np.where(np.isnan(grow[:-1]), members[1:], grow[:-1])
@@ -908,7 +977,8 @@ def _wide_layouts(items, tracks, main, path_of, spacing):
         layout = WideLayout(st, members, spacing)
         out[g] = layout
         logging.info(f"{kind} {name}: 다선 박스 (박스 안 선로 최대 {int(count.max())}개, "
-                     f"본선 기준 폭 {np.min(layout.left):.1f} ~ +{np.max(layout.right):.1f} m)")
+                     f"본선 기준 폭 {np.min(layout.left):.1f} ~ +{np.max(layout.right):.1f} m, "
+                     f"직각 끝벽 {layout.steps}곳)")
     return out
 
 

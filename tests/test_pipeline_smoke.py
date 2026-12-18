@@ -499,6 +499,7 @@ def test_multi_track_station_box_envelope(pipeline_workspace, caplog):
     assert len(wide) == 1 and "선로 최대 4개" in wide[0]
     left, right = map(float, re.search(r"폭 (-[\d.]+) ~ \+([\d.]+) m", wide[0]).groups())
     assert left == pytest.approx(-20.0, abs=0.3) and right == pytest.approx(4.3, abs=0.3)
+    assert int(re.search(r"직각 끝벽 (\d+)곳", wide[0]).group(1)) >= 1  # 선로 2·3 시작(3000)에서 폭이 꺾임
     # 선로2(-8 m)는 본선 노반 묶음 안, 선로3(-20 m)은 자기 코리더가 전부 박스 구간 (지하에 깎기 사면 없음)
     corridors = [m for m in msgs if "[선로3] 코리더 구간" in m]
     assert corridors and all(re.search(r"코리더 구간: 개착박스 \d+~\d+$", m) for m in corridors)
