@@ -67,7 +67,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 - "일반철도 복선"(`kind="gen"`): 복선교 `assets/bridge/psc_girder_double.csv`(원점 = 왼쪽 선로, +4.3 m, 텍스처 원본 유지 + `프로젝트 교량배치2.png`), 단선교 L = `psc_girder_single.csv`, R = L 반전. 형식 세트는 `BridgeSpec.variant_paths`/`load_variants`, 간격은 `track_spacing`.
 
 ### 터널 (`structure/portal.py`, `structure/tunnel_lining.py`)
-- "기본 템플릿": `assets/tunnel/portal_start.csv`/`portal_end.csv`(= start 반전), 내부는 갱문 단면을 늘려 만듦. **이것이 일반철도 단선 갱문·터널**(충남선 테스트에서 쓰던 것, 사용자 확인).
+- "기본 템플릿": `assets/tunnel/portal_start.csv`/`portal_end.csv`(= start 반전), 내부는 갱문 단면을 늘려 만듦. **이것이 일반철도 단선 갱문·터널**(충남선 테스트에서 쓰던 것, 사용자 확인). 상·하선이 벌어진 터널은 같은 템플릿으로 선로마다 단선(`single_bore` 복사본, 상대 선로 왼쪽이면 반전).
 - **터널 세트** (`TUNNEL_SETS`, 옵션 "터널 형식", PR #19): 갱문 1개 + 25 m 라이닝 블록 1개. 종점 갱문 = 시점 갱문 반전. 종류가 여러 개 올 예정이라 세트 목록에 추가하는 방식으로 확장.
   - `hsr_d5` — 경부고속 복선 D=5.0 (`assets/tunnel/hsr_d5`: `portal.csv` 경사형 23.25 m, `lining.csv` NATM). 원점 = 왼쪽 선로, 오른쪽 +5.0 m. 상대 선로가 왼쪽이면 반전, 간격이 다르면 상대 선로 쪽 절반 이동. 라이닝 블록은 끝 단면·땅속 바깥 면 제거.
   - `hsr_d48` — 호남고속 복선 D=4.8 (`assets/tunnel/hsr_d48/lining.csv`). 사용자 판단: 형상이 경부와 거의 같아 **갱문은 경부 것을 재사용**하되, 세트의 `fit`으로 호남 라이닝 안쪽 단면(벽 -4.23/9.03, 아치 8.75, D=4.8)에 맞춰 줄임. 세트 경로는 `"../hsr_d5/…"`처럼 다른 세트 파일을 가리킬 수 있음.
@@ -83,6 +83,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 
 - **지하↔지상 진출입 U-TYPE 구조물** (사용자 요청, 추후): 수도권고속철도 평택 분기 57.45–58.73 km는 실제로 U-TYPE 구조. 지금은 단선 터널+갱문으로 생성됨.
 - 일반철도용 교량·터널 템플릿 (요청 시 제공받음).
+- 복선→단선 **계단식 확폭** (보류, 사용자에게 선로 개수별 확폭 단면 템플릿 있음): 블록마다 일정 단면 + 경계 단차 벽(`transition_walls` 재사용). 난이도 중하.
 - OSM 건물 (사용자가 .osm/.pbf 제공 필요).
 - DXF 지형 (보류).
 - 측구-수로 연결 (README "보류 사항" 참고).

@@ -926,19 +926,22 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)
 
     복선 터널 세트(spec.track_spacing > 0)는 tracks·groups 로 상대 선로를 찾아 반전·넓힘.
-    상·하선이 벌어진 터널은 단선 세트(spec.single_set, 단선 세트면 자신)로 선로마다 놓음 → PortalGroup"""
+    상·하선이 벌어진 터널은 단선 세트(spec.single_set, 단선 세트·기본 템플릿이면 자신)로 선로마다 놓음 → PortalGroup"""
     if spec is None or not spec.enabled or not structure_list.get("tunnel"):
         return None
     spec.validate()
     rails = [r for r in alignment.raildata if r]
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
     start, end, lining = _load_set(spec)
-    paired = spec.track_spacing > 0 or spec.single_bore
+    basic = spec.kind == "single"  # 기본 템플릿: 벌어진 터널은 같은 갱문을 단선으로 선로마다 (상대 선로 왼쪽이면 반전)
+    paired = spec.track_spacing > 0 or spec.single_bore or basic
     pairing = make_pairing(path, tracks, groups) if paired else None
 
     single_spec = None
     if spec.single_bore:
         single_spec = spec
+    elif basic and pairing is not None:
+        single_spec = replace(spec, single_bore=True)
     elif spec.single_set and pairing is not None:
         single_spec = PortalSpec.from_set(spec.single_set, cover=spec.cover, setback=spec.setback,
                                           slope_ratio=spec.slope_ratio, lining=spec.lining).validate()
@@ -949,7 +952,7 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     main_tunnels, pairs = list(structure_list["tunnel"]), {}
     single = None
     if single_spec is not None and pairing is not None:
-        single = (start, end, lining) if single_spec is spec else _load_set(single_spec)
+        single = (start, end, lining) if single_spec is spec or basic else _load_set(single_spec)
         main_tunnels, pairs = _split_tunnels(structure_list["tunnel"], pairing, spec,
                                              single[0].x_right - single[0].x_left)
     builders = []
