@@ -55,6 +55,15 @@ class BridgeSpec:
     block_length: float = 25.0                    # 템플릿 상판 블록 길이 L0 (m)
     abutment: bool = True
     kind: str = "single"  # "single": template_path 하나 / "hsr"·"gen": 복선 (내장 복선교 + 단선교 L·R)
+    # 라멘 정거장(구조물표 `라멘` 시트): 코드로 만드는 라멘고가 치수 (m)
+    rahmen_block: float = config.RAHMEN_BLOCK_M        # 블록 길이 (블록마다 폭 일정, 블록 사이 신축이음)
+    rahmen_col_long: float = config.RAHMEN_COL_LONG_M  # 기둥 진행 방향 간격
+    rahmen_col_cross: float = config.RAHMEN_COL_CROSS_M  # 기둥 가로 방향 최대 간격
+    rahmen_col: float = config.RAHMEN_COL_M            # 기둥 단면 (정사각형 한 변)
+    rahmen_slab: float = config.RAHMEN_SLAB_M          # 슬래브 두께
+    rahmen_beam: float = config.RAHMEN_BEAM_M          # 보 높이 (슬래브 아래)
+    rahmen_edge: float = 0.0                           # 바깥 선로 중심 ~ 슬래브 끝 (0 = 복선교 상판과 같게)
+    rahmen_parapet: float = config.RAHMEN_PARAPET_M    # 방호벽 높이 (0 = 없음)
 
     KINDS = {"single": "단선 템플릿", "hsr": "고속철도 복선", "gen": "일반철도 복선"}
 
@@ -96,6 +105,14 @@ class BridgeSpec:
                 raise ValueError(f"교량 {name} 값이 올바르지 않습니다: {v}")
         if self.kind not in self.KINDS:
             raise ValueError(f"교량 형식이 올바르지 않습니다: {self.kind}")
+        for name in ("rahmen_block", "rahmen_col_long", "rahmen_col_cross", "rahmen_col", "rahmen_slab"):
+            v = getattr(self, name)
+            if not math.isfinite(v) or v <= 0:
+                raise ValueError(f"라멘 {name} 값이 올바르지 않습니다: {v}")
+        for name in ("rahmen_beam", "rahmen_edge", "rahmen_parapet"):
+            v = getattr(self, name)
+            if not math.isfinite(v) or v < 0:
+                raise ValueError(f"라멘 {name} 값이 올바르지 않습니다: {v}")
         paths = [v for v in self.variant_paths.values() if v] if self.is_double else (
             [self.template_path] if self.template_path else [])
         for path in paths:
@@ -334,6 +351,42 @@ def layout_bridge(name, start, end, span, abutment=True):
     return pieces
 
 
+def _layout_zones(name, start, end, span, abutment, zones):
+    """교량 하나를 라멘 구간 경계에서 나눠 구간마다 경간·교각 배치 (경계에는 교각, 교대는 교량 양 끝)"""
+    if not zones:
+        return layout_bridge(name, start, end, span, abutment)
+    cuts = sorted({start, end, *[v for z in zones for v in z]})
+    cuts = [c for c in cuts if start - 1e-6 <= c <= end + 1e-6]
+    pieces = []
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        pieces += [p for p in layout_bridge(name, a, b, span, False)]
+    pieces += [BridgePiece(name, "pier", c, c, c) for c in cuts[1:-1]]
+    if abutment and end - start > 0.5:
+        pieces += [BridgePiece(name, "abutment", start, start, start, 1),
+                   BridgePiece(name, "abutment", end, end, end, -1)]
+    return pieces
+
+
+def merge_rahmen(structure_list):
+    """라멘 구간을 교량 목록에 반영 (코리더·교량 배치는 교량으로 봄): 겹치는 교량은 늘리고 없으면 새 교량"""
+    rahmen = structure_list.get("rahmen") or []
+    if not rahmen:
+        return structure_list
+    bridges = [list(b) for b in structure_list.get("bridge", [])]
+    for item in rahmen:
+        name, s, e = item[0], float(item[1]), float(item[2])
+        hit = [b for b in bridges if float(b[1]) < e + 1e-6 and float(b[2]) > s - 1e-6]
+        if hit:
+            for b in hit:
+                b[1], b[2] = min(float(b[1]), s), max(float(b[2]), e)
+        else:
+            bridges.append([name, s, e])
+            logging.info(f"라멘 {name} {s:g}~{e:g}: 구조물표 교량이 없어 교량 구간으로 추가")
+    out = dict(structure_list)
+    out["bridge"] = [tuple(b) for b in sorted(bridges, key=lambda b: float(b[1]))]
+    return out
+
+
 _END_KEEP_M = 2.0  # 상판 양 끝(받침·단부 가로보)은 늘리지 않고 그대로 둘 길이
 
 
@@ -517,10 +570,24 @@ class BridgeBuilder:
         self.setback = max(2.0, -drop * fill_ratio - 1.0) if spec.abutment else 0.0
         lo, hi = path.s[0], path.s[-1]
         self.pieces, self.wides, self.abutment_members = [], [], set()
+        self.rahmen_tracks = {}  # 라멘 구간 (이름, 시점, 종점) → 라멘에 넣은 선로들
+        self.templates.setdefault("rahmen", self.templates.get("double", template))
+        self.rahmen_edge = spec.rahmen_edge or self.templates["rahmen"].deck_left
+        self.rahmen_top = -self.height  # 슬래브 윗면 = 노반면 (레일면 기준)
+        rail_to_track = {v: k for k, v in self.labels.items()}
+        rahmen = []
+        for item in structure_list.get("rahmen", []):
+            rn, rs, re_, rail = item[0], float(item[1]), float(item[2]), int(item[3]) if len(item) > 3 else 0
+            track = rail_to_track.get(rail, rail if rail in self.paths else None)
+            if track is None:
+                logging.warning(f"라멘 {rn}: 선로 번호 {rail} 이 없어 본선 기준으로 만듭니다.")
+                track = 0
+            rahmen.append((rn, rs, re_, track))
         for name, s, e in structure_list.get("bridge", []):
             s, e = max(float(s), lo), min(float(e), hi)
-            pieces = layout_bridge(name, s, e, spec.span, spec.abutment)
-            self.pieces += self._layout_tracks(pieces, s, e) if variants else pieces
+            zones = sorted((rn, max(rs, s), min(re_, e), k) for rn, rs, re_, k in rahmen if rs < e and re_ > s)
+            pieces = _layout_zones(name, s, e, spec.span, spec.abutment, [z[1:3] for z in zones])
+            self.pieces += self._layout_tracks(pieces, s, e, zones, grouped=bool(variants))
 
     # ── 복선 형식: 선로 묶음별 형식 선택 ─────────────────────
     @property
@@ -561,9 +628,9 @@ class BridgeBuilder:
                         break
         return joined
 
-    def _clusters(self, rows, g, limit):
-        """grid 칸 g 의 선로 묶음: 같은 높이이고 간격 < limit 인 선로끼리 이음 → [set]"""
-        ks = rows.at(g)
+    def _clusters(self, rows, g, limit, skip=()):
+        """grid 칸 g 의 선로 묶음: 같은 높이이고 간격 < limit 인 선로끼리 이음 → [set] (skip 선로 제외)"""
+        ks = [k for k in rows.at(g) if k not in skip]
         sets = _Sets()
         for k in ks:
             sets.find(k)
@@ -637,11 +704,11 @@ class BridgeBuilder:
         self.wides.append(wide)
         return [replace(base, variant="wide", track=ref, wide=len(self.wides) - 1)]
 
-    def _span_pieces(self, rows, base, gs):
-        """경간(또는 교각) 하나: grid 칸들 gs 의 묶음을 합쳐(같은 선로 공유) 묶음마다 배치 단위"""
+    def _span_pieces(self, rows, base, gs, skip=()):
+        """경간(또는 교각) 하나: grid 칸들 gs 의 묶음을 합쳐(같은 선로 공유) 묶음마다 배치 단위 (skip: 라멘 선로)"""
         sets = _Sets()
         for g in gs:
-            for c in self._clusters(rows, g, self.overlap_spacing):
+            for c in self._clusters(rows, g, self.overlap_spacing, skip):
                 c = sorted(c)
                 for k in c:
                     sets.find(k)
@@ -652,8 +719,11 @@ class BridgeBuilder:
             out += self._cluster_pieces(rows, members, gs, base)
         return out
 
-    def _layout_tracks(self, pieces, start, end):
-        """교량 하나(본선 측점 start~end)의 배치 단위를 선로 묶음별로"""
+    def _layout_tracks(self, pieces, start, end, zones=(), grouped=True):
+        """교량 하나(본선 측점 start~end)의 배치 단위를 선로 묶음별로
+
+        zones: 라멘 구간 [(이름, 시점, 종점, 선로)]. 그 선로를 포함하는 정거장 선로 묶음은 경간·교각 대신 라멘 블록,
+        나머지 선로는 보통 교량. grouped=False(단선 템플릿): 본선만"""
         decks = [p for p in pieces if p.kind == "deck"]
         if not decks:
             return []
@@ -664,12 +734,28 @@ class BridgeBuilder:
         grid = np.unique(np.round(np.concatenate(span_grids), 6))
         paths = {k: p for k, p in self.paths.items()
                  if k == 0 or (p.s[-1] >= start - 1e-6 and p.s[0] <= end + 1e-6)}
-        rows = _RowTracks(paths, grid)
+        rows = _RowTracks(paths if grouped else {0: self.path}, grid)
         rows.keep(self._joining(rows))
         out, first, last = [], [], []
+        skips = []
+        for name, a, b, track in zones:
+            track = track if grouped else 0
+            members = self._rahmen_members(rows, a, b, track) if grouped else {0}
+            self.rahmen_tracks[(name, a, b)] = members
+            skips.append((a, b, members))
+            made = self._rahmen_pieces(rows, name, a, b, track, members)
+            out += made
+            first += [p for p in made if p.start <= start + 1e-6]
+            last += [p for p in made if p.end >= end - 1e-6]
+
+        def skip_at(lo, hi):
+            return set().union(*[m for a, b, m in skips if lo >= a - 1e-6 and hi <= b + 1e-6])
+
         for p, sg in zip(decks, span_grids):
             gs = np.unique([rows.index(s) for s in sg])
-            made = self._span_pieces(rows, p, gs)
+            skip = skip_at(p.start, p.end)
+            made = (self._span_pieces(rows, p, gs, skip) if grouped else
+                    ([] if 0 in skip else [p]))
             out += made
             if p.start <= start + 1e-6:
                 first += made
@@ -677,10 +763,45 @@ class BridgeBuilder:
                 last += made
         for p in pieces:
             if p.kind == "pier":
-                out += self._span_pieces(rows, p, np.array([rows.index(p.station)]))
+                skip = skip_at(p.station, p.station)
+                if grouped:
+                    out += self._span_pieces(rows, p, np.array([rows.index(p.station)]), skip)
+                elif 0 not in skip:
+                    out.append(p)
         for p in pieces:
             if p.kind == "abutment":
-                out += self._abutments(rows, p, first if p.direction > 0 else last)
+                near = first if p.direction > 0 else last
+                if grouped or any(d.kind == "rahmen" for d in near):
+                    out += self._abutments(rows, p, near)
+                else:
+                    out.append(p)
+        return out
+
+    def _rahmen_members(self, rows, a, b, track):
+        """라멘 선로: 구간 안에서 track 과 같은 높이로 RAHMEN_GROUP_GAP_M 사슬로 이어지는 선로들 (승강장 사이 포함)"""
+        members = {track}
+        for g in np.flatnonzero((rows.grid >= a - 1e-6) & (rows.grid <= b + 1e-6)):
+            for c in self._clusters(rows, g, config.RAHMEN_GROUP_GAP_M):
+                if track in c:
+                    members |= c
+        return members
+
+    def _rahmen_pieces(self, rows, name, a, b, track, members):
+        """라멘 구간 → 블록(길이 rahmen_block 에 가까운 등분)마다 배치 단위. 블록 폭 = 블록 안 가장 바깥 선로 (일정)"""
+        n = max(1, int(round((b - a) / self.spec.rahmen_block)))
+        edges = np.linspace(a, b, n + 1)
+        out = []
+        for p, q in zip(edges[:-1], edges[1:]):
+            gs = np.flatnonzero((rows.grid >= p - 1e-6) & (rows.grid <= q + 1e-6))
+            if not len(gs):
+                gs = np.array([rows.index((p + q) / 2)])
+            lats = [self._distinct(rows, members, track, g) or [0.0] for g in gs] if track in rows.pos else [[0.0]]
+            lo = min(0.0, min(v[0] for v in lats))
+            hi = max(0.0, max(v[-1] for v in lats))
+            self.wides.append(WideDeck(track, np.array([p, q]), np.array([lo, lo]), np.array([hi, hi]),
+                                       [sorted({x for v in lats for x in v})], tuple(sorted(members))))
+            out.append(BridgePiece(name, "rahmen", (p + q) / 2, p, q, variant="rahmen", track=track,
+                                   wide=len(self.wides) - 1))
         return out
 
     def _deck_edges(self, rows, deck, ref, g):
@@ -688,6 +809,9 @@ class BridgeBuilder:
         t = self.templates[deck.variant]
         base = rows.lateral(ref, deck.track, g)[0] if deck.track != ref else 0.0
         D = self.spec.track_spacing
+        if deck.variant == "rahmen":
+            w = self.wides[deck.wide]
+            return base + w.left[0] - self.rahmen_edge, base + w.right[0] + self.rahmen_edge
         if deck.variant == "wide":
             lo, hi = self.wides[deck.wide].bounds([rows.grid[g]])
             return base + lo[0] - t.deck_left, base + hi[0] + t.deck_right - D
@@ -707,7 +831,7 @@ class BridgeBuilder:
         for members in sorted(self._clusters(rows, g, self.group_limit + 1e-6), key=min):
             ref = min(members)
             own = [d for d in decks if d.track in members or d.partner in members
-                   or (d.variant == "wide" and set(self.wides[d.wide].members) & members)]
+                   or (d.wide >= 0 and set(self.wides[d.wide].members) & members)]
             if not own:
                 continue
             lo, hi = [], []
@@ -967,7 +1091,7 @@ class BridgeBuilder:
             wl, wr = (wl, lat + wr) if piece.variant == "double" else (lat + wl, wr)
         if piece.direction < 0:  # 종점 교대는 진행 방향을 뒤집어 배치하므로 좌우가 바뀜
             wl, wr = wr, wl
-        seat = t.deck_bottom
+        seat = self.rahmen_top - self.spec.rahmen_slab if piece.variant == "rahmen" else t.deck_bottom
         top = self.wall_top  # 노반면 바로 아래
         back = -max(self.setback, 3.0)
         g = self._ground(np.vstack([origin[:, :2], _place(
@@ -998,12 +1122,114 @@ class BridgeBuilder:
             body = MeshPart(world, faces, np.ones(len(faces), dtype=bool), None, _ABUTMENT_COLOR, None)
         return [body] + (self._bearings(piece) if piece.direction > 0 else [])
 
+    # ── 라멘 정거장 (라멘고가) ───────────────────────────────
+    def _sweep(self, poly, stations, path):
+        """단면 다각형(국소 x, y, 닫힌 고리)을 선로를 따라 늘린 기둥꼴: (정점, 삼각형, UV(m)) 목록, 양 끝 막음"""
+        poly = np.asarray(poly, dtype=np.float64)
+        origin, tangent = path.frames(stations)
+        m, n = len(poly), len(stations)
+        ring = np.vstack([poly, poly[:1]])
+        per = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
+        local = np.zeros((n, m + 1, 3))
+        local[:, :, :2] = ring
+        world = _place(local.reshape(-1, 3), np.repeat(origin, m + 1, axis=0),
+                       np.repeat(tangent, m + 1, axis=0), self.height)
+        along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(origin[:, :2], axis=0), axis=1))]
+        uv = np.column_stack([np.repeat(along, m + 1), np.tile(per, n)])
+        i, j = np.meshgrid(np.arange(n - 1), np.arange(m), indexing="ij")
+        a = (i * (m + 1) + j).ravel()
+        faces = np.vstack([np.column_stack([a, a + m + 1, a + m + 2]), np.column_stack([a, a + m + 2, a + 1])])
+        out = [(world, faces, uv)]
+        fan = np.array([(0, k, k + 1) for k in range(1, m - 1)], dtype=np.int64)
+        for k in (0, n - 1):
+            cap = np.zeros((m, 3))
+            cap[:, :2] = poly
+            out.append((_place(cap, origin[k], tangent[k], self.height), fan, poly.copy()))
+        return out
+
+    def _rahmen_columns(self, lo, hi):
+        """기둥 가로 위치: 바깥 선로 사이를 최대 간격 이하로 고르게 (좁으면 가운데 하나)"""
+        c, cross = self.spec.rahmen_col, self.spec.rahmen_col_cross
+        if hi - lo < 2 * c + 0.5:
+            return [(lo + hi) / 2]
+        n = max(2, int(math.ceil((hi - lo) / cross)) + 1)
+        return list(np.linspace(lo, hi, n))
+
+    def _rahmen(self, piece):
+        """라멘 블록: 슬래브(+방호벽) + 기둥 줄마다 가로보 + 기둥 열마다 세로보 + 기둥 (지반 아래 근입까지)
+
+        폭 = 블록 안 가장 바깥 선로 ± rahmen_edge, 기둥 줄 = 블록을 rahmen_col_long 에 가까운 등분의 가운데"""
+        sp = self.spec
+        w = self.wides[piece.wide]
+        lo, hi = float(w.left[0]), float(w.right[0])
+        xl, xr = lo - self.rahmen_edge, hi + self.rahmen_edge
+        top, ts, bh, c = self.rahmen_top, sp.rahmen_slab, sp.rahmen_beam, sp.rahmen_col
+        beam_bottom = top - ts - bh
+        path = self.paths[piece.track]
+        xs = self._rahmen_columns(lo, hi)
+        n = max(2, int(math.ceil((piece.end - piece.start) / 2.5)) + 1)
+        st = np.linspace(piece.start, piece.end, n)
+
+        def rect(x0, x1, y0, y1):
+            return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+        polys = [rect(xl, xr, top - ts, top)]
+        if sp.rahmen_parapet > 0:
+            polys += [rect(xl, xl + 0.3, top, top + sp.rahmen_parapet), rect(xr - 0.3, xr, top, top + sp.rahmen_parapet)]
+        if bh > 0:
+            polys += [rect(x - c / 2, x + c / 2, beam_bottom, top - ts) for x in xs]
+        meshes = []
+        for poly in polys:
+            meshes += self._sweep(poly, st, path)
+        m = max(1, int(round((piece.end - piece.start) / sp.rahmen_col_long)))
+        for r in piece.start + (piece.end - piece.start) * (np.arange(m) + 0.5) / m:
+            origin, tangent = path.frames([r])
+            feet = _place(np.array([[x, 0.0, 0.0] for x in xs]), origin[0], tangent[0], self.height)
+            g = self._ground(feet[:, :2])
+            boxes = [_box(xl, xr, beam_bottom, top - ts, -c / 2, c / 2)] if bh > 0 else []
+            for x, gz in zip(xs, g):
+                foot = beam_bottom - 8.0 if not np.isfinite(gz) else \
+                    gz - config.BRIDGE_FOOTING_EMBED_M - origin[0, 2] - self.height
+                foot = min(foot, beam_bottom - 0.5)
+                boxes.append(_box(x - c / 2, x + c / 2, foot, beam_bottom if bh > 0 else top - ts, -c / 2, c / 2))
+            for v, f, uv in boxes:
+                meshes.append((_place(v, origin[0], tangent[0], self.height), f, uv))
+        t = self.templates["rahmen"]
+        k = t.concrete_uv_per_m
+        verts, faces, uvs, off = [], [], [], 0
+        for v, f, uv in meshes:
+            verts.append(v)
+            faces.append(f + off)
+            uvs.append(uv * k)
+            off += len(v)
+        faces = np.vstack(faces)
+        if t.concrete_texture:
+            return [MeshPart(np.vstack(verts), faces, np.ones(len(faces), dtype=bool), np.vstack(uvs),
+                             (255, 255, 255, 255), t.concrete_texture)]
+        return [MeshPart(np.vstack(verts), faces, np.ones(len(faces), dtype=bool), None, _ABUTMENT_COLOR, None)]
+
+    def rahmen_summary(self):
+        """라멘 구간 로그: (이름, 측점 범위, 블록 수, 선로, 폭 범위)"""
+        out = []
+        for (name, a, b), members in self.rahmen_tracks.items():
+            blocks = [p for p in self.pieces if p.kind == "rahmen" and p.bridge == name and a - 1e-6 <= p.start
+                      and p.end <= b + 1e-6]
+            if not blocks:
+                continue
+            widths = [float(self.wides[p.wide].right[0] - self.wides[p.wide].left[0]) + 2 * self.rahmen_edge
+                      for p in blocks]
+            label = self.labels.get
+            out.append(f"라멘 {name}: {a:.0f}~{b:.0f} 블록 {len(blocks)}개, 선로 "
+                       f"{', '.join(str(label(k, k)) for k in sorted(members))}, 슬래브 폭 "
+                       f"{min(widths):.1f}~{max(widths):.1f} m")
+        return out
+
     def build(self, pieces):
         """배치 단위 목록 → 재질별로 합친 세계좌표 MeshPart 목록"""
         groups = {}
         for piece in pieces:
             parts = {"deck": self._deck, "pier": self._pier, "abutment": self._abutment,
-                     "bearing": self._bearings}[piece.kind](piece)
+                     "bearing": self._bearings, "rahmen": self._rahmen}[piece.kind](piece)
             for part in parts:
                 key = (piece.kind, part.texture, part.color, part.uv is not None)
                 groups.setdefault(key, []).append(part)
@@ -1064,6 +1290,8 @@ def create_bridge_builder(spec, alignment, structure_list, ground_fn=None, forma
         logging.info(f"{spec.KINDS[spec.kind]} 교량 형식: " + ", ".join(f"{names[k]} {v}경간" for k, v in sorted(counts.items())))
         for line in builder.wide_summary():
             logging.info(line)
+    for line in builder.rahmen_summary():
+        logging.info(line)
     return builder
 
 

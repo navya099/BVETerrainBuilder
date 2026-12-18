@@ -141,7 +141,7 @@ class StructurePlacer:
             out = self.auto()
         else:
             out = {k: list(structure_list.get(k, [])) for k in ("bridge", "tunnel")}
-        for key in ("utype", "box"):  # U형 구조물·개착 박스는 판별 대상이 아니므로 그대로 둠
+        for key in ("utype", "box", "rahmen"):  # U형 구조물·개착 박스·라멘은 판별 대상이 아니므로 그대로 둠
             if structure_list.get(key):
                 out[key] = list(structure_list[key])
         return out

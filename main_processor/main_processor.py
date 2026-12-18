@@ -14,7 +14,7 @@ from dem.dem import DEMProcessor
 from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
 from corridor.track_group import TrackGroups
-from structure.bridge import BridgeSpec, create_bridge_builder
+from structure.bridge import BridgeSpec, create_bridge_builder, merge_rahmen
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
 from structure.structure_io import StructureWriter
@@ -89,6 +89,7 @@ class MainProcessor:
         try:
             self._check_elevation_offset(main_al)
             self._place_structures(main_al)
+            self.structure_list = merge_rahmen(self.structure_list)  # 라멘 정거장 = 교량 구간
             self.track_groups = TrackGroups(self.tracks, self.track_width, yard_ranges=self.yard_ranges) if len(self.tracks) > 1 else None
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
@@ -229,7 +230,7 @@ class MainProcessor:
         """코리더용 구조물 목록에 그 선로의 U형·개착 박스 구간 추가 (이름, 시점, 종점, 종류)
 
         그 선로의 것 + 본선 것 중 그 선로가 벽 바깥 면 안에 있는 구간 (track=None: 없음)"""
-        out = {k: v for k, v in structure_list.items() if k not in ("utype", "box")}  # 구조물표 원본은 빼고
+        out = {k: v for k, v in structure_list.items() if k not in ("utype", "box", "rahmen")}  # 구조물표 원본은 빼고
         if self.utype_builder is not None and track is not None:
             b = self.utype_builder
             out["utype"] = b.track_ranges(track, b.path_of(track) if track else None)

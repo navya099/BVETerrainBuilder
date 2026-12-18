@@ -8,6 +8,9 @@ _SHEETS = (("bridge", "교량", "br"), ("tunnel", "터널", "tn"))
 UTYPE_SHEET = "U형"
 # 개착 박스 (선택 시트): U형 시트와 같은 열 + 6번째 열 내공 높이(레일면 기준 m, 비우면 옵션 값)
 BOX_SHEET = "개착박스"
+# 라멘 정거장 (선택 시트): U형 시트와 같은 열 (선로 번호 = 그 선로를 포함하는 정거장 선로 묶음)
+RAHMEN_SHEET = "라멘"
+_SHEET_LABEL = {UTYPE_SHEET: "U형 구조물", BOX_SHEET: "개착 박스", RAHMEN_SHEET: "라멘 정거장"}
 
 
 class StructureLoader:
@@ -25,7 +28,7 @@ class StructureLoader:
             df.columns = [f'{p}_NAME', f'{p}_START_STA', f'{p}_END_STA', f'{p}_LENGTH'][:df.shape[1]]
             for _, row in df.iterrows():
                 structure_list[key].append((row[f'{p}_NAME'], row[f'{p}_START_STA'], row[f'{p}_END_STA']))
-        for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET)):
+        for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET), ('rahmen', RAHMEN_SHEET)):
             items = self.parse_utype(filepath, sheet)
             if items:
                 structure_list[key] = items
@@ -33,7 +36,7 @@ class StructureLoader:
 
     @staticmethod
     def parse_utype(filepath, sheet=UTYPE_SHEET):
-        """`U형`(또는 `개착박스`) 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]
+        """`U형`(또는 `개착박스`, `라멘`) 시트 (없으면 빈 목록): [(이름, 시점, 종점, 선로 번호)]
 
         개착박스 시트는 6번째 열(내공 높이)이 있는 줄만 (이름, 시점, 종점, 선로 번호, 내공 높이)"""
         try:
@@ -56,7 +59,7 @@ class StructureLoader:
                     pass
             out.append(item)
         if out:
-            logging.info(f"구조물표 {'U형 구조물' if sheet == UTYPE_SHEET else '개착 박스'} {len(out)}개")
+            logging.info(f"구조물표 {_SHEET_LABEL[sheet]} {len(out)}개")
         return out
 
 
@@ -69,7 +72,7 @@ def _number(v):
 class StructureWriter:
     """구조물표를 입력과 같은 xlsx 형식으로 저장: `교량`/`터널` 시트, `이름, 시작측점, 끝측점, 연장` (헤더 없음)
 
-    U형 구조물·개착 박스가 있으면 `U형`·`개착박스` 시트에 `이름, 시작측점, 끝측점, 연장, 선로 번호`"""
+    U형 구조물·개착 박스·라멘이 있으면 `U형`·`개착박스`·`라멘` 시트에 `이름, 시작측점, 끝측점, 연장, 선로 번호`"""
 
     def save(self, structure_list, path):
         with pd.ExcelWriter(path) as writer:
@@ -77,7 +80,7 @@ class StructureWriter:
                 rows = [[name, _number(s), _number(e), _number(float(e) - float(s))]
                         for name, s, e in sorted(structure_list.get(key, []), key=lambda t: float(t[1]))]
                 pd.DataFrame(rows).to_excel(writer, sheet_name=sheet, header=False, index=False)
-            for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET)):
+            for key, sheet in (('utype', UTYPE_SHEET), ('box', BOX_SHEET), ('rahmen', RAHMEN_SHEET)):
                 items = structure_list.get(key, [])
                 if items:
                     rows = [[name, _number(s), _number(e), _number(float(e) - float(s)), int(rail), *extra]
