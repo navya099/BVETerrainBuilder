@@ -331,6 +331,47 @@ def test_double_to_single_bore_joint_gets_transition_wall(pipeline_workspace, ca
     assert front > 80 and back > 2 * 40  # 복선(넓힘) 단면, 단선 두 개
 
 
+def test_branch_track_in_tunnel_gets_single_bore_then_widened(pipeline_workspace, caplog):
+    """복선 터널(3000~3200) 안으로 같은 높이 분기 선로가 왼쪽 20 m 에서 들어와 본선에 합류:
+    떨어진 곳은 그 선로 단선 터널, 단면이 겹치는 곳부터는 복선 라이닝을 넓힘(확폭), 경계는 전이 벽체"""
+    import math
+    import re
+
+    from structure.portal import PortalSpec
+    ws = pipeline_workspace
+    rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
+    main = {r[0]: r for r in rows if r[1] == "0"}
+    side = {r[0]: r for r in rows if r[1] == "1"}
+
+    def lateral(s):  # 3025 에서 -20 m, 1 m 당 0.1 m 씩 다가와 3200 에서 -2.5 m
+        return -20.0 + (s - 3025.0) * 0.1
+    out = [",".join(r) for r in rows]
+    for st, m in main.items():
+        if not 3025.0 <= float(st) <= 3200.0 or st not in side:
+            continue
+        mx, my, x, y = float(m[2]), float(m[3]), float(side[st][2]), float(side[st][3])
+        k = lateral(float(st)) / math.hypot(x - mx, y - my)
+        out.append(",".join([st, "2", f"{mx + (x - mx) * k:.4f}", f"{my + (y - my) * k:.4f}"] + m[4:]))
+    ws["rail"].write_text("\n".join(out) + "\n", encoding="utf-8")
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48")})
+    msgs = [r.message for r in caplog.records]
+    bore = next(m for m in msgs if "분기 선로 2 단선 터널" in m)
+    a, b = map(float, re.search(r"단선 터널 (\d+)~(\d+)", bore).groups())
+    assert a <= 3030 and 3100 < b < 3170  # 단선 단면이 복선 단면과 겹치기 시작하는 곳까지
+    wide = next(m for m in msgs if "확폭" in m)
+    w0, w1 = map(float, re.search(r"확폭 (\d+)~(\d+)", wide).groups())
+    assert w0 == b and w1 >= 3190 and "선로 0, 1, 2" in wide
+    walls = [m for m in msgs if m.startswith("터널 전이 벽체")]
+    assert any(f"({b:.0f})" in m for m in walls)  # 단선 + 복선 → 확폭
+    assert any(f"({a:.0f})" in m for m in walls)  # 분기 선로 시작: 단선 터널 끝을 막음
+    assert any("갱문: 터널 1개, 갱문 2개" in m for m in msgs)  # 분기 선로는 갱문 없음
+    text = "".join(p.read_text(encoding="utf-8") for p in (ws["out"] / "csv").glob("segment_*.csv"))
+    assert "Tunnel lining" in text
+
+
 def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
     """터널(3000~3200) 양 끝에 맞붙은 U형 구조물: 갱문 대신 전면 벽, 코리더는 U형 구간(사면·노반 없음)"""
     import re

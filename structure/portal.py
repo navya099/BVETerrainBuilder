@@ -39,7 +39,7 @@ import config
 from corridor.abutment_cone import _ray_ground
 from corridor.cross_section import backfill_profile
 from corridor.track_corridor import slope_grid_mesh
-from structure.bridge import BridgePairing, TrackPath, _place, make_pairing
+from structure.bridge import BridgePairing, TrackPath, _place, _track_path, make_pairing
 from structure.csv_object import MeshPart, load_csv_object, retexture
 from structure.tunnel_lining import (LiningTemplate, _uv_scale, lining_pieces, place_blocks, sweep,
                                      tunnel_section)
@@ -51,6 +51,11 @@ _ARC_STEPS = 6                # 1/4 원 분할 수
 _FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
 _BEVEL_OVERHANG_M = 1.0       # 경사 절단 갱문: 아치 꼭대기가 갱구면 밖으로 나오는 길이
 _JOIN_TOL_M = 5.0             # 터널 끝이 다른 터널 시점과 이 거리 안이면 맞붙은 것으로 봄 (갱문 없음)
+_BRANCH_STEP_M = 5.0          # 분기 선로 판정 측점 간격
+_BRANCH_REACH_M = 60.0        # 터널 안 분기 선로를 찾는 횡 거리
+_BRANCH_LEVEL_M = 2.0         # 같은 높이로 보는 선로 높이 차
+_BRANCH_MIN_RUN_M = 10.0      # 이보다 짧은 단선·확폭 구간은 앞 구간에 붙임
+_WIDEN_TOL_M = 0.3            # 포락 폭이 보통 복선 단면보다 이만큼 넓어야 확폭
 
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
@@ -354,7 +359,8 @@ class PortalBuilder:
     """터널 목록 → 갱문 배치와 갱구부 사면"""
 
     def __init__(self, spec, start_template, end_template, path, structure_list, section,
-                 formation_half_width=4.0, pairing=None, lining_template=None, track=0, joined=()):
+                 formation_half_width=4.0, pairing=None, lining_template=None, track=0, joined=(),
+                 envelope=None):
         self.spec = spec
         self.track = track
         self.templates = {1: start_template, -1: end_template}
@@ -388,6 +394,10 @@ class PortalBuilder:
         if self.lining_section or self.lining_template is not None:
             for name, s, e in structure_list.get("tunnel", []):
                 self.lining += lining_pieces(name, max(float(s), lo), min(float(e), hi))
+        # 확폭(분기 선로가 합류하는 곳): 경계 측점에서 조각을 끊고, 확폭 조각은 외곽 포락 변환
+        self.envelope = envelope
+        if envelope is not None:
+            self.lining = _split_pieces(self.lining, envelope.breaks)
 
     # ── 치수 ──
     def face_distance(self, sign):
@@ -481,6 +491,9 @@ class PortalBuilder:
         if self.lining_template is not None:
             return place_blocks(self.lining_template, self.path, s, e, self.height, self._lining_transform(s, e))
         section = self.lining_section
+        wide = self.envelope.transform(s, e) if self.envelope is not None else None
+        if wide is not None:
+            return sweep(section, self.path, s, e, self.height, transform=wide)
         if self.spec.single_bore and self.pairing is not None and self._lateral([(s + e) / 2])[0] < 0:
             # 단선 터널 R: 갱문처럼 단면 좌우 반전 (선분 양 끝을 바꿔 면 방향 유지)
             section = [replace(sp, segments=sp.segments[:, ::-1] * np.array([-1.0, 1.0])) for sp in section]
@@ -495,7 +508,8 @@ class PortalBuilder:
         return travel_fn(self.spec, lat)
 
     def _lining_transform(self, s, e):
-        return paired_transform(self.pairing, self.spec, s, e)
+        wide = self.envelope.transform(s, e) if self.envelope is not None else None
+        return wide if wide is not None else paired_transform(self.pairing, self.spec, s, e)
 
     def _variant(self, portal):
         """갱문별 (템플릿, 노반 끝 횡거 {-1: 왼쪽, 1: 오른쪽}) — 갱문 기준 좌표(터널 쪽 방향)"""
@@ -937,6 +951,169 @@ class PortalGroup:
         return sorted({f for b in self.builders for f in b.texture_files()})
 
 
+def _split_pieces(pieces, breaks):
+    """라이닝 조각을 경계 측점에서 끊음"""
+    out = []
+    for name, s, e in pieces:
+        cuts = [b for b in sorted(breaks) if s + 0.5 < b < e - 0.5]
+        edges = [s] + cuts + [e]
+        out += [(name, float(a), float(b)) for a, b in zip(edges[:-1], edges[1:])]
+    return out
+
+
+def _x_extent(template):
+    """템플릿 (갱문 또는 라이닝 블록) 횡 범위 (왼쪽, 오른쪽)"""
+    if hasattr(template, "x_left"):
+        return template.x_left, template.x_right
+    v = np.vstack([p.vertices for p in template.parts])
+    return float(v[:, 0].min()), float(v[:, 0].max())
+
+
+class TunnelEnvelope:
+    """확폭 터널: 측점 구간별 외곽 포락 (가장 왼쪽·오른쪽 선로 횡거) → 복선 라이닝 단면 변환
+
+    복선 단면(본선 x = 0, 상대 선로 x = D)에서 x <= 0 은 가장 왼쪽 선로로, x >= D 는 가장 오른쪽 선로로 옮기고
+    사이는 늘림 (다선 박스 WideLayout 과 같은 방식). runs: [(시작, 끝, 측점, 왼쪽, 오른쪽)]"""
+
+    def __init__(self, runs, breaks, spacing):
+        self.runs = runs
+        self.breaks = sorted(breaks)
+        self.spacing = float(spacing)
+
+    def transform(self, s, e):
+        mid = (s + e) / 2
+        run = next((r for r in self.runs if r[0] - 1e-6 <= mid <= r[1] + 1e-6), None)
+        if run is None:
+            return None
+        _, _, st, left, right = run
+        d = self.spacing
+
+        def fn(local, stations):
+            l, r = np.interp(stations, st, left), np.interp(stations, st, right)
+            x = local[:, 0]
+            out = local.copy()
+            out[:, 0] = np.where(x <= 0, x + l, np.where(x >= d, x + r - d, l + (r - l) * x / d))
+            return out, False
+        return fn
+
+
+def _state_runs(states, stations, min_len):
+    """측점별 상태 → [(상태, 시작 측점, 끝 측점)] (경계 = 상태가 바뀌는 두 측점 가운데, 짧은 구간은 앞에 붙임)"""
+    runs = []
+    for i, v in enumerate(states):
+        if runs and runs[-1][0] == v:
+            runs[-1][2] = i
+        else:
+            runs.append([v, i, i])
+    edges = lambda a, b: (stations[0] if a == 0 else (stations[a - 1] + stations[a]) / 2,
+                          stations[-1] if b == len(stations) - 1 else (stations[b] + stations[b + 1]) / 2)
+    merged = []
+    for v, a, b in runs:
+        s, e = edges(a, b)
+        if merged and (e - s < min_len or merged[-1][0] == v):
+            merged[-1][2] = e
+        else:
+            merged.append([v, s, e])
+    if len(merged) > 1 and merged[0][2] - merged[0][1] < min_len:
+        merged[1][1] = merged[0][1]
+        merged.pop(0)
+    return [tuple(r) for r in merged]
+
+
+def _branch_bores(tunnels, path, tracks, pairing, spec, double_ext, single_ext, skip=()):
+    """복선 터널 안의 같은 높이 분기 선로 → (TunnelEnvelope 또는 None, {선로: [(이름, 시작, 끝, 횡거 함수)]})
+
+    분기 선로 단선 단면이 복선(또는 확폭) 단면과 겹치지 않는 곳은 그 선로에 단선 터널,
+    겹치는 곳은 복선 라이닝을 가장 바깥 선로까지 넓힘 (겹치는 선로를 차례로 포락에 넣음)"""
+    from corridor.track_group import lateral_offsets
+    D = spec.track_spacing
+    xl_d, xr_d = double_ext
+    xl_s, xr_s = single_ext
+    others = {}
+    for k in range(1, len(tracks)):
+        if k in skip:
+            continue
+        try:
+            others[k] = _track_path(tracks[k])
+        except ValueError:
+            continue
+    def label(k):  # 내부 선로 번호 (노선 .rail 번호)
+        no = next((r.railindex for r in tracks[k].raildata if r), None)
+        return f"{k}" if no is None or int(no) == k else f"{k}(.rail {int(no)})"
+    runs, breaks, bores = [], set(), {}
+    lo, hi = path.s[0], path.s[-1]
+    for name, s0, e0 in tunnels:
+        s0, e0 = max(float(s0), lo), min(float(e0), hi)
+        if e0 - s0 < 2 * _BRANCH_STEP_M:
+            continue
+        st = np.linspace(s0, e0, int(np.ceil((e0 - s0) / _BRANCH_STEP_M)) + 1)
+        main_xyz = path.frames(st)[0]
+        lats = {}
+        for k, p in others.items():
+            if p.s[-1] < s0 or p.s[0] > e0:
+                continue
+            lat = lateral_offsets(main_xyz, p.p, level_tol=_BRANCH_LEVEL_M, reach=_BRANCH_REACH_M)
+            if np.isfinite(lat).any():
+                lats[k] = lat
+        if not lats:
+            continue
+        lp = paired_lateral(pairing, spec, st)
+        l0 = np.where(np.isfinite(lp), np.minimum(0.0, lp), 0.0)
+        r0 = np.where(np.isfinite(lp), np.maximum(0.0, lp), D)
+        wide_key, left, right = [], l0.copy(), r0.copy()
+        separate = {k: np.zeros(len(st), dtype=bool) for k in lats}
+        for i in range(len(st)):
+            inside, l, r = set(), l0[i], r0[i]
+            changed = True
+            while changed:
+                changed = False
+                for k, lat in lats.items():
+                    x = lat[i]
+                    if k in inside or not np.isfinite(x):
+                        continue
+                    a, b = (x + xl_s, x + xr_s) if x < 0 else (x - xr_s, x - xl_s)
+                    if a < r + xr_d - D and b > l + xl_d:
+                        inside.add(k)
+                        l, r = min(l, x), max(r, x)
+                        changed = True
+            for k, lat in lats.items():
+                separate[k][i] = np.isfinite(lat[i]) and k not in inside
+            left[i], right[i] = l, r
+            widened = l < l0[i] - _WIDEN_TOL_M or r > r0[i] + _WIDEN_TOL_M
+            wide_key.append(frozenset(inside) if widened else None)
+        states = [(w, frozenset(k for k in lats if separate[k][i])) for i, w in enumerate(wide_key)]
+        pieces = {}
+        # 분기 선로가 터널 안에서 시작·끝나면 경계를 그 선로 끝에 맞춤 (전이 벽체가 단선 터널 끝을 막음)
+        ends = np.array([x for k in lats for x in (others[k].s[0], others[k].s[-1]) if s0 < x < e0])
+
+        def snap(x):
+            if len(ends) and np.abs(ends - x).min() <= _BRANCH_STEP_M:
+                return float(ends[np.argmin(np.abs(ends - x))])
+            return x
+        for (key, sep), a, b in _state_runs(states, st, _BRANCH_MIN_RUN_M):
+            a, b = snap(a), snap(b)
+            breaks |= {x for x in (a, b) if s0 < x < e0}
+            if key is not None:
+                m = (st >= a) & (st <= b)  # 구간 안 값만 (경계 밖은 끝 값 유지: 경계에서 바로 넓어짐)
+                if not m.any():
+                    m = np.abs(st - (a + b) / 2) == np.abs(st - (a + b) / 2).min()
+                runs.append((a, b, st[m], left[m], right[m]))
+                logging.info(f"터널 {name}: 확폭 {a:.0f}~{b:.0f} (안 선로 0, {', '.join(label(k) for k in sorted(key))}, "
+                             f"본선 기준 폭 {left[m].min():+.1f} ~ {right[m].max():+.1f} m)")
+            for k in sep:
+                if k in pieces and abs(pieces[k][-1][1] - a) < 1e-6:
+                    pieces[k][-1][1] = b
+                else:
+                    pieces.setdefault(k, []).append([a, b])
+        for k, ab in pieces.items():
+            for a, b in ab:
+                bores.setdefault(k, []).append((name, a, b, st, -lats[k]))
+                logging.info(f"터널 {name}: 분기 선로 {label(k)} 단선 터널 {a:.0f}~{b:.0f} "
+                             f"(본선에서 {np.nanmin(np.abs(lats[k][(st >= a) & (st <= b)])):.1f} m 이상 떨어짐)")
+    envelope = TunnelEnvelope(runs, breaks, D) if runs or breaks else None
+    return envelope, bores
+
+
 def create_portal_builder(spec, alignment, structure_list, section, formation_half_width=4.0,
                           tracks=None, groups=None, joined_extra=()):
     """설정과 본선 선형으로 PortalBuilder 생성 (꺼져 있거나 터널이 없으면 None)
@@ -976,10 +1153,33 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
         single = (start, end, lining) if single_spec is spec or basic else _load_set(single_spec)
         main_tunnels, pairs = _split_tunnels(structure_list["tunnel"], pairing, spec,
                                              single[0].x_right - single[0].x_left)
+    # 복선 터널 안 분기 선로 (합류부): 떨어진 곳은 그 선로 단선 터널, 겹치는 곳은 확폭
+    envelope, bores = None, {}
+    if main_tunnels and pairing is not None and spec.track_spacing > 0 and not spec.single_bore and tracks:
+        if single is None and single_spec is not None:
+            single = _load_set(single_spec)
+        s_ext = _x_extent(single[2] or single[0]) if single is not None else _x_extent(start)
+        envelope, bores = _branch_bores(main_tunnels, path, tracks, pairing, spec, _x_extent(lining or start),
+                                        s_ext, skip=set(pairs))
+        if envelope is not None:
+            joined = sorted(set(joined) | set(envelope.breaks))
     builders = []
     if main_tunnels:
         builders.append(PortalBuilder(spec, start, end, path, {"tunnel": main_tunnels}, section,
-                                      formation_half_width, pairing=pairing, lining_template=lining, joined=joined))
+                                      formation_half_width, pairing=pairing, lining_template=lining, joined=joined,
+                                      envelope=envelope))
+    for k, runs in bores.items():
+        if single_spec is None:
+            logging.warning(f"갱문: 분기 선로 {k} 가 복선 터널 단면 밖에 있지만 단선 세트가 없어 터널을 만들지 않습니다.")
+            continue
+        s_start, s_end, s_lining = single
+        st = np.concatenate([r[3] for r in runs])
+        lat = np.concatenate([r[4] for r in runs])
+        order = np.argsort(st)
+        rev = BridgePairing(st[order], np.zeros(len(st), dtype=int), lat[order], {0: path}, np.inf)
+        builders.append(PortalBuilder(single_spec, s_start, s_end, _track_path(tracks[k]),
+                                      {"tunnel": [r[:3] for r in runs]}, section, formation_half_width,
+                                      pairing=rev, lining_template=s_lining, track=k, joined=joined))
     for k, tunnels in pairs.items():
         s_start, s_end, s_lining = single
         builders.append(PortalBuilder(single_spec, s_start, s_end, path, {"tunnel": tunnels}, section,
@@ -989,7 +1189,7 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
                                       lining_template=s_lining, track=k, joined=joined))
         logging.info(f"갱문: 상·하선이 벌어진 터널 {len(tunnels)}개 ({', '.join(n for n, _, _ in tunnels)}) → "
                      f"선로0·선로 {k} 에 단선 터널 ({PortalSpec.KINDS.get(single_spec.kind, single_spec.kind)})")
-    builder = (builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs
+    builder = (builders[0] if len(builders) == 1 and builders[0].track == 0 and not pairs and envelope is None
                else PortalGroup(builders, joined))
     b0 = builders[0]
     logging.info(f"갱문: 터널 {len(structure_list['tunnel'])}개, 갱문 {len(builder.portals)}개 "
