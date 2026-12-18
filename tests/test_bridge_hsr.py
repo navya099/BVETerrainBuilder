@@ -158,3 +158,91 @@ def test_gen_single_left_right_where_tracks_diverge(gen):
     assert {(p.variant, p.track) for p in decks} == {("left", 0), ("right", 1)}
     files = {f.split("/")[-1] for f in b.texture_files()}
     assert {"프로젝트 교량배치2.png", "이미지 222.png", "Polished Concrete New.jpg"} <= files
+
+
+# ── 여러 선로 교량: 선로 묶음별 교량 + 확폭교 ──
+def _multi(kind_set, paths, bridge=(100, 300), ground=20.0):
+    spec, variants = kind_set
+    return BridgeBuilder(variants["left"], spec, _path(), {"bridge": [("A", *bridge)]},
+                         lambda xy: np.full(len(xy), ground), 4.0, variants=variants,
+                         track_paths=paths, labels={1: 11, 2: 12, 3: 13})
+
+
+def _converging(spacing):
+    """선로 1 = +간격, 2 = +간격+5 → +간격, 3 = -5 → 0 (250 에서 1·본선과 합쳐짐)"""
+    k = lambda s: np.clip((250 - np.asarray(s, dtype=float)) / 100, 0, 1) * 5.0
+    return {1: _path(lambda s: np.full_like(s, spacing)), 2: _path(lambda s: spacing + k(s)),
+            3: _path(lambda s: -k(s))}
+
+
+def test_station_tracks_get_widened_bridge(hsr):
+    b = _multi(hsr, _converging(4.8))
+    decks = sorted((p for p in b.pieces if p.kind == "deck"), key=lambda p: p.start)
+    # 4선이 겹치는 곳은 확폭교 하나 (본선 기준), 두 선로가 본선·선로1 과 합쳐진 뒤는 복선교
+    assert {p.track for p in decks} == {0}
+    assert [p.variant for p in decks] == ["wide"] * 6 + ["double"] * 2
+    w = b.wides[decks[0].wide]
+    assert w.left[0] == pytest.approx(-5.0) and w.right[0] == pytest.approx(9.8)
+    assert set(w.members) == {0, 1, 2, 3}
+    # 상판: 바깥 선로 밖으로 복선교 상판 끝(왼쪽 4.33 / 오른쪽 9.13 - 4.8)까지
+    y = np.concatenate([q.vertices[:, 1] for q in b._deck(decks[0])])
+    assert y.max() == pytest.approx(5.0 + 4.33, abs=0.05)
+    assert -y.min() == pytest.approx(9.8 + 4.33, abs=0.05)
+    assert b.wide_summary() == ["교량 A: 확폭교 100~250 (6경간, 선로 0, 11, 12, 13, 바깥 선로 간격 최대 14.8 m)"]
+    # 교대: 확폭교 전체 폭
+    ab = next(p for p in b.pieces if p.kind == "abutment" and p.direction > 0)
+    assert ab.variant == "wide" and ab.left == pytest.approx(5.0 + 4.33) and ab.right == pytest.approx(9.8 + 4.33)
+
+
+def _columns(parts):
+    """교각 부재 중 지반까지 내려가는 기둥 부재(기둥 묶음 하나씩)의 횡 범위 (오른쪽 +)"""
+    foot = min(p.vertices[:, 2].min() for p in parts)
+    return sorted((-p.vertices[:, 1].max(), -p.vertices[:, 1].min()) for p in parts
+                  if p.vertices[:, 2].min() < foot + 0.01)
+
+
+def test_widened_pier_has_column_per_track_pair(hsr):
+    b = _multi(hsr, _converging(4.8))
+    pier = next(p for p in b.pieces if p.kind == "pier" and p.station == pytest.approx(125))
+    assert pier.variant == "wide"
+    parts = b._pier(pier)
+    cols = _columns(parts)
+    # 선로 -5, 0 / 4.8, 9.8 → 두 쌍 가운데 -2.5, 7.3 을 코핑 아래 끝(늘린 뒤 -4.1 ~ 9.0) 안으로 당김, 기둥 폭 4 m
+    assert len(cols) == 2
+    centers = [(a + b) / 2 for a, b in cols]
+    assert centers[0] == pytest.approx(-2.08, abs=0.05) and centers[1] == pytest.approx(6.88, abs=0.05)
+    assert all(b - a == pytest.approx(4.0, abs=0.01) for a, b in cols)
+    foot = min(p.vertices[:, 2].min() for p in parts)
+    assert foot == pytest.approx(20 - config.BRIDGE_FOOTING_EMBED_M, abs=0.01)
+    # 넓힌 코핑 아래 면
+    assert any(len(p.faces) == 2 for p in parts)
+
+
+def test_gen_widened_pier_repeats_column_pairs(gen):
+    b = _multi(gen, _converging(4.3))
+    pier = next(p for p in b.pieces if p.kind == "pier" and p.station == pytest.approx(125))
+    cols = _columns(b._pier(pier))
+    # 일반철도 복선교 기둥은 선로마다 하나(두 기둥이 한 묶음) → 선로 쌍마다 묶음 → 기둥 4개
+    assert len(cols) == 2
+    # 선로 -5, 0 / 4.3, 9.3 → 묶음 가운데 -2.5, 6.8, 묶음 폭 6.7 m (기둥 -1.2 ~ 5.5)
+    assert cols[0][0] == pytest.approx(-2.5 - 3.35, abs=0.05) and cols[1][1] == pytest.approx(6.8 + 3.35, abs=0.05)
+
+
+def test_separate_track_group_gets_own_bridge(hsr):
+    # 본선·선로1 복선 + 40 m 옆 같은 높이 복선(선로 2·3): 묶음마다 복선교, 교대도 따로
+    paths = {1: _path(4.8), 2: _path(40.0), 3: _path(44.8)}
+    b = _multi(hsr, paths)
+    decks = {(p.variant, p.track, p.partner) for p in b.pieces if p.kind == "deck"}
+    assert decks == {("double", 0, 1), ("double", 2, 3)}
+    ab = {(p.track, p.direction) for p in b.pieces if p.kind == "abutment"}
+    assert ab == {(0, 1), (0, -1), (2, 1), (2, -1)}
+    assert b.partner_tracks == [1, 2, 3]
+    assert len(b.abutment_crests(2)) == 2
+
+
+def test_far_or_other_level_tracks_are_not_bridged(hsr):
+    # 같은 측점 범위라도 멀리 있는 다른 노선, 늘 높이가 다른 선로는 교량에 넣지 않음
+    paths = {1: _path(4.8), 2: _path(2700.0), 3: _path(30.0, z=60.0)}
+    b = _multi(hsr, paths)
+    assert {p.track for p in b.pieces} == {0}
+    assert {p.variant for p in b.pieces if p.kind == "deck"} == {"double"}
