@@ -48,6 +48,7 @@ _SIDE_STEP_M = 1.0            # 평면 끝선을 따라 옆 사면 단면 간격
 _TOP_STEP_M = 2.0             # 꼭대기 선을 따라 단면 간격
 _ARC_STEPS = 6                # 1/4 원 분할 수
 _FACE_X_STEP_M = 0.25         # 갱문 테두리를 따라 평면 열 간격
+_BEVEL_OVERHANG_M = 1.0       # 경사 절단 갱문: 아치 꼭대기가 갱구면 밖으로 나오는 길이
 
 
 # 터널 세트: 갱문(시점 기준, 종점은 반전) + 라이닝 블록 + 덮어쓸 텍스처, 템플릿 선로 간격 D
@@ -63,14 +64,11 @@ TUNNEL_SETS = {
                     portal="../hsr_d5/portal.csv", lining="lining.csv",
                     texture="../hsr_d5/Polished Concrete New.jpg", spacing=4.8,
                     fit=((-4.6, 0.0, 5.0, 9.6), ((0.0, (-4.23, 0.0, 4.8, 9.03)),), 8.75 / 9.09)),
-    # 고속철도 단선(L): 통로가 왼쪽. 상대 선로가 왼쪽이면 반전(R). 갱문은 일반철도 단선 갱문을
-    # 라이닝 안쪽 단면(벽 -4.55 / 2.95, 아치 꼭대기 8.46)에 맞춰 키워 씀
+    # 고속철도 단선(L): 통로가 왼쪽. 상대 선로가 왼쪽이면 반전(R).
+    # 갱문 템플릿이 없어 라이닝 블록을 갱구면 밖으로 이어 1:n(갱구부 사면 기울기) 경사면으로 잘라 만듦
     "hsr_single": dict(label="고속철도 단선 (L/R)", dir=os.path.join(_TUNNEL_DIR, "hsr_single"),
-                       portal="../portal_start.csv", lining="lining.csv",
-                       texture="../hsr_d5/Polished Concrete New.jpg", spacing=0.0, single_bore=True,
-                       fit=((-2.92, 3.48), ((0.0, (-3.917, 2.317)), (0.931, (-4.142, 2.542)),
-                                            (1.866, (-4.318, 2.718)), (2.809, (-4.445, 2.845)),
-                                            (3.758, (-4.523, 2.923)), (4.709, (-4.55, 2.95))), 8.46 / 6.91)),
+                       portal="lining.csv", lining="lining.csv", bevel=True,
+                       texture="../hsr_d5/Polished Concrete New.jpg", spacing=0.0, single_bore=True),
 }
 
 
@@ -90,6 +88,7 @@ class PortalSpec:
     track_spacing: float = 0.0  # 복선 템플릿의 선로 간격 D (0 = 단선 템플릿, 넓힘 없음)
     portal_fit: tuple = ()     # 갱문 변형 (x 원본점, ((높이, x 대상점), ...), y 배율), TUNNEL_SETS 의 fit
     single_bore: bool = False  # 단선 터널 세트: 상대 선로 쪽(거리 무관)에 따라 L/R 반전만, 넓힘 없음
+    portal_bevel: bool = False  # 갱문 = 시점 템플릿(라이닝 블록)을 1:slope_ratio 경사면으로 자른 것
 
     KINDS = {"single": "기본 템플릿", **{k: v["label"] for k, v in TUNNEL_SETS.items()}}
 
@@ -109,7 +108,7 @@ class PortalSpec:
         return cls(start_template=portal, end_template=portal, kind=kind, mirror_end=True,
                    lining_template=path(t["lining"]), texture=path(t["texture"]),
                    track_spacing=t["spacing"], portal_fit=t.get("fit", ()),
-                   single_bore=t.get("single_bore", False), **kwargs)
+                   single_bore=t.get("single_bore", False), portal_bevel=t.get("bevel", False), **kwargs)
 
     @property
     def enabled(self):
@@ -246,6 +245,86 @@ class PortalTemplate:
     def texture_files(self):
         names = {p.texture for p in self.parts if p.texture}
         return sorted(os.path.join(self.source_dir, n) for n in names)
+
+
+def _clip_triangles(verts, faces, f):
+    """삼각형을 f(정점) >= 0 쪽만 남기고 자름 (정점 열 전체를 선형 보간: xyz + uv 등)"""
+    out_v, out_f = [], []
+    for tri in faces:
+        poly = verts[tri]
+        d = f(poly)
+        if (d >= 0).all():
+            kept = list(poly)
+        elif (d < 0).all():
+            continue
+        else:
+            kept = []
+            for i in range(3):
+                a, b, da, db = poly[i], poly[(i + 1) % 3], d[i], d[(i + 1) % 3]
+                if da >= 0:
+                    kept.append(a)
+                if (da >= 0) != (db >= 0):
+                    kept.append(a + (b - a) * (da / (da - db)))
+        base = len(out_v)
+        out_v += kept
+        out_f += [(base, base + k, base + k + 1) for k in range(1, len(kept) - 1)]
+    cols = verts.shape[1]
+    return (np.array(out_v, dtype=np.float64).reshape(-1, cols),
+            np.array(out_f, dtype=np.int64).reshape(-1, 3))
+
+
+def bevel_portal(path, slope=1.5, crown_overhang=1.0, block_length=25.0):
+    """라이닝 블록을 갱구면(z = 0) 밖으로 이어 1:slope 경사면으로 자른 경사형 갱문
+
+    경사면은 블록 꼭대기(바깥 아치 정점)에서 crown_overhang 만큼 밖(z = -crown_overhang)을 지나고,
+    아래로 1 : slope 로 내려가며 밖으로 나감: z_rim(y) = -crown_overhang - slope × (top - y).
+    잘린 테두리는 블록 끝 단면 면(z = 0 의 면)을 경사면 위로 옮겨 만듦. 블록 길이를 넘으면 블록을 이어 붙임.
+    블록 전체 길이에 걸치지 않는 부재(벽 부착물 등)는 뺌.
+    """
+    parts = load_csv_object(path)
+    L, tol = float(block_length), 0.01
+    full = [p for p in parts if p.vertices[:, 2].min() < tol and p.vertices[:, 2].max() > L - tol]
+    if not full:
+        raise ValueError(f"라이닝 블록에 전체 길이 부재가 없습니다: {path}")
+    top = max(float(p.vertices[:, 1].max()) for p in full)
+    bottom = min(float(p.vertices[:, 1].min()) for p in full)
+    reach = crown_overhang + slope * (top - bottom)  # 갱문 길이 (갱구면 ~ 바닥 끝)
+    n = int(np.ceil(reach / L - 1e-9))
+
+    def z_rim(y):
+        return -crown_overhang - slope * (top - y)
+    outward = np.array([0.0, slope, -1.0])  # 경사면 바깥 (위·터널 밖) 방향
+    out = []
+    for p in full:
+        tri = p.vertices[p.faces]
+        z = tri[:, :, 2]
+        cap0 = (np.abs(z) < tol).all(axis=1)
+        cap = cap0 | (np.abs(z - L) < tol).all(axis=1)
+        uv = p.uv if p.uv is not None else np.zeros((len(p.vertices), 2))
+        cols = np.column_stack([p.vertices, uv])
+        verts, faces = [], []
+        for k in range(n):  # 블록을 갱구면 밖으로 k 번째 (z: -(k+1)L ~ -kL)
+            v = cols.copy()
+            v[:, 2] -= (k + 1) * L
+            cv, cf = _clip_triangles(v, p.faces[~cap], lambda q: q[:, 2] - z_rim(q[:, 1]))
+            faces.append(cf + sum(len(a) for a in verts))
+            verts.append(cv)
+        # 테두리: 블록 끝 단면(z = 0) 면을 경사면 위로
+        rim_f = p.faces[cap0]
+        if len(rim_f):
+            rv = cols[np.unique(rim_f)].copy()
+            idx = {int(i): j for j, i in enumerate(np.unique(rim_f))}
+            rf = np.array([[idx[int(i)] for i in t] for t in rim_f])
+            rv[:, 2] = z_rim(rv[:, 1])
+            tr = rv[rf][:, :, :3]
+            nrm = np.cross(tr[:, 1] - tr[:, 0], tr[:, 2] - tr[:, 0])
+            rf = np.where((nrm @ outward < 0)[:, None], rf[:, ::-1], rf)
+            faces.append(rf + sum(len(a) for a in verts))
+            verts.append(rv)
+        allv, allf = np.vstack(verts), np.vstack(faces)
+        out.append(MeshPart(allv[:, :3], allf, np.zeros(len(allf), dtype=bool),
+                            allv[:, 3:5] if p.uv is not None else None, p.color, p.texture))
+    return PortalTemplate(out, os.path.dirname(os.path.abspath(path)), os.path.basename(path) + " (경사 절단)")
 
 
 @dataclass(frozen=True)
@@ -603,7 +682,10 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     spec.validate()
     rails = [r for r in alignment.raildata if r]
     path = TrackPath([r.station for r in rails], [(r.coord.x, r.coord.y, r.coord.z) for r in rails])
-    start = PortalTemplate.load(spec.start_template)
+    if spec.portal_bevel:
+        start = bevel_portal(spec.start_template, spec.slope_ratio, _BEVEL_OVERHANG_M)
+    else:
+        start = PortalTemplate.load(spec.start_template)
     if spec.portal_fit:
         x_src, levels, y_scale = spec.portal_fit
         start = start.fitted(x_src, levels, y_scale)

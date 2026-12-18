@@ -8,7 +8,7 @@ import pytest
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgePairing, TrackPath
 from structure.csv_object import MeshPart, retexture
-from structure.portal import TUNNEL_SETS, PortalBuilder, PortalSpec, PortalTemplate
+from structure.portal import TUNNEL_SETS, PortalBuilder, PortalSpec, PortalTemplate, _clip_triangles, bevel_portal
 from structure.tunnel_lining import LiningTemplate, place_blocks
 
 SET = TUNNEL_SETS["hsr_d5"]
@@ -197,26 +197,45 @@ def test_fitted_interpolates_targets_by_height():
 
 def test_single_bore_set():
     s = PortalSpec.from_set("hsr_single").validate()
-    assert s.single_bore and s.track_spacing == 0.0
-    assert os.path.basename(s.start_template) == "portal_start.csv"
-    x_src, levels, y_scale = s.portal_fit
-    fit = PortalTemplate.load(s.start_template).fitted(x_src, levels, y_scale)
+    assert s.single_bore and s.portal_bevel and s.track_spacing == 0.0
+    assert s.start_template == s.lining_template  # 갱문 = 라이닝 블록을 경사 절단
     lining = LiningTemplate.load(s.lining_template)
     lv = np.vstack([p.vertices[p.faces].reshape(-1, 3) for p in lining.parts])
     assert lv[:, 0].min() == pytest.approx(-4.55, abs=0.01) and lv[:, 0].max() == pytest.approx(2.95, abs=0.01)
-    # 갱문 안쪽(라이닝 텍스처 부재) 단면이 라이닝 안쪽 단면을 감쌈: 아치 꼭대기 8.46, 벽 -4.55 / 2.95
-    inner = [p for p in PortalTemplate.load(s.start_template).parts if "0011" in (p.texture or "")][0]
-    names = [p.texture for p in PortalTemplate.load(s.start_template).parts]
-    fv = fit.parts[names.index(inner.texture)].vertices
-    face = fv[np.abs(fv[:, 2]) < 0.05]
-    assert face[:, 1].max() == pytest.approx(8.46, abs=0.05)
-    assert face[:, 0].min() == pytest.approx(-4.55, abs=0.05) and face[:, 0].max() == pytest.approx(2.95, abs=0.05)
+
+
+def test_bevel_portal_cuts_lining_block_on_slope():
+    s = PortalSpec.from_set("hsr_single")
+    t = bevel_portal(s.lining_template, slope=1.5, crown_overhang=1.0)
+    assert len(t.parts) == 2  # 벽 부착물(블록 일부 길이) 제외
+    v = np.vstack([p.vertices for p in t.parts])
+    top, bottom = t.top, v[:, 1].min()
+    assert top == pytest.approx(8.807, abs=0.01) and bottom == pytest.approx(-1.142, abs=0.01)
+    assert t.hood_length == pytest.approx(1.0 + 1.5 * (top - bottom), abs=0.01)
+    assert v[:, 2].max() == pytest.approx(0.0, abs=1e-6)
+    # 모든 정점이 경사면 안쪽(터널 쪽): z >= -1 - 1.5 × (top - y)
+    assert (v[:, 2] >= -1.0 - 1.5 * (top - v[:, 1]) - 1e-6).all()
+    # 갱구면 단면은 라이닝 블록 단면 그대로
+    assert (t.x_left, t.x_right) == pytest.approx((-4.9, 3.3), abs=0.01)
+    # 테두리 면은 경사면 바깥(위·터널 밖)을 향함
+    tri = np.vstack([p.vertices[p.faces] for p in t.parts])
+    z, y = tri[:, :, 2], tri[:, :, 1]
+    on_rim = (np.abs(z - (-1.0 - 1.5 * (top - y))) < 1e-6).all(axis=1)
+    n = np.cross(tri[on_rim, 1] - tri[on_rim, 0], tri[on_rim, 2] - tri[on_rim, 0])
+    assert on_rim.sum() > 50 and (n @ np.array([0.0, 1.5, -1.0]) > 0).all()
+
+
+def test_clip_triangles():
+    v = np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0]], dtype=float)
+    cv, cf = _clip_triangles(v, np.array([[0, 1, 2]]), lambda q: 1.0 - q[:, 0])  # x <= 1
+    assert len(cf) == 2 and cv[:, 0].max() == pytest.approx(1.0)
+    area = sum(np.linalg.norm(np.cross(cv[f[1]] - cv[f[0]], cv[f[2]] - cv[f[0]])) / 2 for f in cf)
+    assert area == pytest.approx(1.5)
 
 
 def _single_builder(lateral):
     spec = PortalSpec.from_set("hsr_single")
-    x_src, levels, y_scale = spec.portal_fit
-    start = PortalTemplate.load(spec.start_template).fitted(x_src, levels, y_scale)
+    start = bevel_portal(spec.start_template, spec.slope_ratio)
     path = _straight_path()
     st = path.s
     lat = np.full(len(st), float(lateral))
@@ -241,6 +260,8 @@ def test_single_bore_mirrors_by_partner_side(caplog):
     assert (t.x_left, t.x_right) == pytest.approx((-t0.x_right, -t0.x_left))
     lv = np.vstack([p.vertices for p in b.build_lining(("T1", 200.0, 300.0))])
     assert -lv[:, 1].max() == pytest.approx(-3.3, abs=0.01) and -lv[:, 1].min() == pytest.approx(4.9, abs=0.01)
+    hv = np.vstack([p.vertices for p in b.build_hood(_portal(b, 1))])
+    assert -hv[:, 1].max() == pytest.approx(-3.3, abs=0.01) and -hv[:, 1].min() == pytest.approx(4.9, abs=0.01)
     # 상대 선로가 단면 폭보다 가까우면 경고
     b = _single_builder(4.8)
     with caplog.at_level(logging.WARNING):
