@@ -305,3 +305,13 @@ def test_u_wall_top_linear_like_drawing():
     expect = lin.tops[0, 0] + (lin.tops[-1, 0] - lin.tops[0, 0]) * 0.5
     assert lin.tops[mid, 0] == pytest.approx(expect, abs=0.05)
     assert np.all(np.diff(lin.tops[:, 0]) <= 1e-9)  # 고르게 줄어듦
+
+
+def test_runs_merge_short_pieces():
+    from structure.utype import _runs
+    st = np.arange(0, 100.1, 5.0)
+    vals = ["d"] * 8 + ["s"] * 2 + ["d"] * 3 + ["s"] * 8  # 10 m 짜리 단선은 앞 구간에 붙음
+    runs = _runs(vals, st, 20.0)
+    assert [r[0] for r in runs] == ["d", "s"]
+    assert runs[1][1] == 13 and runs[-1][2] == len(st) - 1
+    assert _runs(["s"] * 5, st[:5], 20.0) == [("s", 0, 4)]
