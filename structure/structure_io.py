@@ -63,6 +63,30 @@ class StructureLoader:
         return out
 
 
+# 교량 정의 xlsx (BridgeSpec.detail_path): 머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성
+BRIDGE_DETAIL_SHEET = "교량구간"
+
+
+def parse_bridge_detail(filepath, sheet=BRIDGE_DETAIL_SHEET):
+    """교량 정의 `교량구간` 시트 → [(교량이름, 시점, 종점, 상부형식, 경간구성)] (시트가 없으면 첫 시트)"""
+    try:
+        df = pd.read_excel(filepath, sheet_name=sheet, header=None)
+    except ValueError:
+        df = pd.read_excel(filepath, sheet_name=0, header=None)
+    out = []
+    for row in df.itertuples(index=False):
+        row = list(row) + [None] * 5
+        try:
+            s, e = float(row[1]), float(row[2])
+        except (TypeError, ValueError):
+            continue  # 머리글·빈 줄
+        if pd.isna(s) or pd.isna(e):
+            continue
+        out.append((row[0], s, e, None if pd.isna(row[3]) else row[3], None if pd.isna(row[4]) else row[4]))
+    logging.info(f"교량 정의 {len(out)}줄 ({filepath})")
+    return out
+
+
 def _number(v):
     """정수 측점은 정수로 (엑셀에서 1450.0 대신 1450)"""
     v = float(v)
