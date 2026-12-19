@@ -239,6 +239,31 @@ class MainGUI:
                        ("rahmen_parapet", "방호벽 높이 (m, 0=없음)")]
         for key, label in rahmen_keys:
             add_entry(bridge_frame, key, label, getattr(self.bridge, key))
+        # 교량 정의 xlsx (`교량구간` 시트): 구간별 상부형식(PSC / STBOX / 아치)·경간구성
+        row = len(bridge_frame.grid_slaves(column=0))
+        ttk.Label(bridge_frame, text="교량 정의 xlsx (`교량구간` 시트, 비우면 모두 PSC)").grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        detail_path = tk.StringVar(value=self.bridge.detail_path)
+        option_win.bridge_detail_path = detail_path
+        detail_row = ttk.Frame(bridge_frame)
+        detail_row.grid(row=row + 1, column=0, columnspan=2, sticky="ew", pady=2)
+        ttk.Entry(detail_row, textvariable=detail_path, width=24).pack(side="left", fill="x", expand=True)
+
+        def browse_detail():
+            path = filedialog.askopenfilename(parent=option_win,
+                                              filetypes=[("Excel", "*.xlsx"), ("모든 파일", "*.*")])
+            if path:
+                detail_path.set(path)
+
+        ttk.Button(detail_row, text="찾기", command=browse_detail).pack(side="left", padx=(4, 0))
+        ttk.Label(bridge_frame, text="머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40)",
+                  foreground="gray").grid(row=row + 2, column=0, columnspan=2, sticky="w")
+        form_keys = [("stbox_depth", "STBOX 거더 높이 (m, 0=경간/18)"), ("stbox_width", "STBOX 박스 폭 (m)"),
+                     ("arch_rise", "아치 높이 / 경간"), ("arch_rib", "아치 리브·타이 폭 (m)"),
+                     ("arch_tie", "아치 타이 높이 (m)"), ("arch_panel", "아치 행어 격점 간격 (m)"),
+                     ("arch_clear", "아치 브레이싱 최소 높이 (m)")]
+        for key, label in form_keys:
+            add_entry(bridge_frame, key, label, getattr(self.bridge, key))
 
         # ── 터널 갱문 ──
         portal_var = tk.BooleanVar(value=self.portal.enabled)
@@ -370,7 +395,8 @@ class MainGUI:
                 bridge = BridgeSpec(template_path=bridge_path.get().strip(), span=values["bridge_span"],
                                     abutment=abutment_var.get(),
                                     kind=bridge_kinds[combo_bridge.current()],
-                                    **{k: values[k] for k, _ in rahmen_keys}).validate()
+                                    detail_path=detail_path.get().strip(),
+                                    **{k: values[k] for k, _ in rahmen_keys + form_keys}).validate()
             except ValueError as err:
                 messagebox.showerror("입력 오류", str(err))
                 return

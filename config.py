@@ -79,6 +79,21 @@ RAHMEN_SLAB_M = 1.0         # 슬래브 두께
 RAHMEN_BEAM_M = 1.0         # 보 높이 (슬래브 아래)
 RAHMEN_PARAPET_M = 1.0      # 방호벽 높이
 RAHMEN_GROUP_GAP_M = 30.0   # 라멘 하나에 넣는 선로 사이 최대 간격 (승강장 포함)
+# 교량 상부형식 (교량 정의 xlsx `교량구간` 시트): 강박스 거더(STBOX)·아치(닐슨) 기본 치수 (m)
+STBOX_DEPTH_RATIO = 18.0    # 거더 높이 자동 = 경간 / 이 값 (최소 STBOX_MIN_DEPTH_M)
+STBOX_MIN_DEPTH_M = 2.0
+STBOX_WIDTH_M = 2.4         # 박스 하부 플랜지 폭 (상부 플랜지 = + 0.6)
+STBOX_PITCH_M = 5.5         # 박스 하나가 받치는 슬래브 폭 (슬래브 폭 / 이 값 → 박스 개수)
+ARCH_RISE_RATIO = 0.17      # 아치 높이 / 경간
+ARCH_RIB_M = 1.2            # 아치 리브 폭 (높이 = 1.3배)
+ARCH_TIE_M = 2.0            # 타이(보강거더) 높이
+ARCH_PANEL_M = 8.0          # 행어 격점 간격
+ARCH_CLEAR_M = 7.0          # 리브 사이 수평 브레이싱을 넣는 최소 높이 (레일면 위)
+BEARING_M = 0.4             # 상부형식 받침 높이
+STEEL_COLOR = (118, 132, 146, 255)
+# 템플릿 슬래브 하면 (레일면 기준 y, 그 아래 거더를 형식별 거더로 바꿈). 없는 템플릿은 자동 추정
+BRIDGE_SLAB_CUT = {"psc_girder_single.csv": -0.9, "psc_girder_double.csv": -0.9,
+                   "hsr_double.csv": -1.05, "hsr_single_left.csv": -1.3, "hsr_single_right.csv": -1.3}
 # 터널 갱문 템플릿 (시점 / 좌우 반전된 종점용)
 DEFAULT_PORTAL_START_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_start.csv")
 DEFAULT_PORTAL_END_TEMPLATE = os.path.join(ASSETS_DIR, "tunnel", "portal_end.csv")
