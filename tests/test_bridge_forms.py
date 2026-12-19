@@ -154,3 +154,65 @@ def test_form_spec_validation(tmp_path):
         BridgeSpec(kind="hsr", stbox_depth=-1).validate()
     with pytest.raises(ValueError):
         BridgeSpec(kind="hsr", detail_path=str(tmp_path / "none.xlsx")).validate()
+
+
+def _multi(hsr, rows):
+    spec, variants = hsr
+    sl = {"bridge": [("A", 100, 560)]}
+    return BridgeBuilder(variants["left"], spec, _path(), sl, lambda xy: np.full(len(xy), 20.0), 4.0,
+                         variants=variants, track_paths={1: _path(4.8), 2: _path(30.0)}, labels={1: 11, 2: 12},
+                         sections=match_sections(sl["bridge"], rows))
+
+
+def _forms(b, track):
+    return sorted((round(p.start), round(p.end), p.form) for p in b.pieces
+                  if p.kind == "deck" and track in b._members(p) and p.form != "psc")
+
+
+def test_track_specific_rows_apply_to_that_track_group_only(hsr):
+    rows = [("A", 200, 340, "STBOX", "40+60+40"), ("A", 340, 460, "아치", 120, 12)]
+    b = _multi(hsr, rows)
+    assert _forms(b, 0) == [(200, 240, "stbox"), (240, 300, "stbox"), (300, 340, "stbox")]   # 복선교 0·11
+    assert _forms(b, 2) == _forms(b, 0) + [(340, 460, "arch")]
+    # 선로 12 묶음 밖은 아치 구간 경계(340·460) 교각이 없음 → 공통 배치 그대로 (340~460 PSC 25 m 근처 등분)
+    piers0 = sorted(round(p.station) for p in b.pieces if p.kind == "pier" and 0 in b._members(p))
+    assert 460 not in piers0 and 340 in piers0
+    piers2 = sorted(round(p.station) for p in b.pieces if p.kind == "pier" and 2 in b._members(p))
+    assert 460 in piers2
+    assert {p.layout for p in b.pieces if p.kind == "deck" and 2 in b._members(p)} == {12}
+    assert b.form_summary() == [
+        "교량 A (공통): PSC 100~200 (4@25), STBOX 200~340 (40+60+40), PSC 340~560 (9@24.4)",
+        "교량 A (선로 12 묶음): PSC 100~200 (4@25), STBOX 200~340 (40+60+40), 아치 340~460 (120), "
+        "PSC 460~560 (4@25)"]
+    # 교대는 묶음마다 하나씩 그대로
+    assert sum(p.kind == "abutment" for p in b.pieces) == 4
+
+
+def test_track_row_on_double_bridge_partner_and_unknown_rail(hsr, caplog):
+    b = _multi(hsr, [("A", 340, 460, "아치", 120, 11), ("A", 200, 300, "STBOX", None, 99)])
+    assert _forms(b, 0) == [(340, 460, "arch")]     # 선로 11 은 본선과 복선교 → 그 복선교가 아치
+    assert _forms(b, 2) == []
+    assert "선로 번호 99" in caplog.text
+
+
+def test_parse_bridge_detail_rail_column(tmp_path):
+    path = tmp_path / "bridge.xlsx"
+    rows = [["교량이름", "시작측점", "끝측점", "상부형식", "경간구성", "선로 번호"], ["A", 100, 200, "STBOX", "40+60", 3],
+            ["A", 200, 320, "아치", 120, None]]
+    with pd.ExcelWriter(path) as w:
+        pd.DataFrame(rows).to_excel(w, sheet_name="교량구간", header=False, index=False)
+    out = parse_bridge_detail(str(path))
+    assert out[0][5] == 3 and len(out[1]) == 5
+    (a, b), = match_sections([("A", 0, 400)], out).values()
+    assert a.rail == 3 and b.rail is None
+
+
+def test_rail_number_covers_all_fragments_of_that_rail(hsr):
+    # 선로 번호 12 가 조각 둘(2 = 교량 밖 먼 곳, 3 = 교량 위 +30 m)
+    spec, variants = hsr
+    sl = {"bridge": [("A", 100, 560)]}
+    b = BridgeBuilder(variants["left"], spec, _path(), sl, lambda xy: np.full(len(xy), 20.0), 4.0,
+                      variants=variants, track_paths={1: _path(4.8), 2: _path(3000.0), 3: _path(30.0)},
+                      labels={1: 11, 2: 12, 3: 12},
+                      sections=match_sections(sl["bridge"], [("A", 340, 460, "아치", 120, 12)]))
+    assert _forms(b, 3) == [(340, 460, "arch")] and _forms(b, 0) == []

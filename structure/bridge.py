@@ -436,6 +436,7 @@ class BridgePiece:
     wide: int = -1           # 확폭교: BridgeBuilder.wides 번호
     form: str = "psc"        # 상부형식 (FORMS)
     adj: tuple = ()          # 교각·교대: 맞닿은 경간 ((형식, 길이), ...)
+    layout: int = -1         # 선로별 교량 정의를 따른 배치면 그 선로 번호 (-1 = 공통 배치)
 
 
 def layout_bridge(name, start, end, span, abutment=True):
@@ -505,6 +506,7 @@ class BridgeSection:
     end: float
     form: str = "psc"
     spans: object = None
+    rail: object = None   # 선로 번호 (None = 교량 안 모든 선로 묶음, 그 밖은 그 선로를 포함하는 묶음만)
 
     def joints(self, a, b, default_span):
         """a~b (이 구간 안) 경간 이음 측점"""
@@ -567,7 +569,15 @@ def match_sections(bridges, rows):
     """교량 정의 줄 → {교량 이름: [BridgeSection]} (이름이 같은 교량, 없으면 줄 가운데를 포함하는 교량, 교량 범위로 자름)"""
     out = {}
     for row in rows:
-        name, s, e, form_text, spans_text = (list(row) + [None] * 5)[:5]
+        name, s, e, form_text, spans_text, rail = (list(row) + [None] * 6)[:6]
+        if rail is not None and not (isinstance(rail, float) and math.isnan(rail)):
+            try:
+                rail = int(float(rail))
+            except (TypeError, ValueError):
+                logging.warning(f"교량 정의 {name} {s}~{e}: 선로 번호 '{rail}' 가 숫자가 아니라 모든 선로에 적용합니다.")
+                rail = None
+        else:
+            rail = None
         s, e = float(s), float(e)
         if e < s:
             s, e = e, s
@@ -592,8 +602,8 @@ def match_sections(bridges, rows):
         if isinstance(spans, list) and abs(sum(spans) - (e - s)) > 0.5:
             logging.warning(f"교량 정의 {name} {s:g}~{e:g}: 경간 합 {sum(spans):g} m 가 구간 길이 {e - s:g} m 와 달라 "
                             f"비율대로 맞춥니다.")
-        out.setdefault(b[0], []).append(BridgeSection(b[0], s, e, form, spans) if (a, z) == (s, e) else
-                                        _clip_section(BridgeSection(b[0], s, e, form, spans), a, z))
+        sec = BridgeSection(b[0], s, e, form, spans, rail)
+        out.setdefault(b[0], []).append(sec if (a, z) == (s, e) else _clip_section(sec, a, z))
     return out
 
 
@@ -852,14 +862,48 @@ class BridgeBuilder:
                 track = 0
             rahmen.append((rn, rs, re_, track))
         self.sections = sections or {}
+        rail_tracks = {}  # 선로 번호 → 그 번호의 선로들 (한 선로가 여러 조각이면 모두)
+        for k, v in self.labels.items():
+            rail_tracks.setdefault(v, set()).add(k)
+        self.track_rail = {}  # 선로별 교량 정의가 걸린 선로 → 선로 번호
         for name, s, e in structure_list.get("bridge", []):
             s, e = max(float(s), lo), min(float(e), hi)
             zones = sorted((rn, max(rs, s), min(re_, e), k) for rn, rs, re_, k in rahmen if rs < e and re_ > s)
             secs = [replace(x, start=max(x.start, s), end=min(x.end, e)) if isinstance(x.spans, (float, type(None)))
                     else _clip_section(x, max(x.start, s), min(x.end, e))
                     for x in self.sections.get(name, []) if x.start < e - 0.5 and x.end > s + 0.5]
-            pieces = _layout_zones(name, s, e, spec.span, spec.abutment, [z[1:3] for z in zones], secs)
-            self.pieces += self._layout_tracks(pieces, s, e, zones, grouped=bool(variants))
+            # 선로 번호가 있는 줄: 그 선로를 포함하는 묶음만 따로 배치 (공통 줄 + 그 선로 줄)
+            common, special = [], {}
+            for x in secs:
+                if x.rail is None:
+                    common.append(x)
+                    continue
+                ks = rail_tracks.get(x.rail) or ({x.rail} if x.rail in self.paths else set())
+                if not ks or (not variants and 0 not in ks):
+                    logging.warning(f"교량 정의 {name} {x.start:g}~{x.end:g}: 선로 번호 {x.rail} 이 "
+                                    f"{'없어' if not ks else '단선 템플릿에서는 쓸 수 없어'} 무시합니다.")
+                    continue
+                if not variants:  # 단선 템플릿: 본선 = 공통
+                    common.append(x)
+                    continue
+                special.setdefault(x.rail, []).append(x)
+                for k in ks:
+                    self.track_rail[k] = x.rail
+            cuts = [z[1:3] for z in zones]
+            layouts = [(-1, _layout_zones(name, s, e, spec.span, spec.abutment, cuts, common))]
+            for k in sorted(special):
+                merged = sorted(common + special[k], key=lambda x: x not in special[k])  # 선로 줄이 뒤(우선)
+                layouts.append((k, _layout_zones(name, s, e, spec.span, spec.abutment, cuts, merged)))
+            made = self._layout_tracks(layouts, s, e, zones, grouped=bool(variants))
+            for k, rows_k in special.items():
+                for x in rows_k:
+                    if not any(p.kind == "deck" and p.layout == k and p.start < x.end - 1e-6 and p.end > x.start + 1e-6
+                               for p in made):
+                        there = sorted({self.labels.get(t, t) for p in made if p.kind == "deck"
+                                        and p.start < x.end and p.end > x.start for t in self._members(p)})
+                        logging.warning(f"교량 정의 {name} {x.start:g}~{x.end:g}: 선로 {x.rail} 이 그 구간 교량에 없어 "
+                                        f"무시합니다 (교량 선로: {', '.join(map(str, there))}).")
+            self.pieces += made
 
     # ── 복선 형식: 선로 묶음별 형식 선택 ─────────────────────
     @property
@@ -991,19 +1035,33 @@ class BridgeBuilder:
             out += self._cluster_pieces(rows, members, gs, base)
         return out
 
-    def _layout_tracks(self, pieces, start, end, zones=(), grouped=True):
+    def _members(self, p):
+        """배치 단위가 덮는 선로들"""
+        if p.wide >= 0:
+            return set(self.wides[p.wide].members)
+        return {p.track} | ({p.partner} if p.partner >= 0 else set())
+
+    def _layout_tracks(self, layouts, start, end, zones=(), grouped=True):
         """교량 하나(본선 측점 start~end)의 배치 단위를 선로 묶음별로
 
+        layouts: [(선로 번호 또는 -1, 배치 단위)] — -1 = 공통 배치, r = 선로 번호 r 의 선로를 포함하는 묶음이
+        따르는 배치(선로별 교량 정의, self.track_rail). 묶음에 여러 선로별 배치가 걸리면 번호가 작은 선로 것. 단일 목록도 받음(공통 배치).
         zones: 라멘 구간 [(이름, 시점, 종점, 선로)]. 그 선로를 포함하는 정거장 선로 묶음은 경간·교각 대신 라멘 블록,
         나머지 선로는 보통 교량. grouped=False(단선 템플릿): 본선만"""
-        decks = [p for p in pieces if p.kind == "deck"]
-        if not decks:
+        if layouts and isinstance(layouts[0], BridgePiece):
+            layouts = [(-1, layouts)]
+        layouts = [(k, ps) for k, ps in layouts if any(p.kind == "deck" for p in ps)]
+        if not layouts:
             return []
-        span_grids = []
-        for p in decks:
-            n = max(3, int(math.ceil((p.end - p.start) / _SAMPLE_M)) + 1)
-            span_grids.append(np.linspace(p.start, p.end, n))
-        grid = np.unique(np.round(np.concatenate(span_grids), 6))
+        specials = {k for k, _ in layouts if k >= 0}
+        track_rail = getattr(self, "track_rail", {})
+        span_grids = {}
+        for _, ps in layouts:
+            for p in ps:
+                if p.kind == "deck" and (p.start, p.end) not in span_grids:
+                    n = max(3, int(math.ceil((p.end - p.start) / _SAMPLE_M)) + 1)
+                    span_grids[(p.start, p.end)] = np.linspace(p.start, p.end, n)
+        grid = np.unique(np.round(np.concatenate(list(span_grids.values())), 6))
         paths = {k: p for k, p in self.paths.items()
                  if k == 0 or (p.s[-1] >= start - 1e-6 and p.s[0] <= end + 1e-6)}
         rows = _RowTracks(paths if grouped else {0: self.path}, grid)
@@ -1023,24 +1081,38 @@ class BridgeBuilder:
         def skip_at(lo, hi):
             return set().union(*[m for a, b, m in skips if lo >= a - 1e-6 and hi <= b + 1e-6])
 
-        for p, sg in zip(decks, span_grids):
-            gs = np.unique([rows.index(s) for s in sg])
-            skip = skip_at(p.start, p.end)
-            made = (self._span_pieces(rows, p, gs, skip) if grouped else
-                    ([] if 0 in skip else [p]))
-            out += made
-            if p.start <= start + 1e-6:
-                first += made
-            if p.end >= end - 1e-6:
-                last += made
-        for p in pieces:
-            if p.kind == "pier":
-                skip = skip_at(p.station, p.station)
-                if grouped:
-                    out += self._span_pieces(rows, p, np.array([rows.index(p.station)]), skip)
-                elif 0 not in skip:
-                    out.append(p)
-        for p in pieces:
+        def owns(key, made):
+            """이 배치(key)가 맡는 묶음만"""
+            if not specials:
+                return made
+            keep = []
+            for q in made:
+                hit = {track_rail[t] for t in self._members(q) if t in track_rail} & specials
+                if (min(hit) if hit else -1) == key:
+                    keep.append(replace(q, layout=key) if key >= 0 else q)
+            return keep
+
+        for key, pieces in layouts:
+            for p in pieces:
+                if p.kind != "deck":
+                    continue
+                gs = np.unique([rows.index(s) for s in span_grids[(p.start, p.end)]])
+                skip = skip_at(p.start, p.end)
+                made = owns(key, self._span_pieces(rows, p, gs, skip) if grouped else
+                            ([] if 0 in skip else [p]))
+                out += made
+                if p.start <= start + 1e-6:
+                    first += made
+                if p.end >= end - 1e-6:
+                    last += made
+            for p in pieces:
+                if p.kind == "pier":
+                    skip = skip_at(p.station, p.station)
+                    if grouped:
+                        out += owns(key, self._span_pieces(rows, p, np.array([rows.index(p.station)]), skip))
+                    elif 0 not in skip:
+                        out.append(p)
+        for p in layouts[0][1]:
             if p.kind == "abutment":
                 near = first if p.direction > 0 else last
                 if grouped or any(d.kind == "rahmen" for d in near):
@@ -1123,6 +1195,8 @@ class BridgeBuilder:
                 hi.append(lat + fw)
             main = next((d for d in own if d.track == ref), own[0])
             ab = replace(piece, variant=main.variant, track=main.track, partner=main.partner, wide=main.wide,
+                         form=main.form if main.kind == "deck" else piece.form,
+                         adj=((main.form, main.end - main.start),) if main.kind == "deck" else piece.adj,
                          left=max(1e-3, -min(lo)), right=max(1e-3, max(hi)))
             if main.track != ref:  # 교대 폭은 ref 기준 → 놓는 선로 기준으로 옮김
                 lat = rows.lateral(ref, main.track, g)[0]
@@ -1131,7 +1205,7 @@ class BridgeBuilder:
             self.abutment_members |= {k for k in members if k > 0}
             if piece.direction > 0:  # 받침은 상판마다
                 out += [replace(piece, kind="bearing", variant=d.variant, track=d.track, partner=d.partner,
-                                wide=d.wide) for d in own if d is not main]
+                                wide=d.wide, form=d.form) for d in own if d is not main]
         return out
 
     def wide_summary(self):
@@ -1732,17 +1806,27 @@ class BridgeBuilder:
         """상부형식 구간 로그: 교량·형식별로 이어진 본선(놓는 선로 0 또는 첫 선로) 경간"""
         out = []
         for name in self.sections:
-            decks = sorted({(p.start, p.end, p.form) for p in self.pieces if p.kind == "deck" and p.bridge == name})
-            runs = []
-            for a, b, f in decks:
-                if runs and runs[-1][2] == f and abs(runs[-1][1] - a) < 1e-6:
-                    runs[-1][1] = b
-                    runs[-1][3].append(b - a)
-                else:
-                    runs.append([a, b, f, [b - a]])
-            text = ", ".join(f"{FORMS[f]} {a:.0f}~{b:.0f} ({_spans_text(ls)})" for a, b, f, ls in runs)
-            out.append(f"교량 {name}: {text}")
+            keys = sorted({p.layout for p in self.pieces if p.kind == "deck" and p.bridge == name})
+            for key in keys:
+                out.append(self._form_line(name, key, len(keys) > 1))
         return out
+
+    def _form_line(self, name, key, labelled):
+        """교량 하나·배치 하나의 형식별 경간 줄"""
+        decks = sorted({(p.start, p.end, p.form) for p in self.pieces
+                        if p.kind == "deck" and p.bridge == name and p.layout == key})
+        runs = []
+        for a, b, f in decks:
+            if runs and runs[-1][2] == f and abs(runs[-1][1] - a) < 1e-6:
+                runs[-1][1] = b
+                runs[-1][3].append(b - a)
+            else:
+                runs.append([a, b, f, [b - a]])
+        text = ", ".join(f"{FORMS[f]} {a:.0f}~{b:.0f} ({_spans_text(ls)})" for a, b, f, ls in runs)
+        if not labelled:
+            return f"교량 {name}: {text}"
+        who = "공통" if key < 0 else f"선로 {key} 묶음"
+        return f"교량 {name} ({who}): {text}"
 
     def rahmen_summary(self):
         """라멘 구간 로그: (이름, 측점 범위, 블록 수, 선로, 폭 범위)"""

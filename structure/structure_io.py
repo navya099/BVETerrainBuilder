@@ -63,12 +63,12 @@ class StructureLoader:
         return out
 
 
-# 교량 정의 xlsx (BridgeSpec.detail_path): 머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성
+# 교량 정의 xlsx (BridgeSpec.detail_path): 머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성, 선로 번호(선택)
 BRIDGE_DETAIL_SHEET = "교량구간"
 
 
 def parse_bridge_detail(filepath, sheet=BRIDGE_DETAIL_SHEET):
-    """교량 정의 `교량구간` 시트 → [(교량이름, 시점, 종점, 상부형식, 경간구성)] (시트가 없으면 첫 시트)"""
+    """교량 정의 `교량구간` 시트 → [(교량이름, 시점, 종점, 상부형식, 경간구성[, 선로 번호])] (시트가 없으면 첫 시트)"""
     try:
         df = pd.read_excel(filepath, sheet_name=sheet, header=None)
     except ValueError:
@@ -82,7 +82,10 @@ def parse_bridge_detail(filepath, sheet=BRIDGE_DETAIL_SHEET):
             continue  # 머리글·빈 줄
         if pd.isna(s) or pd.isna(e):
             continue
-        out.append((row[0], s, e, None if pd.isna(row[3]) else row[3], None if pd.isna(row[4]) else row[4]))
+        item = (row[0], s, e, None if pd.isna(row[3]) else row[3], None if pd.isna(row[4]) else row[4])
+        if not pd.isna(row[5]):  # 선로 번호 (비우면 교량 안 모든 선로 묶음)
+            item += (row[5],)
+        out.append(item)
     logging.info(f"교량 정의 {len(out)}줄 ({filepath})")
     return out
 
