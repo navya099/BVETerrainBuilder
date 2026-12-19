@@ -256,7 +256,7 @@ class MainGUI:
                 detail_path.set(path)
 
         ttk.Button(detail_row, text="찾기", command=browse_detail).pack(side="left", padx=(4, 0))
-        ttk.Label(bridge_frame, text="머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40)",
+        ttk.Label(bridge_frame, text="머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40),\n선로 번호(비우면 모든 선로 묶음)",
                   foreground="gray").grid(row=row + 2, column=0, columnspan=2, sticky="w")
         form_keys = [("stbox_depth", "STBOX 거더 높이 (m, 0=경간/18)"), ("stbox_width", "STBOX 박스 폭 (m)"),
                      ("arch_rise", "아치 높이 / 경간"), ("arch_rib", "아치 리브·타이 폭 (m)"),
