@@ -734,3 +734,14 @@ def test_option_dialog_utype_settings(make_gui, dialogs):
     assert not win.winfo_exists()
     assert gui.utype == UTypeSpec(enabled=False, wall_thickness=0.8, protrusion=1.2, box_haunch_w=1.2,
                                   pillar_width=0.0, u_linear=False)
+
+
+def test_option_window_tabs_fit_small_screen(make_gui):
+    """옵션 창은 탭 6개(선로설정·좌표기준점·토공·측구·교량·터널)로 나뉘고 1366x768 화면에 들어가는 크기"""
+    win, e, combo, apply_btn = _open_option_window(make_gui())
+    nb = win.notebook
+    assert [nb.tab(t, "text") for t in nb.tabs()] == ["선로설정", "좌표기준점", "토공", "측구", "교량", "터널"]
+    win.update_idletasks()
+    assert win.winfo_reqwidth() < 900 and win.winfo_reqheight() < 700
+    # 다른 탭의 입력 칸도 그대로 접근·적용 가능
+    assert {"track_width", "portal_cover", "box_wall", "rahmen_block", "stbox_width"} <= set(e)
