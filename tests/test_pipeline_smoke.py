@@ -325,6 +325,8 @@ def test_double_to_single_bore_joint_gets_transition_wall(pipeline_workspace, ca
     assert any("맞붙은 터널 끝 1곳" in m and "3100" in m for m in msgs)
     assert any("상·하선이 벌어진 터널 1개 (단선터널)" in m for m in msgs)
     assert any("갱문: 터널 2개, 갱문 3개" in m for m in msgs)  # 복선 시점 1 + 단선 종점 2
+    # 상·하선 단선 짝 선로도 앞 복선 터널 안에서는 확폭 대상 (예전엔 모든 터널에서 빠져 확폭 없음)
+    assert any(m.startswith("터널 복선터널: 확폭") and "안 선로 0, 1" in m for m in msgs)
     walls = [m for m in msgs if m.startswith("터널 전이 벽체 (3100)")]
     assert len(walls) == 1
     front, back = map(float, re.search(r"앞 단면 ([\d.]+) m², 뒤 단면 ([\d.]+) m²", walls[0]).groups())

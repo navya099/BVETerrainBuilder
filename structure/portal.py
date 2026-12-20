@@ -1258,7 +1258,7 @@ def _state_runs(states, stations, min_len):
     return [tuple(r) for r in merged]
 
 
-def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, skip=()):
+def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext):
     """복선 터널 안의 같은 높이 분기 선로 → (TunnelEnvelope 또는 None, {선로: [(이름, 시작, 끝, 횡거 함수)]})
 
     분기 선로 단선 단면이 복선(또는 확폭) 단면과 겹치지 않는 곳은 그 선로에 단선 터널,
@@ -1269,8 +1269,6 @@ def _branch_bores(tunnels, path, tracks, pairing, spec, double_tpl, single_ext, 
     xl_s, xr_s = single_ext
     others = {}
     for k in range(1, len(tracks)):
-        if k in skip:
-            continue
         try:
             others[k] = _track_path(tracks[k])
         except ValueError:
@@ -1427,7 +1425,7 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
             single = _load_set(single_spec)
         s_ext = _x_extent(single[2] or single[0]) if single is not None else _x_extent(start)
         envelope, bores = _branch_bores(main_tunnels, path, tracks, pairing, spec, lining or start,
-                                        s_ext, skip=set(pairs))
+                                        s_ext)  # 상·하선 단선 짝 선로도 복선 터널 안에서는 확폭 대상
         if envelope is not None:
             joined = sorted(set(joined) | set(envelope.breaks))
     builders = []
