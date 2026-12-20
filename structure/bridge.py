@@ -361,7 +361,7 @@ class BridgeTemplate:
                 xs += list(clipped.vertices[low, 0])
         xl, xr = (min(xs), max(xs)) if xs else (-self.deck_left, self.deck_right)
         quad = np.array([[xl, cut, 0.0], [xr, cut, 0.0], [xr, cut, self.block_length], [xl, cut, self.block_length]])
-        faces = np.array([[0, 2, 1], [0, 3, 2]], dtype=np.int64)
+        faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int64)  # 아래가 앞면 (BVE 국소좌표 규칙)
         tex = self.concrete_texture
         uv = quad[:, [0, 2]] * self.concrete_uv_per_m if tex else None
         parts.append(MeshPart(quad, faces, np.ones(2, dtype=bool), uv,
@@ -651,6 +651,7 @@ def _stretch(z, block, span):
 def _box(x0, x1, y0, y1, z0, z1, uv_per_m=1.0):
     """직육면체: 면마다 정점을 따로 두고(각진 음영) 면 방향의 두 축으로 텍스처 좌표를 줌
 
+    BVE 국소좌표 규칙(템플릿과 같음): (b-a)×(c-a) 가 바깥 → ``_place`` 후 저장할 때 out/winding.py 가 맞춤.
     반환: (정점 (24, 3), 삼각형 (12, 3), UV (24, 2))
     """
     c = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], dtype=np.float64)
@@ -663,7 +664,7 @@ def _box(x0, x1, y0, y1, z0, z1, uv_per_m=1.0):
         for i in q:
             verts.append(c[i])
             uvs.append((c[i][a] * uv_per_m, c[i][b] * uv_per_m))
-        faces += [(n, n + 1, n + 2), (n, n + 2, n + 3)]
+        faces += [(n, n + 2, n + 1), (n, n + 3, n + 2)]
     return np.array(verts), np.array(faces, dtype=np.int64), np.array(uvs)
 
 
@@ -1716,8 +1717,13 @@ class BridgeBuilder:
 
     # ── 라멘 정거장 (라멘고가) ───────────────────────────────
     def _sweep(self, poly, stations, path):
-        """단면 다각형(국소 x, y, 닫힌 고리)을 선로를 따라 늘린 기둥꼴: (정점, 삼각형, UV(m)) 목록, 양 끝 막음"""
+        """단면 다각형(국소 x, y, 닫힌 고리)을 선로를 따라 늘린 기둥꼴: (정점, 삼각형, UV(m)) 목록, 양 끝 막음
+
+        면은 BVE 국소좌표 규칙(템플릿과 같음)으로 바깥이 앞면: 다각형은 반시계로 맞추고 옆면 법선 = (q_y, -q_x)."""
         poly = np.asarray(poly, dtype=np.float64)
+        first = poly if poly.ndim == 2 else poly[0]
+        if np.sum(first[:, 0] * np.roll(first[:, 1], -1) - np.roll(first[:, 0], -1) * first[:, 1]) < 0:
+            poly = poly[..., ::-1, :]  # 시계 방향 → 반시계
         origin, tangent = path.frames(stations)
         n = len(stations)
         polys = np.broadcast_to(poly, (n,) + poly.shape[-2:]) if poly.ndim == 2 else poly
@@ -1732,13 +1738,14 @@ class BridgeBuilder:
         uv = np.column_stack([np.repeat(along, m + 1), np.tile(per, n)])
         i, j = np.meshgrid(np.arange(n - 1), np.arange(m), indexing="ij")
         a = (i * (m + 1) + j).ravel()
-        faces = np.vstack([np.column_stack([a, a + m + 1, a + m + 2]), np.column_stack([a, a + m + 2, a + 1])])
+        faces = np.vstack([np.column_stack([a, a + m + 2, a + m + 1]), np.column_stack([a, a + 1, a + m + 2])])
         out = [(world, faces, uv)]
         fan = np.array([(0, k, k + 1) for k in range(1, m - 1)], dtype=np.int64)
-        for k in (0, n - 1):
+        for k in (0, n - 1):  # 시점 막음은 뒤(-z), 종점 막음은 앞(+z)
             cap = np.zeros((m, 3))
             cap[:, :2] = polys[k]
-            out.append((_place(cap, origin[k], tangent[k], self.height), fan, polys[k].copy()))
+            out.append((_place(cap, origin[k], tangent[k], self.height), fan[:, ::-1] if k == 0 else fan,
+                        polys[k].copy()))
         return out
 
     def _rahmen_columns(self, lo, hi):

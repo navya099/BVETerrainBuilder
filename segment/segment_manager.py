@@ -15,6 +15,7 @@ from mesh.mesh_modifier import MeshModifier
 from mesh.uvmapper import MeshUVMapper
 from out.bvecsvexporter import BveCsvExporter
 from out.output_manger import OutputExporter
+from out.winding import face_up, to_world_winding
 from corridor.abutment_cone import cones_at_abutments
 from terrain.terrain_modifyer import TerrainModifier, snap_to_edges
 from structure.portal import PortalBuilder
@@ -379,29 +380,31 @@ class SegmentProcessor:
         # 지형 객체에서 UV 텍스처 배열 추출 (앞서 generate_planar_uv()로 주입한 데이터)
         terrain_uvs = clipped_terrain.point_data.get("uv", None)
 
+        # 면 감기: 겉면(지형·사면·노반)은 위가 앞면, 구조물 부재는 BVE 국소좌표 규칙 → 세계 좌표 규칙 (out/winding.py)
         save_items = [
-            (clipped_terrain.points, clipped_terrain.cells[0].data, "orange", "Clipped Terrain", terrain_uvs)
+            (clipped_terrain.points, face_up(clipped_terrain.points, clipped_terrain.cells[0].data),
+             "orange", "Clipped Terrain", terrain_uvs)
         ]
         for tm, name in zip(track_meshes, track_names):
             if not len(tm.cells[0].data):
                 continue  # 전 구간이 구조물(교량·터널)이라 트랙 면 없음
-            save_items.append((tm.points, tm.cells[0].data, "blue", f"Track {name}", tm.point_data.get("uv", None)))
+            save_items.append((tm.points, face_up(tm.points, tm.cells[0].data), "blue", f"Track {name}", tm.point_data.get("uv", None)))
         for i, sl in enumerate(fixed_slope_lefts, start=1):
-            save_items.append((sl.points, sl.cells[0].data, "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
+            save_items.append((sl.points, face_up(sl.points, sl.cells[0].data), "green", f"Slope Left {i}", sl.point_data.get("uv", None)))
         for i, sr in enumerate(fixed_slope_rights, start=1):
-            save_items.append((sr.points, sr.cells[0].data, "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
+            save_items.append((sr.points, face_up(sr.points, sr.cells[0].data), "red", f"Slope Right {i}", sr.point_data.get("uv", None)))
         for i, c in enumerate(cone_meshes, start=1):
-            save_items.append((c.points, c.cells[0].data, "green", f"Slope Cone {i}", c.point_data.get("uv", None)))
+            save_items.append((c.points, face_up(c.points, c.cells[0].data), "green", f"Slope Cone {i}", c.point_data.get("uv", None)))
         for i, (bm, (kind, part)) in enumerate(zip(bridge_meshes, bridge_parts), start=1):
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
-            save_items.append((bm.points, part.faces, "gray", f"Bridge {kind} {i}", part.uv, material))
+            save_items.append((bm.points, to_world_winding(part.faces), "gray", f"Bridge {kind} {i}", part.uv, material))
         for i, c in enumerate(portal_slopes, start=1):
-            save_items.append((c.points, c.cells[0].data, "green", f"Slope Portal {i}", c.point_data.get("uv", None)))
+            save_items.append((c.points, face_up(c.points, c.cells[0].data), "green", f"Slope Portal {i}", c.point_data.get("uv", None)))
         counts = {}
         for pm, (label, part) in zip(portal_meshes, portal_parts):
             counts[label] = counts.get(label, 0) + 1
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
-            save_items.append((pm.points, part.faces, "gray", f"{label} {counts[label]}", part.uv, material))
+            save_items.append((pm.points, to_world_winding(part.faces), "gray", f"{label} {counts[label]}", part.uv, material))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로
