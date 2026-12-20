@@ -216,3 +216,42 @@ def test_rail_number_covers_all_fragments_of_that_rail(hsr):
                       labels={1: 11, 2: 12, 3: 12},
                       sections=match_sections(sl["bridge"], [("A", 340, 460, "아치", 120, 12)]))
     assert _forms(b, 3) == [(340, 460, "arch")] and _forms(b, 0) == []
+
+
+def _solid_volumes(part):
+    """정점을 1 mm 로 용접한 닫힌 덩어리별 부호 있는 부피 (저장 감기 = 세계 좌표 규칙)"""
+    from out.winding import to_world_winding
+    v = np.asarray(part.vertices)
+    f = to_world_winding(np.asarray(part.faces))
+    _, inv = np.unique(np.round(v * 1000).astype(np.int64), axis=0, return_inverse=True)
+    w = inv.ravel()[f]
+    parent = list(range(int(w.max()) + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for a, b, c in w:
+        parent[find(b)] = find(a)
+        parent[find(c)] = find(a)
+    root = np.array([find(int(t[0])) for t in w])
+    out = []
+    for r in np.unique(root):
+        t = v[f[root == r]]
+        cen = t.reshape(-1, 3).mean(axis=0)
+        out.append(float(np.einsum("ij,ij->i", t[:, 0] - cen, np.cross(t[:, 1] - cen, t[:, 2] - cen)).sum() / 6))
+    return out
+
+
+def test_generated_parts_face_outward(hsr):
+    """코드로 만든 강재(STBOX·아치)·교대·받침대는 저장 후 바깥이 앞면 (OpenBVE 에서 뒤집혀 보이던 문제)"""
+    b = _builder(hsr)
+    parts = [p for kind, p in b.build(b.pieces) if p.face2.all()]  # 코드 생성 부재 = 양면
+    vols = [x for p in parts for x in _solid_volumes(p) if abs(x) > 1e-4]
+    assert len(vols) > 50 and all(x > 0 for x in vols)
+    # 슬래브 아래 막음 판은 아래가 앞면 (BVE 국소좌표: (b-a)×(c-a) 의 y < 0)
+    spec, variants = hsr
+    quad = variants["double"].slab()[0][-1]
+    t = quad.vertices[quad.faces]
+    assert (np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])[:, 1] < 0).all()
