@@ -153,3 +153,22 @@ def test_adjust_keeps_touching_structures_separate():
     names = [t[0] for t in out["tunnel"]]
     assert names == ["Tunnel 1", "Tunnel 2"]
     assert "연결" not in {c.status for c in placer.changes}
+
+
+def test_adjust_does_not_join_or_move_across_fixed_structures():
+    # 두 터널 사이 개착 박스: 사이 절토고가 기준 이상이어도 합치지 않고, 박스와 맞붙은 끝은 그대로
+    sl = {"bridge": [], "tunnel": [("T1", 2210, 2250), ("T2", 2350, 2390)], "box": [("B", 2250, 2350, 0)]}
+    out, placer = _place(sl, mode="adjust")
+    assert out["tunnel"] == [("T1", 2100.0, 2250.0), ("T2", 2350.0, 2500.0)]
+    assert "연결" not in {c.status for c in placer.changes}
+    assert any("맞붙어 그대로" in c.note for c in placer.changes)
+    # 다른 선로의 박스는 본선 터널 연결을 막지 않음
+    sl["box"] = [("B", 2250, 2350, 1)]
+    out, _ = _place(sl, mode="adjust")
+    assert [t[0] for t in out["tunnel"]] == ["T1"]
+
+
+def test_auto_tunnels_exclude_fixed_structures():
+    sl = {"bridge": [], "tunnel": [], "utype": [("U", 2280, 2320, 0)]}
+    out, _ = _place(sl, mode="auto")
+    assert out["tunnel"] == [("Tunnel 1", 2100.0, 2280.0), ("Tunnel 2", 2320.0, 2500.0)]
