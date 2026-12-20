@@ -106,6 +106,18 @@ class GroundProfile:
 
 
 _TOUCH_M = 1.0  # 이보다 가까이 맞붙은 구조물은 연결하지 않음
+_FIXED_KEYS = ("utype", "box", "rahmen")  # 판별하지 않는 구조물 (교량·터널이 넘지 않음)
+
+
+def _fixed_ranges(structure_list):
+    """본선에 놓인 U형·개착 박스·라멘 구간 [(시점, 종점)] — 교량·터널 연결·이동이 넘지 않는 벽"""
+    out = []
+    for key in _FIXED_KEYS:
+        for row in structure_list.get(key) or []:
+            rail = row[3] if len(row) > 3 else None
+            if rail in (None, "") or int(float(rail)) == 0:
+                out.append((float(row[1]), float(row[2])))
+    return sorted(out)
 
 
 def _crossings(s, v, level, rising):
@@ -138,13 +150,14 @@ class StructurePlacer:
         """설정 모드에 맞는 구조물표 {'bridge': [...], 'tunnel': [...]}"""
         self.changes = []
         structure_list = structure_list or {"bridge": [], "tunnel": []}
+        self.fixed = _fixed_ranges(structure_list)
         if self.spec.mode == "adjust":
             out = self.adjust(structure_list)
         elif self.spec.mode == "auto":
             out = self.auto()
         else:
             out = {k: list(structure_list.get(k, [])) for k in ("bridge", "tunnel")}
-        for key in ("utype", "box", "rahmen"):  # U형 구조물·개착 박스·라멘은 판별 대상이 아니므로 그대로 둠
+        for key in _FIXED_KEYS:  # U형 구조물·개착 박스·라멘은 판별 대상이 아니므로 그대로 둠
             if structure_list.get(key):
                 out[key] = list(structure_list[key])
         return out
@@ -179,12 +192,23 @@ class StructurePlacer:
         for kind, name, s, e in items:
             g = groups[-1] if groups else None
             # 이미 맞붙은 구조물(사이 토공 없음)은 구조물표가 일부러 나눈 것(복선 → 단선 터널 등)이라 합치지 않음
-            if g and g[0] == kind and s >= g[3] + _TOUCH_M and self._gap_qualifies(kind, g[3], s):
+            # 사이에 U형·개착 박스·라멘이 있으면 합치지 않음
+            if g and g[0] == kind and s >= g[3] + _TOUCH_M and not self._fixed_between(g[3], s) \
+                    and self._gap_qualifies(kind, g[3], s):
                 g[3] = max(g[3], e)
                 g[4].append((name, s, e))
             else:
                 groups.append([kind, name, s, e, [(name, s, e)]])
         return groups
+
+    def _fixed_between(self, a, b):
+        return any(fs < b and fe > a for fs, fe in getattr(self, "fixed", ()))
+
+    def _fixed_limits(self, s, e):
+        """구조물 [s, e] 앞뒤로 가장 가까운 고정 구조물 끝/시작 (없으면 ±inf)"""
+        lo = max((fe for fs, fe in getattr(self, "fixed", ()) if fe <= s + _TOUCH_M), default=-np.inf)
+        hi = min((fs for fs, fe in getattr(self, "fixed", ()) if fs >= e - _TOUCH_M), default=np.inf)
+        return lo, hi
 
     def adjust(self, structure_list):
         items = sorted(((k, n, float(s), float(e)) for k in ("bridge", "tunnel")
@@ -193,9 +217,12 @@ class StructurePlacer:
         out = {"bridge": [], "tunnel": []}
         prev_end = -np.inf
         items = self._join(items)
+        # 다른 구조물과 맞붙은 끝은 옮기지 않음 (옮기면 사이에 틈이나 겹침이 생김)
+        edges = [x for fs, fe in self.fixed for x in (fs, fe)] + [x for g in items for x in (g[2], g[3])]
         for i, (kind, name, s0, e0, members) in enumerate(items):
             next_start = items[i + 1][2] if i + 1 < len(items) else np.inf
-            lo, hi = max(prev_end, p.s[0]), min(next_start, p.s[-1])
+            flo, fhi = self._fixed_limits(s0, e0)
+            lo, hi = max(prev_end, p.s[0], flo), min(next_start, p.s[-1], fhi)
             notes, moved = [], False
             if len(members) > 1:
                 label = "성토고" if kind == "bridge" else "절토고"
@@ -207,14 +234,18 @@ class StructurePlacer:
                 if self._suitable(kind, st):
                     new.append(st)
                     continue
+                if sum(abs(x - st) < _TOUCH_M for x in edges) > 1:  # 자기 끝 + 맞붙은 구조물
+                    notes.append(f"{tag} {st:g}: 다른 구조물과 맞붙어 그대로")
+                    new.append(st)
+                    continue
                 # 시점은 종점 앞, 종점은 (옮긴) 시점 뒤로만
                 a, b = (lo, e0) if is_start else (new[0], hi)
                 m = self._move_end(kind, st, is_start, a, b)
                 if m is None:
-                    notes.append(f"{tag} {self._height_text(kind, st)}: {self.spec.max_shift:g}m 이내 기준 지점 없음")
+                    notes.append(f"{tag} {st:g} {self._height_text(kind, st)}: {self.spec.max_shift:g}m 이내 기준 지점 없음")
                     new.append(st)
                 else:
-                    notes.append(f"{tag} {self._height_text(kind, st)} → {m - st:+.0f}m")
+                    notes.append(f"{tag} {st:g} {self._height_text(kind, st)} → {_round(m):g} ({m - st:+.0f}m)")
                     new.append(_round(m))
                     moved = True
             s1, e1 = new
@@ -259,14 +290,15 @@ class StructurePlacer:
         return start, end
 
     def auto(self):
-        runs = {k: [self._edge(k, i, j) for i, j in self._runs(k)] for k in ("bridge", "tunnel")}
+        runs = {k: self._clip_fixed([self._edge(k, i, j) for i, j in self._runs(k)]) for k in ("bridge", "tunnel")}
         out = {}
         for kind in ("bridge", "tunnel"):
             other = runs["tunnel" if kind == "bridge" else "bridge"]
             merged = []
             for s, e in runs[kind]:
                 if merged and s - merged[-1][1] < self.spec.merge_gap and \
-                        not any(merged[-1][1] <= os_ and oe <= s for os_, oe in other):
+                        not any(merged[-1][1] <= os_ and oe <= s for os_, oe in other) and \
+                        not self._fixed_between(merged[-1][1], s):
                     merged[-1] = (merged[-1][0], e)
                 else:
                     merged.append((s, e))
@@ -282,6 +314,21 @@ class StructurePlacer:
                 self.changes.append(PlacementChange(kind, name, np.nan, np.nan, s, e, "생성",
                                                     self._summary(kind, s, e)))
         return out
+
+    def _clip_fixed(self, runs):
+        """자동 판별 구간에서 U형·개착 박스·라멘 구간을 뺌"""
+        for fs, fe in getattr(self, "fixed", ()):
+            out = []
+            for s, e in runs:
+                if fe <= s or fs >= e:
+                    out.append((s, e))
+                    continue
+                if fs > s:
+                    out.append((s, fs))
+                if fe < e:
+                    out.append((fe, e))
+            runs = out
+        return runs
 
     def _summary(self, kind, s, e):
         p = self.profile
