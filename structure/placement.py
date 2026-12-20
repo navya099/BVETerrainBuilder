@@ -146,9 +146,12 @@ class StructurePlacer:
     def level(self, kind):
         return self.spec.bridge_fill if kind == "bridge" else self.spec.tunnel_cut
 
-    def place(self, structure_list):
-        """설정 모드에 맞는 구조물표 {'bridge': [...], 'tunnel': [...]}"""
+    def place(self, structure_list, keep=()):
+        """설정 모드에 맞는 구조물표 {'bridge': [...], 'tunnel': [...]}
+
+        keep: 옮기거나 합치지 않을 구조물 이름 (터널구간 세부 행이 있는 터널)"""
         self.changes = []
+        self.keep = set(keep)
         structure_list = structure_list or {"bridge": [], "tunnel": []}
         self.fixed = _fixed_ranges(structure_list)
         if self.spec.mode == "adjust":
@@ -193,7 +196,9 @@ class StructurePlacer:
             g = groups[-1] if groups else None
             # 이미 맞붙은 구조물(사이 토공 없음)은 구조물표가 일부러 나눈 것(복선 → 단선 터널 등)이라 합치지 않음
             # 사이에 U형·개착 박스·라멘이 있으면 합치지 않음
-            if g and g[0] == kind and s >= g[3] + _TOUCH_M and not self._fixed_between(g[3], s) \
+            keep = getattr(self, "keep", ())
+            kept = g and (name in keep or g[4][-1][0] in keep)
+            if g and not kept and g[0] == kind and s >= g[3] + _TOUCH_M and not self._fixed_between(g[3], s) \
                     and self._gap_qualifies(kind, g[3], s):
                 g[3] = max(g[3], e)
                 g[4].append((name, s, e))
@@ -229,7 +234,10 @@ class StructurePlacer:
                 notes.append(f"{', '.join(m[0] for m in members[1:])} 연결 (사이 {label} {self.level(kind):g}m 이상)")
                 moved = True
             new = []
-            for st, is_start in ((s0, True), (e0, False)):
+            if name in getattr(self, "keep", ()):  # 세부 구간이 있는 터널은 구조물표 위치 그대로
+                notes.append("터널구간 세부 행이 있어 그대로")
+                new = [s0, e0]
+            for st, is_start in (() if new else ((s0, True), (e0, False))):
                 tag = "시점" if is_start else "종점"
                 if self._suitable(kind, st):
                     new.append(st)

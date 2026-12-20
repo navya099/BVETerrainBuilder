@@ -116,30 +116,42 @@ def test_tunnel_joins():
     assert tunnel_joins({"tunnel": [("T", 1000, 2000)], "box": [("B", 2000, 2500, 0)]}) == [2000.0]
 
 
-def test_structure_io_utype_sheet(tmp_path):
+def test_structure_io_utype_sheet(tmp_path, caplog):
+    """U형·개착은 구조물 세부 xlsx `터널구간` 시트로 받고, 구조물표의 옛 U형·개착박스 시트는 읽지 않음 (경고)"""
+    import logging
+
     pd = pytest.importorskip("pandas")
     pytest.importorskip("openpyxl")
-    from structure.structure_io import StructureLoader, StructureWriter
+    from structure.structure_io import StructureLoader, StructureWriter, parse_tunnel_detail
+    from structure.tunnel_detail import apply_tunnel_detail
     path = tmp_path / "s.xlsx"
     with pd.ExcelWriter(path) as w:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(w, sheet_name="교량", header=False, index=False)
-        pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(w, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["이름", "시점", "종점", "연장", "선로"], ["U1", 2900, 3000, 100, None],
-                      ["U2", 3200, 3300, 100, 19]]).to_excel(w, sheet_name="U형", header=False, index=False)
-        pd.DataFrame([["B1", 2700, 2900, 200, None, None], ["B2", 2500, 2700, 200, 0, 7.8]]).to_excel(
-            w, sheet_name="개착박스", header=False, index=False)
+        pd.DataFrame([["1터널", 2500, 3300, 800]]).to_excel(w, sheet_name="터널", header=False, index=False)
+        pd.DataFrame([["U1", 2900, 3000, 100, None]]).to_excel(w, sheet_name="U형", header=False, index=False)
         pd.DataFrame([["R1", 400, 800, 400, 3]]).to_excel(w, sheet_name="라멘", header=False, index=False)
+    caplog.set_level(logging.WARNING)
     sl = StructureLoader().load(str(path))
     assert sl["rahmen"] == [("R1", 400.0, 800.0, 3)]
-    assert sl["utype"] == [("U1", 2900.0, 3000.0, 0), ("U2", 3200.0, 3300.0, 19)]
-    assert sl["box"] == [("B1", 2700.0, 2900.0, 0), ("B2", 2500.0, 2700.0, 0, 7.8)]
-    out = StructureWriter().save(sl, str(tmp_path / "o.xlsx"))
-    back = StructureLoader().load(out)
-    assert back["utype"] == sl["utype"] and sorted(back["box"]) == sorted(sl["box"])
-    assert back["rahmen"] == sl["rahmen"]
-    # U형 시트가 없으면 키도 없음
-    plain = StructureWriter().save({"bridge": [], "tunnel": [("T", 1, 2)]}, str(tmp_path / "p.xlsx"))
-    assert "utype" not in StructureLoader().load(plain)
+    assert "utype" not in sl and "box" not in sl
+    assert any("`U형` 시트는 더 이상 읽지 않습니다" in r.message for r in caplog.records)
+    detail = tmp_path / "d.xlsx"
+    with pd.ExcelWriter(detail) as w:
+        pd.DataFrame([["터널이름", "시점", "종점", "형식", "옵션", "선로 번호"],
+                      ["1터널", 2500, 2700, "개착", 7.8, None], ["1터널", 2700, 2900, "개착박스", None, 0],
+                      ["U1", 3200, 3300, "U형", None, 19], ["1터널", 2900, 3000, "확폭", None, None],
+                      ["1터널", 3000, 3100, "모르는형식", None, None]]).to_excel(w, sheet_name="터널구간", header=False, index=False)
+    secs = parse_tunnel_detail(str(detail))
+    assert [x.form for x in secs] == ["box", "box", "utype", "widen"]
+    out = apply_tunnel_detail(sl, secs)
+    assert out["box"] == [("1터널", 2500.0, 2700.0, 0, 7.8), ("1터널", 2700.0, 2900.0, 0)]
+    assert out["utype"] == [("U1", 3200.0, 3300.0, 19)]
+    # 본선 개착 구간은 터널에서 빠지고 (선로 19 U형은 그대로), 확폭 행은 남은 조각 이름으로
+    assert out["tunnel"] == [("1터널", 2900.0, 3300.0)]
+    assert [(x.tunnel, x.start, x.end, x.form) for x in out["tunnel_detail"]] == [("1터널", 2900.0, 3000.0, "widen")]
+    # 내보내는 구조물표에는 U형·개착 시트를 쓰지 않음
+    back = StructureLoader().load(StructureWriter().save(out, str(tmp_path / "o.xlsx")))
+    assert back["rahmen"] == sl["rahmen"] and "utype" not in back
 
 
 def test_spec_validation():

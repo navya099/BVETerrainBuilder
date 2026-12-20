@@ -239,9 +239,9 @@ class MainGUI:
                        ("rahmen_parapet", "방호벽 높이 (m, 0=없음)")]
         for key, label in rahmen_keys:
             add_entry(bridge_frame, key, label, getattr(self.bridge, key))
-        # 교량 정의 xlsx (`교량구간` 시트): 구간별 상부형식(PSC / STBOX / 아치)·경간구성
+        # 구조물 세부 xlsx: `교량구간` 시트(상부형식·경간구성) + `터널구간` 시트(터널 안 복선·확폭·단선병렬·분기단선·개착·U형)
         row = len(bridge_frame.grid_slaves(column=0))
-        ttk.Label(bridge_frame, text="교량 정의 xlsx (`교량구간` 시트, 비우면 모두 PSC)").grid(
+        ttk.Label(bridge_frame, text="구조물 세부 xlsx (`교량구간`·`터널구간` 시트, 비우면 교량 PSC·터널 자동)").grid(
             row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
         detail_path = tk.StringVar(value=self.bridge.detail_path)
         option_win.bridge_detail_path = detail_path
@@ -256,7 +256,10 @@ class MainGUI:
                 detail_path.set(path)
 
         ttk.Button(detail_row, text="찾기", command=browse_detail).pack(side="left", padx=(4, 0))
-        ttk.Label(bridge_frame, text="머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40),\n선로 번호(비우면 모든 선로 묶음)",
+        ttk.Label(bridge_frame, text="교량구간: 머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40),\n"
+                                     "선로 번호(비우면 모든 선로 묶음)\n"
+                                     "터널구간: 머리글 1줄 + 터널이름, 시작측점, 끝측점, 형식(복선·확폭·단선병렬·분기단선·\n"
+                                     "개착·U형), 옵션(개착 내공), 선로 번호",
                   foreground="gray").grid(row=row + 2, column=0, columnspan=2, sticky="w")
         form_keys = [("stbox_depth", "STBOX 거더 높이 (m, 0=경간/18)"), ("stbox_width", "STBOX 박스 폭 (m)"),
                      ("arch_rise", "아치 높이 / 경간"), ("arch_rib", "아치 리브·타이 폭 (m)"),

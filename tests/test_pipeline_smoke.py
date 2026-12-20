@@ -449,13 +449,12 @@ def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
     with pd.ExcelWriter(ws["struct"]) as writer:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 3000, 3200, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["U1", 2850, 3000, 150, None], ["U2", 3200, 3330, 130, 0]]).to_excel(
-            writer, sheet_name="U형", header=False, index=False)
+    detail = _tunnel_detail(ws, [["U1", 2850, 3000, "U형"], ["U2", 3200, 3330, "U형", None, 0]])
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
                         'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
-                        'utype': UTypeSpec(wall_thickness=0.5, protrusion=1.5)})
+                        'utype': UTypeSpec(wall_thickness=0.5, protrusion=1.5), 'bridge': detail})
     msgs = [r.message for r in caplog.records]
     assert any("U형 구조물과 맞붙은 터널 끝 2곳" in m for m in msgs)
     assert any("갱문: 터널 1개, 갱문 0개" in m for m in msgs)
@@ -473,7 +472,7 @@ def test_utype_next_to_tunnel_replaces_portals(pipeline_workspace, caplog):
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
                         'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
-                        'utype': UTypeSpec(enabled=False)})
+                        'utype': UTypeSpec(enabled=False), 'bridge': detail})
     msgs = [r.message for r in caplog.records]
     assert any("갱문: 터널 1개, 갱문 2개" in m for m in msgs)
     assert not any("U형 2850" in m for m in msgs)
@@ -491,13 +490,12 @@ def test_cut_and_cover_box_between_tunnel_and_utype(pipeline_workspace, caplog):
     with pd.ExcelWriter(ws["struct"]) as writer:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 2800, 3200, 400]]).to_excel(writer, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["B1", 3200, 3330, 130]]).to_excel(writer, sheet_name="개착박스", header=False, index=False)
-        pd.DataFrame([["U1", 3330, 3450, 120]]).to_excel(writer, sheet_name="U형", header=False, index=False)
+    detail = _tunnel_detail(ws, [["B1", 3200, 3330, "개착"], ["U1", 3330, 3450, "U형"]])
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': '', 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
                         'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_single"),
-                        'utype': UTypeSpec(box_ceiling=7.0, box_slab=0.8)})
+                        'utype': UTypeSpec(box_ceiling=7.0, box_slab=0.8), 'bridge': detail})
     msgs = [r.message for r in caplog.records]
     assert any("U형 구조물: 1개, 개착 박스 1개" in m for m in msgs)
     assert any("갱문: 터널 1개, 갱문 1개" in m for m in msgs)  # 시점만, 종점(3200)은 박스와 맞붙음
@@ -536,11 +534,12 @@ def test_utype_switches_double_to_single_when_tracks_diverge(pipeline_workspace,
     with pd.ExcelWriter(ws["struct"]) as writer:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 2500, 2700, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["U1", 3000, 3200, 200]]).to_excel(writer, sheet_name="U형", header=False, index=False)
+    detail = _tunnel_detail(ws, [["U1", 3000, 3200, "U형"]])
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
-                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec()})
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec(),
+                        'bridge': detail})
     msgs = [r.message for r in caplog.records]
     switch = [m for m in msgs if "단면 자동 전환" in m]
     assert len(switch) == 1
@@ -557,11 +556,12 @@ def test_utype_switches_double_to_single_when_tracks_diverge(pipeline_workspace,
     with pd.ExcelWriter(ws["struct"]) as writer:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 2500, 2700, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["U2", 3120, 3200, 80]]).to_excel(writer, sheet_name="U형", header=False, index=False)
+    detail = _tunnel_detail(ws, [["U2", 3120, 3200, "U형"]])
     caplog.clear()
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
-                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec()})
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec(),
+                        'bridge': detail})
     msgs = [r.message for r in caplog.records]
     assert any("단선 3120~3200, 선로 인덱스 1 단선 3120~3200" in m for m in msgs)
     assert any("U형 구조물: 2개" in m for m in msgs)
@@ -594,12 +594,12 @@ def test_multi_track_station_box_envelope(pipeline_workspace, caplog):
     with pd.ExcelWriter(ws["struct"]) as writer:
         pd.DataFrame([["1교", 500, 700, 200]]).to_excel(writer, sheet_name="교량", header=False, index=False)
         pd.DataFrame([["1터널", 1500, 1700, 200]]).to_excel(writer, sheet_name="터널", header=False, index=False)
-        pd.DataFrame([["정거장", 2900, 3300, 400], ["본선박스", 3300, 3450, 150]]).to_excel(
-            writer, sheet_name="개착박스", header=False, index=False)
+    detail = _tunnel_detail(ws, [["정거장", 2900, 3300, "개착"], ["본선박스", 3300, 3450, "개착박스"]])
     caplog.set_level(logging.INFO)
     MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
                         'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
-                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec()})
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'utype': UTypeSpec(),
+                        'bridge': detail})
     msgs = [r.message for r in caplog.records]
     wide = [m for m in msgs if "다선 박스" in m]
     assert len(wide) == 1 and "선로 최대 4개" in wide[0]
@@ -615,3 +615,81 @@ def test_multi_track_station_box_envelope(pipeline_workspace, caplog):
     # 다선 박스 끝(3300)과 복선 박스가 맞붙은 곳: 끝 막음 대신 단차 벽
     steps = [m for m in msgs if "단면 단차 벽 (3300)" in m]
     assert len(steps) == 1 and float(re.search(r"([\d.]+) m²", steps[0]).group(1)) > 50
+
+
+def _tunnel_detail(ws, rows):
+    """구조물 세부 xlsx `터널구간` 시트 (터널이름, 시점, 종점, 형식, 옵션, 선로 번호) → BridgeSpec(detail_path)"""
+    import pandas as pd
+
+    from structure.bridge import BridgeSpec
+    path = ws["struct"].parent / "detail.xlsx"
+    with pd.ExcelWriter(path) as writer:
+        pd.DataFrame([["터널이름", "시점", "종점", "형식", "옵션", "선로 번호"]] + [list(r) + [None] * (6 - len(r)) for r in rows]
+                     ).to_excel(writer, sheet_name="터널구간", header=False, index=False)
+    return BridgeSpec(detail_path=str(path))
+
+
+def _diverge_rail1(ws, lateral):
+    import math
+    rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
+    main = {r[0]: r for r in rows if r[1] == "0"}
+    out = []
+    for r in rows:
+        if r[1] == "1":
+            m = main[r[0]]
+            mx, my, x, y = float(m[2]), float(m[3]), float(r[2]), float(r[3])
+            k = lateral(float(r[0])) / math.hypot(x - mx, y - my)
+            r = r[:2] + [f"{mx + (x - mx) * k:.4f}", f"{my + (y - my) * k:.4f}"] + r[4:]
+        out.append(",".join(r))
+    ws["rail"].write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def test_tunnel_detail_forms_double_widen_parallel(pipeline_workspace, caplog):
+    """터널구간 세부: 복선 3000~3050, 확폭 3050~3100, 단선병렬 3100~3200 (구조물표는 터널 한 줄)"""
+    from structure.portal import PortalSpec
+    ws = pipeline_workspace
+    _diverge_rail1(ws, lambda s: 4.8 + max(0.0, s - 3050.0) * 0.1)  # 3050 뒤 벌어짐 (3100 9.8 m, 3200 19.8 m)
+    detail = _tunnel_detail(ws, [["1터널", 3000, 3050, "복선"], ["1터널", 3050, 3100, "확폭"],
+                                 ["1터널", 3100, 3200, "단선병렬"]])
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'bridge': detail})
+    msgs = [r.message for r in caplog.records]
+    assert any("터널구간: 복선 1줄, 확폭 1줄, 단선병렬 1줄" in m for m in msgs)
+    assert any(m.startswith("터널 1터널-확폭: 확폭 3050~3100") and "안 선로 0, 1" in m for m in msgs)
+    assert any("터널구간 1터널 3100~3200 단선병렬: 선로0·선로 1 에 단선 터널" in m for m in msgs)
+    assert any("맞붙은 터널 끝" in m and "3050" in m and "3100" in m for m in msgs)
+    assert not any("안에서 상·하선이 벌어져 나눔" in m for m in msgs)  # 명시 구간은 자동 분할 안 함
+    walls = [m for m in msgs if m.startswith("터널 전이 벽체 (3100)")]
+    assert len(walls) == 1
+
+
+def test_tunnel_detail_double_disables_auto_and_branch_row(pipeline_workspace, caplog):
+    """복선 행은 자동 확폭·분할을 끄고, 분기단선 행(선로 2)만 그 구간에 단선 터널"""
+    import math
+    import re
+
+    from structure.portal import PortalSpec
+    ws = pipeline_workspace
+    rows = [line.split(",") for line in ws["rail"].read_text(encoding="utf-8").split()]
+    main = {r[0]: r for r in rows if r[1] == "0"}
+    side = {r[0]: r for r in rows if r[1] == "1"}
+    out = [",".join(r) for r in rows]
+    for st, m in main.items():  # 선로 2: 3025 에서 -20 m, 3200 에서 -2.5 m (자동이면 단선 + 확폭)
+        if not 3025.0 <= float(st) <= 3200.0 or st not in side:
+            continue
+        mx, my, x, y = float(m[2]), float(m[3]), float(side[st][2]), float(side[st][3])
+        k = (-20.0 + (float(st) - 3025.0) * 0.1) / math.hypot(x - mx, y - my)
+        out.append(",".join([st, "2", f"{mx + (x - mx) * k:.4f}", f"{my + (y - my) * k:.4f}"] + m[4:]))
+    ws["rail"].write_text("\n".join(out) + "\n", encoding="utf-8")
+    detail = _tunnel_detail(ws, [["1터널", 3000, 3200, "복선"], ["1터널", 3025, 3100, "분기단선", None, 2]])
+    caplog.set_level(logging.INFO)
+    MainAPP()._process({'coord_path': str(ws["coord"]), 'rail': str(ws["rail"]), 'struct': str(ws["struct"]),
+                        'segs': None, 'is_visible': False, 'track_width': 8.0, 'track_type': '단선',
+                        'track_distance': 0.0, 'portal': PortalSpec.from_set("hsr_d48"), 'bridge': detail})
+    msgs = [r.message for r in caplog.records]
+    assert not any(re.search(r"확폭 \d+~\d+", m) for m in msgs)
+    assert any("분기 선로 2 단선 터널 3025~3100" in m for m in msgs)
+    assert any(m.startswith("터널 전이 벽체 (3025)") for m in msgs)
+    assert any(m.startswith("터널 전이 벽체 (3100)") for m in msgs)
