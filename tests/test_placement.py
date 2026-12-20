@@ -144,3 +144,12 @@ def test_spec_describe():
     assert "최대 이동 200m" in PlacementSpec().describe()
     assert "최대 이동" not in PlacementSpec(mode="auto").describe()
     assert not math.isnan(PlacementSpec().bridge_fill)
+
+
+def test_adjust_keeps_touching_structures_separate():
+    # 맞붙은 터널(복선 → 단선 등)은 구조물표가 일부러 나눈 것 → 사이 토공이 없어도 합치지 않음
+    sl = {"bridge": [], "tunnel": [("Tunnel 1", 2150, 2300), ("Tunnel 2", 2300, 2450)]}
+    out, placer = _place(sl, mode="adjust")
+    names = [t[0] for t in out["tunnel"]]
+    assert names == ["Tunnel 1", "Tunnel 2"]
+    assert "연결" not in {c.status for c in placer.changes}

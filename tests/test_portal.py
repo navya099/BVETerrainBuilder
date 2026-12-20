@@ -315,3 +315,35 @@ def test_widening_reference_is_chosen_from_geometry(case, expected):
     ref, devs = _choose_ref(20.0, 200.0, a, b)
     assert ref == expected, devs
     assert _choose_ref(20.0, 200.0, a, None) == ("a", None)
+
+
+def _diverging_pairing(lateral, step=5.0, end=2000.0, track=None):
+    from structure.bridge import BridgePairing
+    st = np.arange(0.0, end + step / 2, step)
+    lat = np.array([lateral(s) for s in st], dtype=float)
+    tr = np.where(np.isfinite(lat), 1, -1) if track is None else np.array([track(s) for s in st])
+    return BridgePairing(st, tr, lat, {}, 12.0)
+
+
+def test_split_diverging_cuts_tunnel_where_bores_separate():
+    from structure.portal import split_diverging
+    # 1000 까지 4.8 m, 그 뒤 1 m 당 0.05 m 씩 벌어짐 → 9 m 넘는 1084 부터 단선
+    pairing = _diverging_pairing(lambda s: 4.8 + max(0.0, s - 1000.0) * 0.05)
+    tunnels, cuts = split_diverging([("T", 500.0, 1800.0)], pairing, 9.0)
+    assert [t[0] for t in tunnels] == ["T", "T-단선"]
+    assert tunnels[0][1] == 500.0 and tunnels[-1][2] == 1800.0
+    assert tunnels[0][2] == tunnels[1][1] == cuts[0]
+    assert 1080.0 <= cuts[0] <= 1090.0
+
+
+def test_split_diverging_ignores_missing_partner_and_short_runs():
+    from structure.portal import split_diverging
+    # 벌어진 구간 가운데 상대 선로를 못 찾는 곳(nan)은 복선으로 보지 않음
+    lat = lambda s: np.nan if 1300 <= s <= 1380 else (4.8 if s < 1100 else 30.0)
+    tunnels, _ = split_diverging([("T", 500.0, 1800.0)], _diverging_pairing(lat), 9.0)
+    assert [(t[0], t[1], t[2]) for t in tunnels] == [("T", 500.0, 1100.0), ("T-단선", 1100.0, 1800.0)]
+    # 50 m 미만 벌어짐은 나누지 않음, 상대 선로 없으면 그대로
+    lat2 = lambda s: 30.0 if 1000 <= s < 1030 else 4.8
+    assert split_diverging([("T", 500.0, 1800.0)], _diverging_pairing(lat2), 9.0)[0] == [("T", 500.0, 1800.0)]
+    none = _diverging_pairing(lambda s: np.nan)
+    assert split_diverging([("T", 500.0, 1800.0)], none, 9.0)[0] == [("T", 500.0, 1800.0)]

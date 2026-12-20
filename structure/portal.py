@@ -775,6 +775,66 @@ def joined_ends(tunnels):
     return sorted(set(out))
 
 
+_SPLIT_STEP_M = 5.0
+_SPLIT_MIN_M = 50.0  # 터널 안 복선/단선 구간이 이보다 짧으면 나누지 않음
+
+
+def split_diverging(tunnels, pairing, bore_width):
+    """터널 안에서 상·하선이 벌어지는(두 단선 단면이 겹치지 않는) 곳을 경계로 터널을 나눔
+
+    구조물표가 복선 터널과 단선 터널을 따로 적지 않았거나 위치 보정·자동 판별이 하나로 합친 경우용.
+    같은 상대 선로가 단선 단면 폭보다 먼 구간(50 m 이상)과 아닌 구간으로 나누고, 단선 쪽 이름에 `-단선`.
+    반환 (터널 목록, 나눈 측점 목록)"""
+    out, cuts = [], []
+    for name, s, e in tunnels:
+        s, e = float(s), float(e)
+        st = np.unique(np.r_[np.arange(s, e, _SPLIT_STEP_M), e])
+        tr, lat = pairing.at(st)
+        apart = np.isfinite(lat) & (np.abs(lat) > bore_width) & (tr > 0)
+        key = np.where(apart, tr, -1)
+        # 상대 선로를 못 찾은 측점(높이 차·거리 한도)은 복선 근거가 아님 → 앞(없으면 뒤) 측점 값을 이어 씀
+        known = np.isfinite(lat) & (tr > 0)
+        if not known.any():
+            out.append((name, s, e))
+            continue
+        idx = np.where(known, np.arange(len(st)), -1)
+        idx = np.maximum.accumulate(idx)
+        idx[idx < 0] = int(np.argmax(known))
+        key = key[idx]
+        runs = []  # [시점, 종점, 키]
+        for i in range(len(st)):
+            k = int(key[i])
+            if runs and runs[-1][2] == k:
+                runs[-1][1] = st[i]
+            else:
+                if runs:  # 경계 = 벌어진 쪽의 첫(마지막) 점 (그 측점에서 단선 단면이 겹치지 않음)
+                    runs[-1][1] = st[i] if k > 0 else st[i - 1]
+                runs.append([runs[-1][1] if runs else st[i], st[i], k])
+        runs[-1][1] = e
+        merged = []
+        for r in runs:  # 짧은 구간은 앞(없으면 뒤) 구간에 붙임
+            if merged and (r[1] - r[0] < _SPLIT_MIN_M or merged[-1][2] == r[2]):
+                merged[-1][1] = r[1]
+            else:
+                merged.append(list(r))
+        if len(merged) > 1 and merged[0][1] - merged[0][0] < _SPLIT_MIN_M:
+            merged[1][0] = merged[0][0]
+            merged.pop(0)
+        if len(merged) == 1:
+            out.append((name, s, e))
+            continue
+        for a, b, k in merged:
+            out.append((f"{name}-단선" if k > 0 else name, float(a), float(b)))
+        cuts += [float(r[0]) for r in merged[1:]]
+        logging.info(f"갱문: 터널 {name} {s:g}~{e:g} 안에서 상·하선이 벌어져 나눔 → " + ", ".join(
+            f"{_round_station(a):g}~{_round_station(b):g} {'단선' if k > 0 else '복선'}" for a, b, k in merged))
+    return out, cuts
+
+
+def _round_station(x):
+    return float(round(float(x), 1))
+
+
 def _split_tunnels(tunnels, pairing, spec, bore_width):
     """터널 → (본선 한 갱문, 선로별 단선 {상대 선로: [터널]})
 
@@ -1341,7 +1401,12 @@ def create_portal_builder(spec, alignment, structure_list, section, formation_ha
     elif spec.single_set and pairing is not None:
         single_spec = PortalSpec.from_set(spec.single_set, cover=spec.cover, setback=spec.setback,
                                           slope_ratio=spec.slope_ratio, lining=spec.lining).validate()
-    joined = joined_ends(structure_list["tunnel"])
+    tunnels = list(structure_list["tunnel"])
+    if single_spec is not None and pairing is not None:
+        s_tmpl = (start if single_spec is spec or basic else _load_set(single_spec)[0])
+        tunnels, _ = split_diverging(tunnels, pairing, s_tmpl.x_right - s_tmpl.x_left)
+    structure_list = {**structure_list, "tunnel": tunnels}
+    joined = joined_ends(tunnels)
     if joined_extra:
         logging.info(f"갱문: U형 구조물과 맞붙은 터널 끝 {len(joined_extra)}곳은 갱문 없이 이어짐 "
                      f"({', '.join(f'{j:.0f}' for j in joined_extra)})")

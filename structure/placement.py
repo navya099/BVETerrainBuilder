@@ -105,6 +105,9 @@ class GroundProfile:
         return float(np.interp(station, self.s, self.value(kind)))
 
 
+_TOUCH_M = 1.0  # 이보다 가까이 맞붙은 구조물은 연결하지 않음
+
+
 def _crossings(s, v, level, rising):
     """v가 level을 지나는 측점 (rising=True: 아래→위)"""
     d = v - level
@@ -175,7 +178,8 @@ class StructurePlacer:
         groups = []
         for kind, name, s, e in items:
             g = groups[-1] if groups else None
-            if g and g[0] == kind and s >= g[3] and self._gap_qualifies(kind, g[3], s):
+            # 이미 맞붙은 구조물(사이 토공 없음)은 구조물표가 일부러 나눈 것(복선 → 단선 터널 등)이라 합치지 않음
+            if g and g[0] == kind and s >= g[3] + _TOUCH_M and self._gap_qualifies(kind, g[3], s):
                 g[3] = max(g[3], e)
                 g[4].append((name, s, e))
             else:
