@@ -17,7 +17,8 @@ from corridor.track_group import TrackGroups
 from structure.bridge import BridgeSpec, create_bridge_builder, merge_rahmen
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
-from structure.structure_io import StructureWriter
+from structure.structure_io import StructureWriter, parse_tunnel_detail
+from structure.tunnel_detail import BOX, UTYPE, apply_tunnel_detail, detailed_tunnels
 from structure.utype import JOIN_TOL_M, UTypeSpec, create_utype_builder, tunnel_joins
 from util.util import is_bridge_tunnel
 
@@ -52,6 +53,7 @@ class MainProcessor:
         self.utype = utype or UTypeSpec()
         self.utype_builder = None
         self.utype_owners = {}
+        self.tunnel_sections = []
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
         logging.debug("MainProcessor 실행 시작")
@@ -88,7 +90,10 @@ class MainProcessor:
         self.dem_processor = DEMProcessor(convert_coordinates(self.xy_list, config.SRC_EPSG, config.DEM_EPSG))
         try:
             self._check_elevation_offset(main_al)
+            self.tunnel_sections = self._load_tunnel_detail()
             self._place_structures(main_al)
+            if self.tunnel_sections:  # 터널구간 세부: 개착·U형·터널 조각·형식
+                self.structure_list = apply_tunnel_detail(self.structure_list, self.tunnel_sections)
             self.structure_list = merge_rahmen(self.structure_list)  # 라멘 정거장 = 교량 구간
             self.track_groups = TrackGroups(self.tracks, self.track_width, yard_ranges=self.yard_ranges) if len(self.tracks) > 1 else None
             self._prepare_bridges(main_al, segments)
@@ -142,13 +147,25 @@ class MainProcessor:
                             f"({estimated:.1f}m)와 크게 다릅니다. 옵션에서 표고 보정을 확인하세요.")
         return estimated
 
+    def _load_tunnel_detail(self):
+        """구조물 세부 xlsx(교량 정의 파일)의 `터널구간` 시트 (없으면 빈 목록)"""
+        path = getattr(self.bridge, "detail_path", "")
+        if not path or not os.path.isfile(path):
+            return []
+        return parse_tunnel_detail(path)
+
     def _place_structures(self, main_al):
         """구조물표를 종단(DEM 지반고 - 시공기면고) 기준으로 보정하거나 자동 판별"""
         if self.placement.mode == "xlsx":
             return None
         profile = GroundProfile.from_alignment(main_al, self._ground_at, self.placement.step)
         placer = StructurePlacer(self.placement, profile)
-        self.structure_list = placer.place(self.structure_list)
+        # 터널구간의 개착·U형은 넘지 않고, 세부 행이 있는 터널은 옮기지 않음
+        secs = self.tunnel_sections
+        fixed = {"box": [(x.tunnel, x.start, x.end, x.rail or 0) for x in secs if x.form == BOX],
+                 "utype": [(x.tunnel, x.start, x.end, x.rail or 0) for x in secs if x.form == UTYPE]}
+        sl = {**self.structure_list, **{k: v for k, v in fixed.items() if v}}
+        self.structure_list = placer.place(sl, keep=detailed_tunnels(self.structure_list, secs))
         placer.log(describe=False)
         path = placer.save_report(os.path.join(config.OUTPUT_ROOT, "structure_placement.csv"))
         logging.info(f"구조물 위치 판별 보고서 저장: {path}")
@@ -230,7 +247,8 @@ class MainProcessor:
         """코리더용 구조물 목록에 그 선로의 U형·개착 박스 구간 추가 (이름, 시점, 종점, 종류)
 
         그 선로의 것 + 본선 것 중 그 선로가 벽 바깥 면 안에 있는 구간 (track=None: 없음)"""
-        out = {k: v for k, v in structure_list.items() if k not in ("utype", "box", "rahmen")}  # 구조물표 원본은 빼고
+        out = {k: v for k, v in structure_list.items()
+               if k not in ("utype", "box", "rahmen", "tunnel_detail")}  # 구조물표 원본은 빼고
         if self.utype_builder is not None and track is not None:
             b = self.utype_builder
             out["utype"] = b.track_ranges(track, b.path_of(track) if track else None)
