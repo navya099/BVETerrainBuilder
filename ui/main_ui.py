@@ -139,30 +139,49 @@ class MainGUI:
         option_win.entries = {}  # 이름 → 입력 위젯 (테스트/외부 접근용)
 
         sec = self.section
-        left_col, right_col = ttk.Frame(option_win), ttk.Frame(option_win)
-        left_col.grid(row=0, column=0, sticky="n", padx=(10, 4), pady=(10, 0))
-        right_col.grid(row=0, column=1, sticky="n", padx=(4, 10), pady=(10, 0))
-        track_frame = ttk.LabelFrame(left_col, text="선로", padding=8)
-        track_frame.pack(fill="x", pady=(0, 4))
-        section_frame = ttk.LabelFrame(left_col, text="토공 표준횡단", padding=8)
-        section_frame.pack(fill="x", pady=4)
-        ditch_frame = ttk.LabelFrame(right_col, text="측구 (절토 구간, 표준횡단도 상세 \"A\")", padding=8)
+        # 탭: 선로설정 · 좌표기준점 · 토공 · 측구 · 교량 · 터널 (해상도가 낮아도 잘리지 않게 한 탭씩)
+        notebook = ttk.Notebook(option_win)
+        notebook.grid(row=0, column=0, sticky="nsew", padx=8, pady=(8, 0))
+        option_win.notebook = notebook
+
+        def tab(title):
+            page = ttk.Frame(notebook, padding=8)
+            notebook.add(page, text=title)
+            return page
+
+        def column(page, col):
+            f = ttk.Frame(page)
+            f.grid(row=0, column=col, sticky="n", padx=(0 if col == 0 else 8, 0))
+            return f
+
+        track_page, geo_page, section_page = tab("선로설정"), tab("좌표기준점"), tab("토공")
+        ditch_page, bridge_page, tunnel_page = tab("측구"), tab("교량"), tab("터널")
+        track_frame = ttk.LabelFrame(track_page, text="선로", padding=8)
+        track_frame.pack(fill="x")
+        geo_frame = ttk.LabelFrame(geo_page, text="좌표 기준점 (로컬 좌표 노선)", padding=8)
+        geo_frame.pack(fill="x")
+        section_frame = ttk.LabelFrame(column(section_page, 0), text="토공 표준횡단", padding=8)
+        section_frame.pack(fill="x")
+        placement_frame = ttk.LabelFrame(column(section_page, 1), text="구조물 위치 (교량·터널 시/종점)", padding=8)
+        placement_frame.pack(fill="x")
+        ditch_frame = ttk.LabelFrame(ditch_page, text="측구 (절토 구간, 표준횡단도 상세 \"A\")", padding=8)
         ditch_frame.pack(fill="x")
-        bridge_frame = ttk.LabelFrame(right_col, text="교량 (OpenBVE 교량 CSV 객체)", padding=8)
-        bridge_frame.pack(fill="x", pady=(8, 0))
-        portal_frame = ttk.LabelFrame(left_col, text="터널 갱문", padding=8)
-        portal_frame.pack(fill="x", pady=4)
-        utype_frame = ttk.LabelFrame(left_col, text="U형 구조물·개착 박스 (구조물표 'U형'·'개착박스' 시트)", padding=8)
-        utype_frame.pack(fill="x", pady=4)
-        placement_frame = ttk.LabelFrame(right_col, text="구조물 위치 (교량·터널 시/종점)", padding=8)
-        placement_frame.pack(fill="x", pady=(8, 0))
-        geo_frame = ttk.LabelFrame(right_col, text="좌표 기준점 (로컬 좌표 노선)", padding=8)
-        geo_frame.pack(fill="x", pady=(8, 0))
+        bridge_left, bridge_right = column(bridge_page, 0), column(bridge_page, 1)
+        bridge_frame = ttk.LabelFrame(bridge_left, text="교량 (OpenBVE 교량 CSV 객체)", padding=8)
+        bridge_frame.pack(fill="x")
+        form_frame = ttk.LabelFrame(bridge_right, text="상부형식 (STBOX·아치)", padding=8)
+        form_frame.pack(fill="x")
+        rahmen_frame = ttk.LabelFrame(bridge_right, text="라멘 정거장 (구조물표 `라멘` 시트)", padding=8)
+        rahmen_frame.pack(fill="x", pady=(8, 0))
+        portal_frame = ttk.LabelFrame(column(tunnel_page, 0), text="터널 갱문·라이닝", padding=8)
+        portal_frame.pack(fill="x")
+        utype_frame = ttk.LabelFrame(column(tunnel_page, 1), text="U형·개착 박스", padding=8)
+        utype_frame.pack(fill="x")
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
             ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=2)
-            entry = ttk.Entry(frame, width=10)
+            entry = ttk.Entry(frame, width=8)
             entry.insert(0, str(value))
             entry.grid(row=row, column=1, sticky="e", padx=(8, 0), pady=2)
             option_win.entries[key] = entry
@@ -226,22 +245,20 @@ class MainGUI:
         combo_bridge.set(BridgeSpec.KINDS[self.bridge.kind])
         combo_bridge.grid(row=4, column=1, sticky="e", padx=(8, 0), pady=2)
         option_win.combo_bridge = combo_bridge
-        ttk.Label(bridge_frame, text="고속철도/일반철도 복선: 상·하선 간격이 좁으면 복선교,\n"
-                                     "벌어지면 단선교 L·R (위 템플릿 CSV 는 쓰지 않음)",
+        ttk.Label(bridge_frame, text="복선 형식: 상·하선 간격이 좁으면 복선교,\n"
+                                     "벌어지면 단선교 L·R (템플릿 CSV 안 씀)",
                   foreground="gray").grid(row=5, column=0, columnspan=2, sticky="w")
         # 라멘 정거장 (구조물표 `라멘` 시트 구간): 코드로 만드는 라멘고가 치수
-        ttk.Label(bridge_frame, text="라멘 정거장 (구조물표 `라멘` 시트)").grid(
-            row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
         rahmen_keys = [("rahmen_block", "라멘 블록 길이 (m)"), ("rahmen_col_long", "기둥 진행 방향 간격 (m)"),
                        ("rahmen_col_cross", "기둥 가로 최대 간격 (m)"), ("rahmen_col", "기둥 단면 (m)"),
                        ("rahmen_slab", "슬래브 두께 (m)"), ("rahmen_beam", "보 높이 (m, 0=없음)"),
-                       ("rahmen_edge", "바깥 선로~슬래브 끝 (m, 0=교량과 같게)"),
+                       ("rahmen_edge", "선로~슬래브 끝 (m, 0=교량)"),
                        ("rahmen_parapet", "방호벽 높이 (m, 0=없음)")]
         for key, label in rahmen_keys:
-            add_entry(bridge_frame, key, label, getattr(self.bridge, key))
+            add_entry(rahmen_frame, key, label, getattr(self.bridge, key))
         # 구조물 세부 xlsx: `교량구간` 시트(상부형식·경간구성) + `터널구간` 시트(터널 안 복선·확폭·단선병렬·분기단선·개착·U형)
         row = len(bridge_frame.grid_slaves(column=0))
-        ttk.Label(bridge_frame, text="구조물 세부 xlsx (`교량구간`·`터널구간` 시트, 비우면 교량 PSC·터널 자동)").grid(
+        ttk.Label(bridge_frame, text="구조물 세부 xlsx (`교량구간`·`터널구간` 시트)").grid(
             row=row, column=0, columnspan=2, sticky="w", pady=(6, 0))
         detail_path = tk.StringVar(value=self.bridge.detail_path)
         option_win.bridge_detail_path = detail_path
@@ -256,17 +273,16 @@ class MainGUI:
                 detail_path.set(path)
 
         ttk.Button(detail_row, text="찾기", command=browse_detail).pack(side="left", padx=(4, 0))
-        ttk.Label(bridge_frame, text="교량구간: 머리글 1줄 + 교량이름, 시작측점, 끝측점, 상부형식, 경간구성(예: 40+3@50+40),\n"
-                                     "선로 번호(비우면 모든 선로 묶음)\n"
-                                     "터널구간: 머리글 1줄 + 터널이름, 시작측점, 끝측점, 형식(복선·확폭·단선병렬·분기단선·\n"
-                                     "개착·U형), 옵션(개착 내공), 선로 번호",
+        ttk.Label(bridge_frame, text="비우면 교량 PSC·터널 자동 판별\n"
+                                     "교량구간: 이름, 시점, 종점, 상부형식,\n  경간구성(40+3@50+40), 선로 번호\n"
+                                     "터널구간: 이름, 시점, 종점, 형식, 옵션, 선로 번호\n  (터널 탭 형식 참고)",
                   foreground="gray").grid(row=row + 2, column=0, columnspan=2, sticky="w")
-        form_keys = [("stbox_depth", "STBOX 거더 높이 (m, 0=경간/18)"), ("stbox_width", "STBOX 박스 폭 (m)"),
+        form_keys = [("stbox_depth", "STBOX 높이 (m, 0=경간/18)"), ("stbox_width", "STBOX 박스 폭 (m)"),
                      ("arch_rise", "아치 높이 / 경간"), ("arch_rib", "아치 리브·타이 폭 (m)"),
                      ("arch_tie", "아치 타이 높이 (m)"), ("arch_panel", "아치 행어 격점 간격 (m)"),
-                     ("arch_clear", "아치 브레이싱 최소 높이 (m)")]
+                     ("arch_clear", "브레이싱 최소 높이 (m)")]
         for key, label in form_keys:
-            add_entry(bridge_frame, key, label, getattr(self.bridge, key))
+            add_entry(form_frame, key, label, getattr(self.bridge, key))
 
         # ── 터널 갱문 ──
         portal_var = tk.BooleanVar(value=self.portal.enabled)
@@ -276,7 +292,7 @@ class MainGUI:
         add_entry(portal_frame, "portal_cover", "갱문 위 토피 (m)", self.portal.cover)
         add_entry(portal_frame, "portal_slope", "갱구부 사면 1:n", self.portal.slope_ratio)
         add_entry(portal_frame, "portal_setback", "되메우기 이격 (m)", self.portal.setback)
-        add_entry(portal_frame, "portal_widen_crown", "확폭 최대 천장 높이 (m, 0=제한 없음)",
+        add_entry(portal_frame, "portal_widen_crown", "확폭 천장 최대 (m, 0=무제한)",
                   self.portal.widen_crown_max)
         add_entry(portal_frame, "portal_widen_step", "확폭 단계 폭 (m, 0=연속)", self.portal.widen_step)
         lining_var = tk.BooleanVar(value=self.portal.lining)
@@ -290,8 +306,11 @@ class MainGUI:
         combo_tunnel = ttk.Combobox(portal_frame, values=[PortalSpec.KINDS[k] for k in tunnel_kinds],
                                     state="readonly", width=22)
         combo_tunnel.set(PortalSpec.KINDS.get(self.portal.kind, PortalSpec.KINDS["single"]))
-        combo_tunnel.grid(row=tunnel_row, column=1, sticky="e", padx=(8, 0), pady=2)
+        combo_tunnel.grid(row=tunnel_row + 1, column=0, columnspan=2, sticky="ew", pady=2)
         option_win.combo_tunnel = combo_tunnel
+        ttk.Label(portal_frame, text="  터널구간 형식: 복선·확폭·단선병렬·분기단선\n"
+                                     "  (구조물 세부 xlsx 는 교량 탭에서 지정)", foreground="gray").grid(
+            row=tunnel_row + 2, column=0, columnspan=2, sticky="w")
 
         # ── U형 구조물 ──
         utype_var = tk.BooleanVar(value=self.utype.enabled)
@@ -302,19 +321,21 @@ class MainGUI:
         add_entry(utype_frame, "utype_protrusion", "지상 돌출 높이 (m)", self.utype.protrusion)
         add_entry(utype_frame, "box_wall", "박스 벽체 두께 (m)", self.utype.box_wall)
         add_entry(utype_frame, "box_slab", "박스 슬래브 두께 (m)", self.utype.box_slab)
-        add_entry(utype_frame, "box_ceiling", "박스 내공 높이 (m, 0 = 터널 단면)", self.utype.box_ceiling)
-        add_entry(utype_frame, "box_haunch_w", "박스 천장 헌치 가로 (m, 0 = 없음)", self.utype.box_haunch_w)
-        add_entry(utype_frame, "box_haunch_h", "박스 천장 헌치 세로 (m)", self.utype.box_haunch_h)
-        add_entry(utype_frame, "pillar_width", "복선 박스 가운데 기둥 폭 (m, 0 = 없음)", self.utype.pillar_width)
-        add_entry(utype_frame, "pillar_length", "기둥 길이 (m)", self.utype.pillar_length)
-        add_entry(utype_frame, "pillar_spacing", "기둥 간격 (m)", self.utype.pillar_spacing)
+        add_entry(utype_frame, "box_ceiling", "박스 내공 (m, 0=터널 단면)", self.utype.box_ceiling)
+        add_entry(utype_frame, "box_haunch_w", "천장 헌치 가로 (m, 0=없음)", self.utype.box_haunch_w)
+        add_entry(utype_frame, "box_haunch_h", "천장 헌치 세로 (m)", self.utype.box_haunch_h)
+        add_entry(utype_frame, "pillar_width", "가운데 기둥 폭 (m, 0=없음)", self.utype.pillar_width)
+        add_entry(utype_frame, "pillar_length", "가운데 기둥 길이 (m)", self.utype.pillar_length)
+        add_entry(utype_frame, "pillar_spacing", "가운데 기둥 간격 (m)", self.utype.pillar_spacing)
         u_linear_var = tk.BooleanVar(value=self.utype.u_linear)
         option_win.u_linear_var = u_linear_var
-        ttk.Checkbutton(utype_frame, text="U형 벽 높이 직선 변화 (도면식, 끄면 지반 + 돌출)",
+        ttk.Checkbutton(utype_frame, text="U형 벽 높이 직선 변화",
                         variable=u_linear_var).grid(row=len(utype_frame.grid_slaves(column=0)), column=0,
                                                     columnspan=2, sticky="w", pady=2)
-        ttk.Label(utype_frame, text="  단면: 터널 형식의 하부 헌치부 + 연직 벽 (박스는 + 천장 슬래브)\n"
-                                    "  시트 열: 이름, 시점, 종점, 연장, 선로 번호 (박스: + 내공 높이)",
+        ttk.Label(utype_frame, text="  끄면 벽 꼭대기 = 지반 + 돌출\n"
+                                    "  단면: 터널 하부 헌치부 + 연직 벽\n"
+                                    "  위치: 구조물 세부 xlsx `터널구간` 시트 형식\n"
+                                    "  개착(옵션 = 내공)·U형",
                   foreground="gray").grid(row=len(utype_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w")
 
         # ── 구조물 위치 ──
@@ -464,7 +485,7 @@ class MainGUI:
             option_win.destroy()
 
         option_win.apply_button = ttk.Button(option_win, text="적용", command=save_and_close)
-        option_win.apply_button.grid(row=1, column=0, columnspan=2, pady=10)
+        option_win.apply_button.grid(row=1, column=0, pady=8)
 
     @staticmethod
     def _default_portal(enabled=True, kind="single", **kwargs):
