@@ -22,6 +22,8 @@ class TkinterLogHandler(logging.Handler):
         super().__init__()
         self.text_widget = text_widget
         self.queue = queue.Queue()
+        text_widget.tag_configure("warning", foreground="#b35c00")
+        text_widget.tag_configure("error", foreground="#c00000")
 
         # 2. 여기에 필터 등록 ('raster'라는 이름으로 시작하는 모듈 제외)
         # 만약 라이브러리인 rasterio도 끄고 싶다면 ['raster', 'rasterio'] 형식으로 확장 가능합니다.
@@ -32,20 +34,26 @@ class TkinterLogHandler(logging.Handler):
     def emit(self, record):
         try:
             msg = self.format(record) + "\n"
-            self.queue.put(msg)
+            tag = "error" if record.levelno >= logging.ERROR else \
+                "warning" if record.levelno >= logging.WARNING else ""
+            self.queue.put((msg, tag))
         except Exception:
             self.handleError(record)
 
     def _poll_log_queue(self):
         try:
-            while True:
-                msg = self.queue.get_nowait()
-                self.text_widget.config(state="normal")
-                self.text_widget.insert("end", msg)
+            if self.queue.empty():
+                return
+            at_end = self.text_widget.yview()[1] >= 0.999  # 위로 올려 읽는 중이면 따라 내려가지 않음
+            self.text_widget.config(state="normal")
+            try:
+                while True:
+                    self.text_widget.insert("end", *self.queue.get_nowait())
+                    self.queue.task_done()
+            except queue.Empty:
+                pass
+            self.text_widget.config(state="disabled")
+            if at_end:
                 self.text_widget.see("end")
-                self.text_widget.config(state="disabled")
-                self.queue.task_done()
-        except queue.Empty:
-            pass
         finally:
             self.text_widget.after(100, self._poll_log_queue)

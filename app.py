@@ -127,7 +127,7 @@ class MainAPP:
             )
             # GUI에서 선택한 세그먼트와 시각화 여부 적용
             mp.execute(selected_segments=selected_segs, is_visible=is_visible,
-                       on_visualize=inputdata.get('on_visualize'))
+                       on_visualize=inputdata.get('on_visualize'), on_progress=inputdata.get('on_progress'))
 
         except Exception as e:
             logging.exception(f"프로세스 실행 중 치명적 오류: {e}")

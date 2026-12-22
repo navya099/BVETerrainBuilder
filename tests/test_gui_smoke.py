@@ -745,3 +745,78 @@ def test_option_window_tabs_fit_small_screen(make_gui):
     assert win.winfo_reqwidth() < 900 and win.winfo_reqheight() < 700
     # 다른 탭의 입력 칸도 그대로 접근·적용 가능
     assert {"track_width", "portal_cover", "box_wall", "rahmen_block", "stbox_width"} <= set(e)
+
+
+# ──────────────────────────────────────────────────────────────
+# 메인 창: 배치, 진행률, 옵션 요약, 로그
+# ──────────────────────────────────────────────────────────────
+
+def test_main_window_keeps_run_button_visible_when_small(make_gui):
+    gui = make_gui()
+    gui.root.deiconify()
+    gui.root.update()
+    width, height = gui.root.minsize()
+    assert gui.root.winfo_reqheight() < 700
+    gui.root.geometry(f"{width}x{height}")
+    assert pump(gui, lambda: gui.root.winfo_height() == height, timeout=5)
+    bottom = gui.btn_run.winfo_rooty() - gui.root.winfo_rooty() + gui.btn_run.winfo_height()
+    assert gui.btn_run.winfo_height() >= gui.btn_run.winfo_reqheight() and bottom <= height
+
+
+def test_progress_and_status(make_gui, dialogs, coord_file, struct_file):
+    step = threading.Event()
+
+    def callback(inputdata):
+        inputdata['on_progress'](1, 3, 7)
+        step.wait(10)
+        inputdata['on_progress'](3, 3, None)
+
+    gui = make_gui(callback)
+    _fill_valid_paths(gui, coord_file, struct_file)
+    assert gui.lbl_status.cget("text") == "대기 중"
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: gui.lbl_status.cget("text") == "세그먼트 7 처리 중 (2/3)", timeout=5)
+    assert (float(gui.progress.cget("value")), float(gui.progress.cget("maximum"))) == (1, 3)
+    # 작업 중 종료는 확인을 받고, 아니오면 창 유지
+    dialogs.askyesno_answer = False
+    gui._quit()
+    assert dialogs.kinds() == ["ask"] and gui.root.winfo_exists()
+    step.set()
+    assert pump(gui, lambda: "info" in dialogs.kinds(), timeout=5)
+    assert gui.lbl_status.cget("text").startswith("완료") and not gui._running
+
+
+def test_failure_status(make_gui, dialogs, coord_file, struct_file):
+    def callback(inputdata):
+        raise RuntimeError("x")
+    gui = make_gui(callback)
+    _fill_valid_paths(gui, coord_file, struct_file)
+    gui.btn_run.invoke()
+    assert pump(gui, lambda: "error" in dialogs.kinds(), timeout=5)
+    assert gui.lbl_status.cget("text").startswith("실패") and float(gui.progress.cget("value")) == 0
+
+
+def test_option_summary_follows_option_window(make_gui):
+    gui = make_gui()
+    assert "단선 · 트랙 폭 8 m" in gui.lbl_options.cget("text")
+    win, e, combo, apply_btn = _open_option_window(gui)
+    combo.set("복선-하선")
+    combo.event_generate("<<ComboboxSelected>>")
+    e["track_distance"].config(state="normal")
+    _set_entry(e["track_distance"], "4.8")
+    win.portal_var.set(False)
+    apply_btn.invoke()
+    text = gui.lbl_options.cget("text")
+    assert "복선-하선 D=4.8 m" in text and "터널: 없음" in text
+
+
+def test_log_colors_and_clear(make_gui):
+    gui = make_gui()
+    logging.warning("경고 로그")
+    logging.error("오류 로그")
+    assert pump(gui, lambda: "오류 로그" in _log_text(gui), timeout=5)
+    ranges = gui.log_text.tag_ranges
+    assert "경고 로그" in gui.log_text.get(*ranges("warning")[:2])
+    assert "오류 로그" in gui.log_text.get(*ranges("error")[:2])
+    gui._clear_log()
+    assert _log_text(gui).strip() == "" and str(gui.log_text.cget("state")) == "disabled"
