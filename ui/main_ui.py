@@ -1,4 +1,7 @@
 import os
+import subprocess
+import sys
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import threading
@@ -40,7 +43,6 @@ class MainGUI:
         self.process_callback = process_callback
         self.root = tk.Tk()
         self.root.title("Railway Terrain Builder v2.0")
-        self.root.geometry("620x540")
 
         self.paths = {
             "coord": tk.StringVar(),
@@ -56,60 +58,144 @@ class MainGUI:
 
         self._setup_ui()
         self._setup_logging()  # 2. 로깅 연동 설정 함수 호출
+
     def _setup_ui(self):
+        # 아래 막대(상태·버튼)를 먼저 배치해 창이 작아져도 실행 버튼이 잘리지 않고 로그만 줄어들게 함
+        self._setup_action_bar()
+
         # ── 파일 선택 영역 ──
         frame = ttk.LabelFrame(self.root, text="파일 경로 설정", padding=10)
-        frame.pack(fill="x", padx=10, pady=5)
+        frame.pack(fill="x", padx=10, pady=(8, 4))
 
+        self.path_entries = {}
         for i, (key, label) in enumerate([("coord", "좌표 파일 (bve_alignment)"), ("struct", "구조물 파일"),
                                           ("rail", "선로 정보 (rail_info)")]):
             ttk.Label(frame, text=label).grid(row=i, column=0, sticky="w")
-            ttk.Entry(frame, textvariable=self.paths[key]).grid(row=i, column=1, sticky="ew", padx=5)
+            entry = ttk.Entry(frame, textvariable=self.paths[key])
+            self.path_entries[key] = entry
+            entry.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
             ttk.Button(frame, text="찾기", command=lambda k=key: self._browse(k)).grid(row=i, column=2)
 
         # 사면·터널 객체를 싣는 운반용 레일 등 노반을 만들지 않을 선로
         self.exclude_rails = tk.StringVar()
         ttk.Label(frame, text="제외 선로 번호").grid(row=3, column=0, sticky="w")
-        ttk.Entry(frame, textvariable=self.exclude_rails).grid(row=3, column=1, sticky="ew", padx=5)
+        ttk.Entry(frame, textvariable=self.exclude_rails).grid(row=3, column=1, sticky="ew", padx=5, pady=2)
         ttk.Label(frame, text="예: 110,200,201", foreground="gray").grid(row=3, column=2, sticky="w")
 
         # 정거장 구내: 승강장이 끼어 선로 간격이 벌어져도 같은 높이 선로는 노반 하나로 (비우면 끔)
         self.yard_ranges = tk.StringVar()
         ttk.Label(frame, text="구내 노반 묶음 측점").grid(row=4, column=0, sticky="w")
-        ttk.Entry(frame, textvariable=self.yard_ranges).grid(row=4, column=1, sticky="ew", padx=5)
+        ttk.Entry(frame, textvariable=self.yard_ranges).grid(row=4, column=1, sticky="ew", padx=5, pady=2)
         ttk.Button(frame, text="자동", command=self._auto_yard_ranges).grid(row=4, column=2)
         ttk.Label(frame, text="예: 0-1500, 23000-23800 (비우면 끔, '자동' = rail_info에서 찾기)",
-                  foreground="gray").grid(row=5, column=1, sticky="w", padx=5)
+                  foreground="gray").grid(row=5, column=1, columnspan=2, sticky="w", padx=5)
 
         frame.columnconfigure(1, weight=1)
 
         # ── 옵션 영역 ──
         opt_frame = ttk.LabelFrame(self.root, text="실행 옵션", padding=10)
-        opt_frame.pack(fill="x", padx=10, pady=5)
+        opt_frame.pack(fill="x", padx=10, pady=4)
 
         self.seg_input = tk.StringVar(value="16")  # 기본값
-        ttk.Label(opt_frame, text="세그먼트 번호 (쉼표 구분):").pack(side="left")
-        ttk.Entry(opt_frame, textvariable=self.seg_input, width=15).pack(side="left", padx=5)
+        ttk.Label(opt_frame, text="세그먼트 번호").grid(row=0, column=0, sticky="w")
+        ttk.Entry(opt_frame, textvariable=self.seg_input, width=18).grid(row=0, column=1, sticky="w", padx=5)
+        ttk.Label(opt_frame, text="쉼표 구분, 비우면 전체", foreground="gray").grid(row=0, column=2, sticky="w")
         self.seg_input.trace_add("write", lambda *args: self._update_km_info())
-        # ── 🌟 [추가] 예상 km 구간 표시 라벨 ──
-        self.lbl_km_info = ttk.Label(self.root, text="좌표 파일을 선택하면 예상 km 구간이 표시됩니다.", font=("맑은 고딕", 10, "bold"),
-                                     foreground="blue")
-        self.lbl_km_info.pack(anchor="w", padx=15, pady=2)
-
         self.is_visible = tk.BooleanVar(value=True)
-        ttk.Checkbutton(opt_frame, text="시각화(PyVista) 표시", variable=self.is_visible).pack(side="left", padx=10)
+        ttk.Checkbutton(opt_frame, text="3D 보기 (PyVista)", variable=self.is_visible).grid(
+            row=0, column=3, sticky="e", padx=(10, 0))
+        opt_frame.columnconfigure(2, weight=1)
 
-        ttk.Button(opt_frame, text='옵션', command=self.show_option).pack(side="left", padx=10)
+        # 예상 km 구간 (세그먼트가 많으면 줄바꿈)
+        self.lbl_km_info = ttk.Label(opt_frame, text="좌표 파일을 선택하면 예상 km 구간이 표시됩니다.",
+                                     foreground="blue")
+        self.lbl_km_info.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(6, 4))
+
+        # 옵션 창을 열지 않아도 보이는 현재 설정 요약
+        self.lbl_options = ttk.Label(opt_frame, foreground="gray")
+        self.lbl_options.grid(row=2, column=0, columnspan=3, sticky="ew")
+        ttk.Button(opt_frame, text="상세 옵션...", command=self.show_option).grid(row=2, column=3, sticky="ne")
+        self._update_option_summary()
+
+        def wrap(event):
+            self.lbl_km_info.config(wraplength=max(event.width - 24, 200))
+            self.lbl_options.config(wraplength=max(event.width - 150, 200))
+        opt_frame.bind("<Configure>", wrap)
 
         # ── 로그 창 ──
-        self.log_text = tk.Text(self.root, height=10, state="disabled", background="#f0f0f0")
-        self.log_text.pack(fill="both", expand=True, padx=10, pady=5)
+        log_frame = ttk.LabelFrame(self.root, text="로그", padding=(6, 2, 6, 6))
+        log_frame.pack(fill="both", expand=True, padx=10, pady=4)
+        self.log_text = tk.Text(log_frame, height=10, width=80, state="disabled", background="#f7f7f7",
+                                relief="flat", wrap="word")
+        scroll = ttk.Scrollbar(log_frame, command=self.log_text.yview)
+        self.log_text.config(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.log_text.pack(side="left", fill="both", expand=True)
 
-        # ── 실행 버튼 ──
-        self.btn_run = ttk.Button(self.root, text="엔진 가동 (Run Process)", command=self._start_thread)
-        self.btn_run.pack(pady=10)
+        # 처음 크기 = 내용에 맞춤, 그보다 로그 몇 줄만큼만 더 줄일 수 있음
+        self.root.update_idletasks()
+        width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(width, height - 100)
 
-        ttk.Button(self.root, text='종료', command=self.root.destroy).pack()
+    def _setup_action_bar(self):
+        """아래 막대: 진행률·상태, 로그 지우기 / 출력 폴더 / 종료 / 실행"""
+        bar = ttk.Frame(self.root, padding=(10, 4, 10, 10))
+        bar.pack(side="bottom", fill="x")
+        self.lbl_status = ttk.Label(bar, text="대기 중")
+        self.lbl_status.pack(anchor="w")
+        self.progress = ttk.Progressbar(bar, mode="determinate", maximum=1)
+        self.progress.pack(fill="x", pady=(2, 8))
+        ttk.Button(bar, text="로그 지우기", command=self._clear_log).pack(side="left")
+        ttk.Button(bar, text="출력 폴더 열기", command=self._open_output_dir).pack(side="left", padx=5)
+        self.btn_run = ttk.Button(bar, text="▶ 실행", command=self._start_thread, width=14)
+        self.btn_run.pack(side="right")
+        ttk.Button(bar, text="종료", command=self._quit).pack(side="right", padx=5)
+        self.root.protocol("WM_DELETE_WINDOW", self._quit)
+        self._running = False
+
+    def _update_option_summary(self):
+        track = self.track_type if self.track_type == "단선" else f"{self.track_type} D={self.track_distance:g} m"
+        bridge = BridgeSpec.KINDS[self.bridge.kind] if self.bridge.enabled else "없음"
+        tunnel = PortalSpec.KINDS.get(self.portal.kind, self.portal.kind) if self.portal.enabled else "없음"
+        self.lbl_options.config(text=(
+            f"{track} · 트랙 폭 {self.track_width:g} m · 표고 보정 {self.elevation_offset:+g} m · "
+            f"좌표 변환 {'사용' if self.georef else '안 함'}\n"
+            f"교량: {bridge} · 터널: {tunnel} · 구조물 위치: {PLACEMENT_MODES[self.placement.mode]}"))
+
+    def _clear_log(self):
+        self.log_text.config(state="normal")
+        self.log_text.delete("1.0", "end")
+        self.log_text.config(state="disabled")
+
+    @staticmethod
+    def _open_output_dir():
+        path = os.path.abspath(config.OUTPUT_ROOT)
+        try:
+            os.makedirs(path, exist_ok=True)
+            if sys.platform == "win32":
+                os.startfile(path)
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+        except OSError as e:
+            messagebox.showerror("오류", f"출력 폴더를 열 수 없습니다: {path}\n{e}")
+
+    def _quit(self):
+        if self._running and not messagebox.askyesno("종료", "작업이 진행 중입니다. 중단하고 종료할까요?"):
+            return
+        self.root.destroy()
+
+    def _set_status(self, text, color="black"):
+        self.lbl_status.config(text=text, foreground=color)
+
+    def _show_progress(self, done, total, idx):
+        """세그먼트 진행 상황 (idx = 지금 처리할 세그먼트, None = 세그먼트 처리 끝)"""
+        self.progress.stop()
+        self.progress.config(mode="determinate", maximum=max(total, 1), value=done)
+        if idx is None:
+            self._set_status("마무리 저장 중...")
+        else:
+            self._set_status(f"세그먼트 {idx} 처리 중 ({done + 1}/{total})")
 
     # 측구 입력 칸: (CrossSectionSpec 필드, 라벨)
     _DITCH_FIELDS = [
@@ -475,6 +561,7 @@ class MainGUI:
             self.utype = utype
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
+            self._update_option_summary()
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
@@ -613,7 +700,9 @@ class MainGUI:
 
     def _browse(self, key):
         path = filedialog.askopenfilename(filetypes=self._FILETYPES.get(key, [("모든 파일", "*.*")]))
-        if path: self.paths[key].set(path)
+        if path:
+            self.paths[key].set(path)
+            self.path_entries[key].xview_moveto(1)  # 긴 경로는 파일 이름 쪽이 보이게
 
     def _collect_inputdata(self):
         """UI 입력값을 검증하고 inputdata dict로 반환. 오류 시 ValueError."""
@@ -676,8 +765,14 @@ class MainGUI:
             return
 
         self.btn_run.config(state="disabled")
+        self._running = True
+        self._started = time.monotonic()
+        self._set_status("준비 중 (좌표·DEM·구조물 배치)...")
+        self.progress.config(mode="indeterminate")
+        self.progress.start(15)
         # GUI가 얼지 않도록 별도 쓰레드에서 실행
         self._result_queue = queue.Queue()
+        inputdata['on_progress'] = lambda *args: self._result_queue.put(("progress", args))
         if inputdata['is_visible']:
             # PyVista 창은 작업 스레드에서 열면 Windows에서 멈추거나 종료될 수 있어
             # 메시가 준비되면 큐로 넘겨 메인 스레드에서 띄움
@@ -708,9 +803,21 @@ class MainGUI:
             self.root.after(10, self._poll_result)
             return
 
+        if kind == "progress":
+            self._show_progress(*payload)
+            self.root.after(10, self._poll_result)
+            return
+
         ok, error = payload
 
         self.btn_run.config(state="normal")
+        self._running = False
+        minutes, seconds = divmod(int(time.monotonic() - self._started), 60)
+        elapsed = f"{minutes}분 {seconds}초" if minutes else f"{seconds}초"
+        self.progress.stop()
+        self.progress.config(mode="determinate", maximum=1, value=1 if ok else 0)
+        self._set_status(f"완료 ({elapsed})" if ok else f"실패 ({elapsed}) - 로그를 확인하세요",
+                         "green" if ok else "red")
         if ok:
             messagebox.showinfo("완료", "모든 작업이 성공적으로 끝났습니다.")
         else:

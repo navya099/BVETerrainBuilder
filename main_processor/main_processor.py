@@ -55,7 +55,7 @@ class MainProcessor:
         self.utype_owners = {}
         self.tunnel_sections = []
 
-    def execute(self, selected_segments=None, is_visible=False, on_visualize=None):
+    def execute(self, selected_segments=None, is_visible=False, on_visualize=None, on_progress=None):
         logging.debug("MainProcessor 실행 시작")
         if not self.read_coords:
             raise ValueError("좌표 파일에서 읽은 좌표가 없습니다.")
@@ -99,12 +99,19 @@ class MainProcessor:
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
             self._prepare_utypes(main_al, segments)
-            # 메인 파이프 실행
+            # 메인 파이프 실행 (on_progress(끝난 수, 전체 수, 지금 세그먼트 번호 | None))
+            total = sum(not selected_segments or i in selected_segments for i in range(1, len(segments) + 1))
+            done = 0
             for idx, seg in enumerate(segments, start=1):
                 if selected_segments and idx not in selected_segments:
                     logging.debug(f"Segment {idx} 건너뜀 (선택 구간 아님)")
                     continue
+                if on_progress is not None:
+                    on_progress(done, total, idx)
                 self._process_segment(idx, seg, is_visible, on_visualize)
+                done += 1
+            if on_progress is not None:
+                on_progress(done, total, None)
         except Exception as e:
             logging.error('작업 도중 실패')
             logging.critical(e)
