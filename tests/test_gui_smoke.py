@@ -820,3 +820,76 @@ def test_log_colors_and_clear(make_gui):
     assert "오류 로그" in gui.log_text.get(*ranges("error")[:2])
     gui._clear_log()
     assert _log_text(gui).strip() == "" and str(gui.log_text.cget("state")) == "disabled"
+
+
+# ──────────────────────────────────────────────────────────────
+# 설정 저장·불러오기
+# ──────────────────────────────────────────────────────────────
+
+def test_last_settings_restored_on_next_start(make_gui, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file, segs="2")
+    gui.exclude_rails.set("110")
+    gui.track_type, gui.track_distance = "복선-하선", 4.8
+    gui.bridge = BridgeSpec(kind="hsr")
+    expected = gui._settings_state()
+    gui._quit()
+
+    again = make_gui()
+    assert again._settings_state() == expected
+    assert "Seg 2" in again.lbl_km_info.cget("text")
+    assert "복선-하선 D=4.8 m" in again.lbl_options.cget("text")
+
+
+def test_broken_last_settings_starts_with_defaults(make_gui):
+    from ui import settings
+    os.makedirs(os.path.dirname(config.SETTINGS_FILE))
+    with open(config.SETTINGS_FILE, "w") as f:
+        f.write("{broken")
+    gui = make_gui()
+    assert gui._settings_state() == {**settings.defaults(), "is_visible": False}
+    assert pump(gui, lambda: "복원하지 못해" in _log_text(gui), timeout=5)
+
+
+def test_save_load_and_reset_settings_file(make_gui, dialogs, monkeypatch, tmp_path, coord_file, struct_file):
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file, segs="1")
+    gui.track_width = 9.5
+    path, asked = str(tmp_path / "노선.json"), []
+    monkeypatch.setattr(main_ui.filedialog, "asksaveasfilename", lambda **k: asked.append(1) or path)
+    monkeypatch.setattr(main_ui.filedialog, "askopenfilename", lambda **k: path)
+    gui._save_settings()
+    assert gui.root.title().endswith("- 노선.json")
+    gui.track_width = 10.0
+    gui._save_settings()  # 두 번째는 묻지 않고 같은 파일에
+    assert len(asked) == 1
+    expected = gui._settings_state()
+
+    dialogs.askyesno_answer = True
+    gui._reset_settings()
+    assert gui.track_width == 8.0 and gui.paths["coord"].get() == "" and gui.settings_path == ""
+    assert gui.lbl_km_info.cget("text") == gui.KM_HINT
+    gui._load_settings()
+    assert gui._settings_state() == expected and gui.settings_path == path
+
+    # 잘못된 파일이면 지금 설정을 그대로 둠
+    with open(path, "w") as f:
+        f.write("{}")
+    gui._load_settings()
+    assert dialogs.kinds()[-1] == "error" and gui._settings_state() == expected
+
+
+def test_loading_settings_warns_about_missing_files(make_gui, monkeypatch, tmp_path, coord_file, struct_file):
+    from ui import settings
+    detail = tmp_path / "세부.xlsx"
+    gui = make_gui()
+    _fill_valid_paths(gui, coord_file, struct_file)
+    gui.bridge = BridgeSpec(detail_path=str(detail))
+    settings.save(tmp_path / "s.json", gui._settings_state())
+    warned = []
+    monkeypatch.setattr(main_ui.messagebox, "showwarning", lambda title, msg, **k: warned.append(msg))
+    monkeypatch.setattr(main_ui.filedialog, "askopenfilename", lambda **k: str(tmp_path / "s.json"))
+    gui._load_settings()
+    assert len(warned) == 1 and "세부.xlsx" in warned[0]
+    with pytest.raises(ValueError, match="구조물 세부 xlsx"):  # 조용히 빠진 채 실행되지 않음
+        gui._collect_inputdata()

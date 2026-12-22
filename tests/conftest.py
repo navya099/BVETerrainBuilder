@@ -12,6 +12,13 @@ if ROOT not in sys.path:
 
 
 @pytest.fixture(autouse=True)
+def _isolated_settings(tmp_path, monkeypatch):
+    """GUI 자동 저장이 개발자의 실제 마지막 설정을 읽거나 덮어쓰지 않게 함"""
+    import config
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "_user" / "last_settings.json"))
+
+
+@pytest.fixture(autouse=True)
 def _restore_root_logger():
     """테스트가 등록한 로그 핸들러/레벨을 원래대로 되돌림 (테스트 간 간섭 방지)"""
     root = logging.getLogger()

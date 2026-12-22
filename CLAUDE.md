@@ -43,6 +43,7 @@ echo "/path/to/myopenbveroutes/호남고속철도/route.csv" | python /path/to/b
 - 테스트: `xvfb-run -a python -m pytest -q tests -p no:cacheprovider` (GUI 테스트에 tkinter 필요). 정적 검사: `pyflakes`.
 - 한글 폰트가 없는 환경이면 matplotlib 그림 라벨은 영어로.
 - 작업 브랜치에서 커밋·푸시. **PR 생성·병합은 사용자가 요청할 때만** (squash 병합 후 작업 브랜치를 main으로 리셋).
+- **옵션을 새로 만들면** `ui/settings.py`에도 저장되는지 확인: Spec dataclass 필드는 자동 저장, 갱문(`PortalSpec`)은 `_PORTAL_KEYS`에, 메인 창 입력은 `defaults()`·`MainGUI._settings_state/_apply_settings`에 추가. 설정에 적힌 파일이 없으면 실행 전에 막음(`missing_files`).
 - 커밋·PR에 모델 이름을 쓰지 않습니다. 사용자 개인 정보(이메일 등)를 외부로 보내지 않습니다.
 
 ## 좌표·구조 결정 사항

@@ -5,6 +5,7 @@
 
     BVE_OUTPUT_DIR : 결과물 루트 폴더 (기본값: C:/temp)
     BVE_DEM_DIR    : SRTM 30m DEM(.tif) 폴더 (기본값: D:/도면/DEM/stm30m)
+    BVE_SETTINGS_FILE : GUI 마지막 설정 파일 (기본값: 사용자 설정 폴더)
 """
 import os
 
@@ -16,6 +17,10 @@ CSV_DIR = os.path.join(OUTPUT_ROOT, "csv")
 DEM_DIR = os.path.join(OUTPUT_ROOT, "DEM")
 SHP_DIR = os.path.join(OUTPUT_ROOT, "shp")
 LOG_FILE = os.path.join(OUTPUT_ROOT, "bve_terrain_builder.log")
+# GUI 마지막 설정 자동 저장 파일 (다음 실행 때 복원)
+SETTINGS_FILE = os.environ.get("BVE_SETTINGS_FILE") or os.path.join(
+    os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
+    "BVETerrainBuilder", "last_settings.json")
 
 # 좌표계 (EPSG)
 SRC_EPSG = 5186     # 입력 좌표 (Korea 2000 / Central Belt 2010)
