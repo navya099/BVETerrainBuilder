@@ -20,29 +20,26 @@ from structure.utype import UTypeSpec
 import config
 from file_manager.file_controller import FileController
 from log.tklogging import TkinterLogHandler
+from ui import settings
 
 
 class MainGUI:
+    TITLE = "Railway Terrain Builder v2.0"
+    KM_HINT = "좌표 파일을 선택하면 예상 km 구간이 표시됩니다."
+    # 설정 파일에 저장하는 옵션 (MainGUI 속성 이름 = settings 항목 이름)
+    _OPTION_KEYS = ("track_width", "track_type", "track_distance", "elevation_offset", "section", "bridge",
+                    "portal", "utype", "placement", "georef")
+
     def __init__(self, process_callback):
-        self.track_distance = 4.3
-        self.section = CrossSectionSpec()  # 토공 표준횡단 (절/성토 사면, 소단, 측구)
-        # 교량: 저장소에 포함된 기본 템플릿 (옵션 창에서 비우면 생성 안 함)
-        self.bridge = BridgeSpec(template_path=config.DEFAULT_BRIDGE_TEMPLATE
-                                 if os.path.isfile(config.DEFAULT_BRIDGE_TEMPLATE) else "")
-        # 터널 갱문: 저장소에 포함된 시점/종점 템플릿 (옵션 창에서 끄면 생성 안 함)
-        self.portal = self._default_portal()
-        # U형 구조물: 구조물표 `U형` 시트 구간 (단면 = 터널 형식의 하부 헌치부 + 코드로 만든 벽체)
-        self.utype = UTypeSpec()
-        # 구조물 위치: xlsx 그대로 / xlsx 보정(기본) / 자동 판별
-        self.placement = PlacementSpec()
-        # 로컬 좌표 노선의 시점 좌표·방위각 (None = 좌표 파일이 이미 EPSG:5186)
-        self.georef = None
-        self.track_width = 8.0
-        self.track_type = '단선'
-        self.elevation_offset = config.DEFAULT_ELEVATION_OFFSET  # DEM 지반고 표고 보정 (m)
+        # 옵션 기본값: track_*, elevation_offset, section(토공 표준횡단·측구), bridge, portal(갱문·라이닝),
+        # utype(U형·개착 박스), placement(구조물 위치 판별), georef(로컬 좌표 기준점, None = 이미 EPSG:5186)
+        initial = settings.defaults()
+        for key in self._OPTION_KEYS:
+            setattr(self, key, initial[key])
+        self.settings_path = ""  # 지금 열려 있는 노선 설정 파일 ([저장] 대상)
         self.process_callback = process_callback
         self.root = tk.Tk()
-        self.root.title("Railway Terrain Builder v2.0")
+        self.root.title(self.TITLE)
 
         self.paths = {
             "coord": tk.StringVar(),
@@ -58,10 +55,12 @@ class MainGUI:
 
         self._setup_ui()
         self._setup_logging()  # 2. 로깅 연동 설정 함수 호출
+        self._restore_last_settings()
 
     def _setup_ui(self):
         # 아래 막대(상태·버튼)를 먼저 배치해 창이 작아져도 실행 버튼이 잘리지 않고 로그만 줄어들게 함
         self._setup_action_bar()
+        self._setup_menu()
 
         # ── 파일 선택 영역 ──
         frame = ttk.LabelFrame(self.root, text="파일 경로 설정", padding=10)
@@ -107,7 +106,7 @@ class MainGUI:
         opt_frame.columnconfigure(2, weight=1)
 
         # 예상 km 구간 (세그먼트가 많으면 줄바꿈)
-        self.lbl_km_info = ttk.Label(opt_frame, text="좌표 파일을 선택하면 예상 km 구간이 표시됩니다.",
+        self.lbl_km_info = ttk.Label(opt_frame, text=self.KM_HINT,
                                      foreground="blue")
         self.lbl_km_info.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(6, 4))
 
@@ -137,6 +136,117 @@ class MainGUI:
         width, height = self.root.winfo_reqwidth(), self.root.winfo_reqheight()
         self.root.geometry(f"{width}x{height}")
         self.root.minsize(width, height - 100)
+
+    def _setup_menu(self):
+        menubar = tk.Menu(self.root)
+        self.settings_menu = tk.Menu(menubar, tearoff=False)
+        for label, key, command in (("불러오기...", "O", self._load_settings), ("저장", "S", self._save_settings),
+                                    ("다른 이름으로 저장...", None, self._save_settings_as)):
+            self.settings_menu.add_command(label=label, command=command, accelerator=f"Ctrl+{key}" if key else "")
+            if key:
+                self.root.bind(f"<Control-{key.lower()}>", lambda _e, c=command: c())
+        self.settings_menu.add_separator()
+        self.settings_menu.add_command(label="기본값으로 되돌리기", command=self._reset_settings)
+        menubar.add_cascade(label="설정", menu=self.settings_menu)
+        self.root.config(menu=menubar)
+
+    # ── 설정 저장·불러오기 (ui/settings.py) ──
+    _SETTINGS_TYPES = [("노선 설정", "*.json"), ("모든 파일", "*.*")]
+
+    def _settings_state(self):
+        return {**{k: v.get().strip() for k, v in self.paths.items()},
+                "exclude_rails": self.exclude_rails.get(), "yard_ranges": self.yard_ranges.get(),
+                "segments": self.seg_input.get(), "is_visible": self.is_visible.get(),
+                **{k: getattr(self, k) for k in self._OPTION_KEYS}}
+
+    def _apply_settings(self, state, path=""):
+        """검증된 설정(settings.load / defaults)을 화면과 옵션에 반영"""
+        for key in self._OPTION_KEYS:
+            setattr(self, key, state[key])
+        self.exclude_rails.set(state["exclude_rails"])
+        self.yard_ranges.set(state["yard_ranges"])
+        self.is_visible.set(state["is_visible"])
+        self.seg_input.set(state["segments"])
+        for key, var in self.paths.items():
+            var.set(state[key])
+            self.path_entries[key].xview_moveto(1)
+        # 좌표 파일이 없으면 이전 노선의 km 구간이 남지 않게
+        if not os.path.isfile(state["coord"]) or not state["segments"]:
+            self.lbl_km_info.config(text=self.KM_HINT, foreground="blue")
+        self._update_option_summary()
+        self._set_settings_path(path)
+        missing = settings.missing_files(state)
+        for name, p in missing:
+            logging.warning(f"설정에 있는 {name}이(가) 없습니다: {p}")
+        return missing
+
+    def _set_settings_path(self, path):
+        self.settings_path = path
+        self.root.title(f"{self.TITLE} - {os.path.basename(path)}" if path else self.TITLE)
+
+    def _load_settings(self):
+        path = filedialog.askopenfilename(filetypes=self._SETTINGS_TYPES)
+        if not path:
+            return
+        try:
+            state, _ = settings.load(path)
+        except ValueError as e:
+            messagebox.showerror("설정 불러오기", str(e))
+            return
+        missing = self._apply_settings(state, path)
+        logging.info(f"설정 불러옴: {path}")
+        self._save_last_settings()
+        if missing:
+            messagebox.showwarning("설정 불러오기", "설정은 불러왔지만 다음 파일이 없습니다. 다시 선택해주세요.\n\n"
+                                   + "\n".join(f"{name}: {p}" for name, p in missing))
+
+    def _save_settings(self):
+        if self.settings_path:
+            self._write_settings(self.settings_path)
+        else:
+            self._save_settings_as()
+
+    def _save_settings_as(self):
+        folder = os.path.dirname(self.settings_path or self.paths["coord"].get())
+        path = filedialog.asksaveasfilename(
+            filetypes=self._SETTINGS_TYPES, defaultextension=".json", initialdir=folder or None,
+            initialfile=os.path.basename(self.settings_path) or "노선설정.json")
+        if path:
+            self._write_settings(path)
+
+    def _write_settings(self, path):
+        try:
+            settings.save(path, self._settings_state())
+        except OSError as e:
+            messagebox.showerror("설정 저장", f"저장할 수 없습니다: {e}")
+            return
+        self._set_settings_path(path)
+        logging.info(f"설정 저장: {path}")
+
+    def _reset_settings(self):
+        if messagebox.askyesno("기본값으로 되돌리기", "입력한 파일 경로와 모든 옵션을 기본값으로 되돌릴까요?\n"
+                                                "(저장된 노선 설정 파일은 바뀌지 않습니다)"):
+            self._apply_settings(settings.defaults())
+
+    def _save_last_settings(self):
+        """마지막 상태 자동 저장 (다음 실행 때 복원). 실패해도 작업에는 영향 없음"""
+        try:
+            settings.save(config.SETTINGS_FILE, self._settings_state(), relative=False,
+                          extra={"settings_path": self.settings_path})
+        except OSError as e:
+            logging.warning(f"마지막 설정 자동 저장 실패: {e}")
+
+    def _restore_last_settings(self):
+        if not os.path.isfile(config.SETTINGS_FILE):
+            return
+        try:
+            state, data = settings.load(config.SETTINGS_FILE)
+        except ValueError as e:
+            logging.warning(f"마지막 설정을 복원하지 못해 기본값으로 시작합니다: {e}")
+            return
+        path = data.get("settings_path")
+        self._apply_settings(state, path if isinstance(path, str) and os.path.isfile(path) else "")
+        logging.info("마지막 설정을 복원했습니다. (기본값: 메뉴 설정 > 기본값으로 되돌리기)")
 
     def _setup_action_bar(self):
         """아래 막대: 진행률·상태, 로그 지우기 / 출력 폴더 / 종료 / 실행"""
@@ -183,6 +293,7 @@ class MainGUI:
     def _quit(self):
         if self._running and not messagebox.askyesno("종료", "작업이 진행 중입니다. 중단하고 종료할까요?"):
             return
+        self._save_last_settings()
         self.root.destroy()
 
     def _set_status(self, text, color="black"):
@@ -512,7 +623,7 @@ class MainGUI:
                 return
 
             try:
-                portal = self._default_portal(portal_var.get(), cover=values["portal_cover"],
+                portal = settings.default_portal(portal_var.get(), cover=values["portal_cover"],
                                               slope_ratio=values["portal_slope"],
                                               setback=values["portal_setback"],
                                               widen_crown_max=values["portal_widen_crown"],
@@ -562,6 +673,7 @@ class MainGUI:
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             self._update_option_summary()
+            self._save_last_settings()
             logging.info(
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
@@ -573,19 +685,6 @@ class MainGUI:
 
         option_win.apply_button = ttk.Button(option_win, text="적용", command=save_and_close)
         option_win.apply_button.grid(row=1, column=0, pady=8)
-
-    @staticmethod
-    def _default_portal(enabled=True, kind="single", **kwargs):
-        """저장소 기본 갱문 템플릿 설정 (템플릿 파일이 없거나 끄면 미생성)
-
-        kind 가 터널 세트 이름이면 그 세트의 갱문·라이닝을 쓴다 (끄면 형식만 기억).
-        """
-        if kind != "single":
-            return PortalSpec.from_set(kind, **kwargs) if enabled else PortalSpec(kind=kind, **kwargs)
-        start, end = config.DEFAULT_PORTAL_START_TEMPLATE, config.DEFAULT_PORTAL_END_TEMPLATE
-        if enabled and os.path.isfile(start) and os.path.isfile(end):
-            return PortalSpec(start_template=start, end_template=end, **kwargs)
-        return PortalSpec(**kwargs)
 
     def _update_km_info(self):
         """🌟 사용자가 입력한 세그먼트 번호의 실제 정밀 m(Station) 범위를 계산해서 라벨에 표시"""
@@ -727,6 +826,9 @@ class MainGUI:
         except ValueError as err:
             raise ValueError(f"구내 노반 묶음 측점은 '시작-끝'을 쉼표로 구분해 입력해주세요. (예: 0-1500) {err}")
 
+        # 불러온 설정의 교량 템플릿·구조물 세부 xlsx 가 없어졌으면 조용히 빠지지 않게 실행 전에 알림
+        for name, path in settings.missing_files(self._settings_state()):
+            raise ValueError(f"{name}이(가) 없습니다: {path}")
         try:
             segs = [int(s.strip()) for s in self.seg_input.get().split(",") if s.strip()]
         except ValueError:
@@ -764,6 +866,7 @@ class MainGUI:
                 "전체 구간 실행", "세그먼트 번호가 비어 있습니다. 전체 구간을 처리할까요?"):
             return
 
+        self._save_last_settings()
         self.btn_run.config(state="disabled")
         self._running = True
         self._started = time.monotonic()
