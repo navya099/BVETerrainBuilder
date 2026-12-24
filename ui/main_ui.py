@@ -14,6 +14,7 @@ from coord.coord_io import CoordinateLoader
 from coord.coord_sampler import CoordinateProcessor
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
+from structure.building import BuildingSpec
 from structure.placement import MODES as PLACEMENT_MODES, PlacementSpec
 from structure.portal import PortalSpec
 from structure.utype import UTypeSpec
@@ -28,11 +29,12 @@ class MainGUI:
     KM_HINT = "좌표 파일을 선택하면 예상 km 구간이 표시됩니다."
     # 설정 파일에 저장하는 옵션 (MainGUI 속성 이름 = settings 항목 이름)
     _OPTION_KEYS = ("track_width", "track_type", "track_distance", "elevation_offset", "section", "bridge",
-                    "portal", "utype", "placement", "georef")
+                    "portal", "utype", "placement", "georef", "building")
 
     def __init__(self, process_callback):
         # 옵션 기본값: track_*, elevation_offset, section(토공 표준횡단·측구), bridge, portal(갱문·라이닝),
-        # utype(U형·개착 박스), placement(구조물 위치 판별), georef(로컬 좌표 기준점, None = 이미 EPSG:5186)
+        # utype(U형·개착 박스), placement(구조물 위치 판별), georef(로컬 좌표 기준점, None = 이미 EPSG:5186),
+        # building(OSM 건물)
         initial = settings.defaults()
         for key in self._OPTION_KEYS:
             setattr(self, key, initial[key])
@@ -271,7 +273,8 @@ class MainGUI:
         self.lbl_options.config(text=(
             f"{track} · 트랙 폭 {self.track_width:g} m · 표고 보정 {self.elevation_offset:+g} m · "
             f"좌표 변환 {'사용' if self.georef else '안 함'}\n"
-            f"교량: {bridge} · 터널: {tunnel} · 구조물 위치: {PLACEMENT_MODES[self.placement.mode]}"))
+            f"교량: {bridge} · 터널: {tunnel} · 구조물 위치: {PLACEMENT_MODES[self.placement.mode]} · "
+            f"건물: {'생성' if self.building.enabled else '없음'}"))
 
     def _clear_log(self):
         self.log_text.config(state="normal")
@@ -336,7 +339,7 @@ class MainGUI:
         option_win.entries = {}  # 이름 → 입력 위젯 (테스트/외부 접근용)
 
         sec = self.section
-        # 탭: 선로설정 · 좌표기준점 · 토공 · 측구 · 교량 · 터널 (해상도가 낮아도 잘리지 않게 한 탭씩)
+        # 탭: 선로설정 · 좌표기준점 · 토공 · 측구 · 교량 · 터널 · 건물 (해상도가 낮아도 잘리지 않게 한 탭씩)
         notebook = ttk.Notebook(option_win)
         notebook.grid(row=0, column=0, sticky="nsew", padx=8, pady=(8, 0))
         option_win.notebook = notebook
@@ -353,6 +356,7 @@ class MainGUI:
 
         track_page, geo_page, section_page = tab("선로설정"), tab("좌표기준점"), tab("토공")
         ditch_page, bridge_page, tunnel_page = tab("측구"), tab("교량"), tab("터널")
+        building_page = tab("건물")
         track_frame = ttk.LabelFrame(track_page, text="선로", padding=8)
         track_frame.pack(fill="x")
         geo_frame = ttk.LabelFrame(geo_page, text="좌표 기준점 (로컬 좌표 노선)", padding=8)
@@ -374,6 +378,9 @@ class MainGUI:
         portal_frame.pack(fill="x")
         utype_frame = ttk.LabelFrame(column(tunnel_page, 1), text="U형·개착 박스", padding=8)
         utype_frame.pack(fill="x")
+
+        building_frame = ttk.LabelFrame(building_page, text="건물 (OpenStreetMap)", padding=8)
+        building_frame.pack(fill="x")
 
         def add_entry(frame, key, label, value):
             row = len(frame.grid_slaves(column=0))
@@ -535,6 +542,42 @@ class MainGUI:
                                     "  개착(옵션 = 내공)·U형",
                   foreground="gray").grid(row=len(utype_frame.grid_slaves(column=0)), column=0, columnspan=2, sticky="w")
 
+        # ── 건물 ──
+        building_var = tk.BooleanVar(value=self.building.active)
+        option_win.building_var = building_var
+        ttk.Checkbutton(building_frame, text="건물 생성", variable=building_var).grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        ttk.Label(building_frame, text="OSM 파일 (.osm.pbf, 비우면 미생성)").grid(
+            row=1, column=0, columnspan=2, sticky="w")
+        building_path = tk.StringVar(value=self.building.path)
+        option_win.building_path = building_path
+        building_row = ttk.Frame(building_frame)
+        building_row.grid(row=2, column=0, columnspan=2, sticky="ew", pady=2)
+        ttk.Entry(building_row, textvariable=building_path, width=36).pack(side="left", fill="x", expand=True)
+
+        def browse_building():
+            path = filedialog.askopenfilename(parent=option_win, filetypes=[
+                ("OpenStreetMap", "*.pbf *.osm *.osm.bz2 *.osm.gz"), ("모든 파일", "*.*")])
+            if path:
+                building_path.set(path)
+
+        ttk.Button(building_row, text="찾기", command=browse_building).pack(side="left", padx=(4, 0))
+        add_entry(building_frame, "building_distance", "본선에서 거리 (m, 최대 1000)", self.building.distance)
+        add_entry(building_frame, "building_height", "기본 높이 (m, 높이·층수·종류를 모를 때)",
+                  self.building.default_height)
+        add_entry(building_frame, "building_level", "층고 (m, 층수 → 높이)", self.building.level_height)
+        stations_var = tk.BooleanVar(value=self.building.stations)
+        roofs_var = tk.BooleanVar(value=self.building.platform_roofs)
+        option_win.stations_var, option_win.roofs_var = stations_var, roofs_var
+        ttk.Checkbutton(building_frame, text="역사 건물 포함", variable=stations_var).grid(
+            row=6, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(building_frame, text="승강장 지붕 포함", variable=roofs_var).grid(
+            row=7, column=0, columnspan=2, sticky="w")
+        ttk.Label(building_frame, text="전국 파일(south-korea-latest.osm.pbf)을 그대로 지정하면 됩니다.\n"
+                                       "노선에 역 객체가 이미 있으면 역사·승강장 지붕은 끄세요.\n"
+                                       "노반·사면·교량과 겹치는 건물은 만들지 않습니다.",
+                  foreground="gray").grid(row=8, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
         # ── 구조물 위치 ──
         ttk.Label(placement_frame, text="판별 방식").grid(row=0, column=0, sticky="w", pady=2)
         mode_keys = list(PLACEMENT_MODES)
@@ -655,6 +698,16 @@ class MainGUI:
                 messagebox.showerror("입력 오류", str(err))
                 return
 
+            try:
+                building = BuildingSpec(path=building_path.get().strip(), active=building_var.get(),
+                                        distance=values["building_distance"],
+                                        default_height=values["building_height"],
+                                        level_height=values["building_level"], stations=stations_var.get(),
+                                        platform_roofs=roofs_var.get()).validate()
+            except ValueError as err:
+                messagebox.showerror("입력 오류", str(err))
+                return
+
             georef = None
             if geo_var.get():
                 g = {k: e.get().strip() for k, e in option_win.geo_entries.items()}
@@ -670,6 +723,7 @@ class MainGUI:
             self.placement = placement
             self.portal = portal
             self.utype = utype
+            self.building = building
             self.track_type, self.track_distance = track_type, track_distance
             self.elevation_offset = values["elevation_offset"]
             self._update_option_summary()
@@ -678,7 +732,7 @@ class MainGUI:
                 f"옵션 변경 완료: 폭 {self.track_width}m, 종류: {self.track_type}, "
                 f"중심간격: {self.track_distance}m, 표고 보정: {self.elevation_offset}m, "
                 f"표준횡단: {self.section.describe()}, {self.bridge.describe()}, {self.portal.describe()}, {self.utype.describe()}, "
-                f"{self.placement.describe()}, "
+                f"{self.placement.describe()}, {self.building.describe()}, "
                 f"{self.georef.describe() if self.georef else '좌표 기준점: 사용 안 함'}"
             )
             option_win.destroy()
@@ -845,6 +899,7 @@ class MainGUI:
             'bridge': self.bridge,  # 교량
             'portal': self.portal,  # 터널 갱문
             'utype': self.utype,  # U형 구조물
+            'building': self.building,  # OSM 건물
             'placement': self.placement,  # 구조물 시/종점 위치 판별
             'georef': self.georef,  # 로컬 좌표 → EPSG:5186 (None이면 변환 안 함)
             'exclude_rails': exclude_rails,  # 노반을 만들지 않을 선로 번호

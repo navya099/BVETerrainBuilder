@@ -18,6 +18,7 @@ from out.output_manger import OutputExporter
 from out.winding import face_up, to_world_winding
 from corridor.abutment_cone import cones_at_abutments
 from terrain.terrain_modifyer import TerrainModifier, snap_to_edges
+from structure.building import mesh_footprints
 from structure.portal import PortalBuilder
 from slope.slope_overlap import track_footprint, trim_slopes_against_slopes, trim_slopes_against_tracks
 from terrain.terrain_assembler import TerrainAssembler
@@ -28,7 +29,8 @@ class SegmentProcessor:
     def __init__(self, dem_processor, xyz_list, structure_list, tracks, read_coords, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge_builder=None, bridge_pieces=None,
                  main_structure_list=None, portal_builder=None, portal_items=None, main_track_structure_list=None,
-                 track_groups=None, track_structure_lists=None, utype_builder=None, utype_pieces=None):
+                 track_groups=None, track_structure_lists=None, utype_builder=None, utype_pieces=None,
+                 building_builder=None, buildings=None):
         self.dem_processor = dem_processor
         self.xyz_list = xyz_list
         self.structure_list = structure_list
@@ -55,6 +57,9 @@ class SegmentProcessor:
         # U형 구조물 (structure/utype.UTypeBuilder): 이 세그먼트가 만들 조각, 지형은 벽 바깥 면 안쪽을 잘라냄
         self.utype_builder = utype_builder
         self.utype_pieces = utype_pieces or []
+        # OSM 건물 (structure/building.BuildingBuilder): 이 세그먼트가 만들 건물
+        self.building_builder = building_builder
+        self.buildings = buildings or []
 
 
     def process_segment(self, idx, seg, is_visible=False, is_new_track=True, on_visualize=None):
@@ -223,6 +228,17 @@ class SegmentProcessor:
             logging.info(f"Segment {idx} 교량 부재 {len(self.bridge_pieces)}개 배치")
         portal_meshes = [meshio.Mesh(p.vertices.copy(), [("triangle", p.faces)]) for _, p in portal_parts]
 
+        # ── 3-1-1. OSM 건물 (노반·사면·교량·갱구부·U형과 겹치면 뺌) ───────
+        building_parts = []
+        if self.building_builder is not None and self.buildings:
+            if ground_fn is None:
+                ground_fn = _terrain_sampler(terrain_mesh)
+            blockers = mesh_footprints(fixed_slope_lefts + fixed_slope_rights + track_meshes) + clip_polygons
+            building_parts, made, skipped = self.building_builder.build(
+                self.buildings, _with_fallback(ground_fn, self.portal_items.get("ground_fn")), blockers)
+            logging.info(f"Segment {idx} 건물 {made}동 생성 (노반·사면·구조물과 겹쳐 제외 {skipped}동)")
+        building_meshes = [meshio.Mesh(p.vertices.copy(), [("triangle", p.faces)]) for _, p in building_parts]
+
         # 🌟 [루나틱 코스 해방] 평행이동/회전 "직전"에 원본 상태에서 UV 맵을 1:1로 구워버림!
         logging.info(f"Segment {idx} 위성이미지 1:1 매칭 UV 맵 전개 중...")
         # 🌟 [지형 UV 전개 및 원본 BBox 획득]
@@ -260,6 +276,7 @@ class SegmentProcessor:
         cone_meshes = [MeshModifier(c).translate(current_center) for c in cone_meshes]
         portal_slopes = [MeshModifier(c).translate(current_center) for c in portal_slopes]
         portal_meshes = [MeshModifier(m).translate(current_center) for m in portal_meshes]
+        building_meshes = [MeshModifier(m).translate(current_center) for m in building_meshes]
 
         logging.debug(f"[디버깅] 평행이동 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -331,6 +348,7 @@ class SegmentProcessor:
         cone_meshes = [MeshModifier(c).rotate_z(rotation_angle) for c in cone_meshes]
         portal_slopes = [MeshModifier(c).rotate_z(rotation_angle) for c in portal_slopes]
         portal_meshes = [MeshModifier(m).rotate_z(rotation_angle) for m in portal_meshes]
+        building_meshes = [MeshModifier(m).rotate_z(rotation_angle) for m in building_meshes]
 
         logging.debug(f"[디버깅] 회전 변환 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -372,6 +390,7 @@ class SegmentProcessor:
         cone_meshes = [MeshModifier(c).rotate_x(pitch_angle) for c in cone_meshes]
         portal_slopes = [MeshModifier(c).rotate_x(pitch_angle) for c in portal_slopes]
         portal_meshes = [MeshModifier(m).rotate_x(pitch_angle) for m in portal_meshes]
+        building_meshes = [MeshModifier(m).rotate_x(pitch_angle) for m in building_meshes]
 
         logging.debug(f"[디버깅] 구배 회전 후 clipped_terrain 첫번째 정점: {clipped_terrain.points[0]}")
 
@@ -405,6 +424,9 @@ class SegmentProcessor:
             counts[label] = counts.get(label, 0) + 1
             material = {"color": part.color, "texture": part.texture, "face2": part.face2}
             save_items.append((pm.points, to_world_winding(part.faces), "gray", f"{label} {counts[label]}", part.uv, material))
+        for bm, (name, part) in zip(building_meshes, building_parts):  # 세계 좌표에서 만든 면이라 그대로
+            material = {"color": part.color, "texture": part.texture, "face2": part.face2}
+            save_items.append((bm.points, part.faces, "gray", name, part.uv, material))
 
         # 위성 이미지 세그먼트 매칭 파일 경로 지정해서 익스포트 실행!
         satellite_img = os.path.join(config.OBJ_DIR, f"segment_{idx}.png")  # 실제 클립된 위성이미지 경로

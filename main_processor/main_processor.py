@@ -15,6 +15,7 @@ from out.output_manger import OutputExporter
 from segment.segment_manager import SegmentProcessor
 from corridor.track_group import TrackGroups
 from structure.bridge import BridgeSpec, create_bridge_builder, merge_rahmen
+from structure.building import BuildingSpec, create_building_builder
 from structure.placement import GroundProfile, PlacementSpec, StructurePlacer
 from structure.portal import PortalSpec, create_portal_builder
 from structure.structure_io import StructureWriter, parse_tunnel_detail
@@ -26,7 +27,7 @@ from util.util import is_bridge_tunnel
 class MainProcessor:
     def __init__(self, read_coords, structure_list, tracks, track_width, section, track_type, track_distance,
                  elevation_offset=config.DEFAULT_ELEVATION_OFFSET, bridge=None, portal=None, placement=None,
-                 yard_ranges=(), utype=None):
+                 yard_ranges=(), utype=None, building=None):
         self.xyz_list = None  # 이후에 할당되는 속성
         self.xy_list = None  # 이후에 할당되는 속성
         self.dem_processor = None  # 이후에 할당되는 속성
@@ -54,6 +55,9 @@ class MainProcessor:
         self.utype_builder = None
         self.utype_owners = {}
         self.tunnel_sections = []
+        self.building = building or BuildingSpec()
+        self.building_builder = None
+        self.building_owners = {}
 
     def execute(self, selected_segments=None, is_visible=False, on_visualize=None, on_progress=None):
         logging.debug("MainProcessor 실행 시작")
@@ -73,6 +77,7 @@ class MainProcessor:
         logging.info(f"갱문: {self.portal.describe()}")
         logging.info(self.utype.describe())
         logging.info(self.placement.describe())
+        logging.info(self.building.describe())
 
         if selected_segments:
             invalid = [s for s in selected_segments if not 1 <= s <= len(segments)]
@@ -99,6 +104,7 @@ class MainProcessor:
             self._prepare_bridges(main_al, segments)
             self._prepare_portals(main_al, segments)
             self._prepare_utypes(main_al, segments)
+            self._prepare_buildings(main_al, segments)
             # 메인 파이프 실행 (on_progress(끝난 수, 전체 수, 지금 세그먼트 번호 | None))
             total = sum(not selected_segments or i in selected_segments for i in range(1, len(segments) + 1))
             done = 0
@@ -233,6 +239,14 @@ class MainProcessor:
         self.utype_owners = self.utype_builder.assign_segments(segments, self.xyz_list)
         _copy_textures(self.utype_builder.textures, "U형 구조물")
 
+    def _prepare_buildings(self, main_al, segments):
+        """OSM 건물: 노선 주변 건물을 읽고 세그먼트에 배분"""
+        self.building_builder = create_building_builder(self.building, main_al, self.tracks, self.structure_list,
+                                                        self.track_width)
+        self.building_owners = {}
+        if self.building_builder is not None:
+            self.building_owners = self.building_builder.assign_segments(segments, self.xyz_list)
+
     def _lining_near(self, station, length=2.0):
         """측점에서 끝나거나 시작하는 터널 라이닝 (끝 length m 만): U형 구조물 전면 벽 단면용"""
         pb = self.portal_builder
@@ -264,7 +278,7 @@ class MainProcessor:
     def _portal_items(self, idx, seg):
         """세그먼트에 넣을 갱문: 소유(갱문·사면 저장)와 근처(지형 클리핑만) 갱문 목록, 터널 내부 조각"""
         if self.portal_builder is None:
-            return {}
+            return {"ground_fn": self._ground_at}
         from shapely import box
         seg_box = box(*seg)
         owned = self.portal_owners.get(idx, [])
@@ -333,6 +347,8 @@ class MainProcessor:
             track_structure_lists=self._track_structure_lists(),
             utype_builder=self.utype_builder,
             utype_pieces=self.utype_owners.get(idx, []),
+            building_builder=self.building_builder,
+            buildings=self.building_owners.get(idx, []),
         )
         processor.process_segment(idx, seg, is_visible=is_visible, on_visualize=on_visualize)
 

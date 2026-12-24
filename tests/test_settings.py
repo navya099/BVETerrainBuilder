@@ -10,6 +10,7 @@ import config
 from alignment.track_input import GeoReference
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
+from structure.building import BuildingSpec
 from structure.placement import PlacementSpec
 from structure.portal import PortalSpec
 from structure.utype import UTypeSpec
@@ -19,7 +20,8 @@ from ui import settings
 def _custom(folder):
     """모든 항목이 기본값과 다른 설정"""
     files = {}
-    for key, name in (("coord", "정렬.txt"), ("struct", "구조물.xlsx"), ("rail", "rail_info.txt"), ("detail", "세부.xlsx")):
+    for key, name in (("coord", "정렬.txt"), ("struct", "구조물.xlsx"), ("rail", "rail_info.txt"), ("detail", "세부.xlsx"),
+                      ("osm", "건물.osm.pbf")):
         files[key] = str(folder / name)
         (folder / name).write_bytes(b"")
     return {
@@ -33,6 +35,7 @@ def _custom(folder):
         "utype": UTypeSpec(enabled=False, box_ceiling=7.8, u_linear=False),
         "placement": PlacementSpec(mode="xlsx", max_shift=100.0),
         "georef": GeoReference(x=1.5, y=2.5, azimuth=312.2875),
+        "building": BuildingSpec(path=files["osm"], distance=500.0, stations=True, platform_roofs=True),
     }
 
 

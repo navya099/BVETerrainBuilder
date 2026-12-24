@@ -17,6 +17,7 @@ import config
 from alignment.track_input import GeoReference
 from corridor.cross_section import CrossSectionSpec
 from structure.bridge import BridgeSpec
+from structure.building import BuildingSpec
 from structure.placement import PlacementSpec
 from structure.portal import PortalSpec
 from structure.utype import UTypeSpec
@@ -55,6 +56,7 @@ def defaults():
         "section": CrossSectionSpec(),
         "bridge": BridgeSpec(template_path=template if os.path.isfile(template) else ""),
         "portal": default_portal(), "utype": UTypeSpec(), "placement": PlacementSpec(), "georef": None,
+        "building": BuildingSpec(),
     }
 
 
@@ -101,6 +103,8 @@ def save(path, state, relative=True, extra=None):
             value = asdict(value)
             for k in ("template_path", "detail_path"):
                 value[k] = _pack_path(value[k], base)
+        elif key == "building":
+            value = {**asdict(value), "path": _pack_path(value.path, base)}
         elif key == "portal":
             value = {"enabled": value.enabled, "kind": value.kind, **{k: getattr(value, k) for k in _PORTAL_KEYS}}
         elif hasattr(value, "__dataclass_fields__"):
@@ -200,6 +204,9 @@ def load(path):
         if p.get("kind", "single") not in PortalSpec.KINDS:
             raise ValueError(f"터널 형식이 올바르지 않습니다: {p['kind']}")
         state["portal"] = default_portal(**p).validate()
+    if "building" in data:
+        b = _spec("building", data["building"], state["building"])
+        state["building"] = replace(b, path=_unpack_path(b.path, base)).validate()
     if "georef" in data:
         state["georef"] = _georef(data["georef"])
     return state, data
@@ -209,5 +216,6 @@ def missing_files(state):
     """설정에 적혀 있지만 지금은 없는 파일 [(이름, 경로)]"""
     b = state["bridge"]
     items = [("좌표 파일", state["coord"]), ("구조물 파일", state["struct"]), ("선로 정보", state["rail"]),
-             ("교량 템플릿", "" if b.is_double else b.template_path), ("구조물 세부 xlsx", b.detail_path)]
+             ("교량 템플릿", "" if b.is_double else b.template_path), ("구조물 세부 xlsx", b.detail_path),
+             ("건물 OSM 파일", state["building"].path if state["building"].enabled else "")]
     return [(name, p) for name, p in items if p and not os.path.isfile(p)]

@@ -18,6 +18,7 @@ tk = pytest.importorskip("tkinter")
 
 from corridor.cross_section import CrossSectionSpec  # noqa: E402
 from structure.bridge import BridgeSpec  # noqa: E402
+from structure.building import BuildingSpec  # noqa: E402
 from structure.placement import PlacementSpec  # noqa: E402
 from structure.portal import PortalSpec  # noqa: E402
 from structure.utype import UTypeSpec  # noqa: E402
@@ -163,7 +164,7 @@ def test_collect_inputdata_returns_settings(make_gui, coord_file, struct_file):
         'portal': PortalSpec(start_template=config.DEFAULT_PORTAL_START_TEMPLATE,
                              end_template=config.DEFAULT_PORTAL_END_TEMPLATE),
         'placement': PlacementSpec(),
-        'georef': None, 'exclude_rails': set(), 'yard_ranges': [], 'utype': UTypeSpec(),
+        'georef': None, 'exclude_rails': set(), 'yard_ranges': [], 'utype': UTypeSpec(), 'building': BuildingSpec(),
     }
 
 
@@ -737,14 +738,34 @@ def test_option_dialog_utype_settings(make_gui, dialogs):
 
 
 def test_option_window_tabs_fit_small_screen(make_gui):
-    """옵션 창은 탭 6개(선로설정·좌표기준점·토공·측구·교량·터널)로 나뉘고 1366x768 화면에 들어가는 크기"""
+    """옵션 창은 탭 7개(선로설정·좌표기준점·토공·측구·교량·터널·건물)로 나뉘고 1366x768 화면에 들어가는 크기"""
     win, e, combo, apply_btn = _open_option_window(make_gui())
     nb = win.notebook
-    assert [nb.tab(t, "text") for t in nb.tabs()] == ["선로설정", "좌표기준점", "토공", "측구", "교량", "터널"]
+    assert [nb.tab(t, "text") for t in nb.tabs()] == ["선로설정", "좌표기준점", "토공", "측구", "교량", "터널", "건물"]
     win.update_idletasks()
     assert win.winfo_reqwidth() < 900 and win.winfo_reqheight() < 700
     # 다른 탭의 입력 칸도 그대로 접근·적용 가능
     assert {"track_width", "portal_cover", "box_wall", "rahmen_block", "stbox_width"} <= set(e)
+
+
+def test_option_window_building(make_gui, monkeypatch):
+    gui = make_gui()
+    assert gui.building == BuildingSpec() and "건물: 없음" in gui.lbl_options.cget("text")
+    win, e, _, apply_btn = _open_option_window(gui)
+    win.building_path.set("korea.osm.pbf")
+    for key, value in (("building_distance", "2000"), ("building_height", "10"), ("building_level", "2.8")):
+        e[key].delete(0, "end")
+        e[key].insert(0, value)
+    win.stations_var.set(True)
+    errors = []
+    monkeypatch.setattr(main_ui.messagebox, "showerror", lambda *a, **k: errors.append(a))
+    apply_btn.invoke()
+    assert errors and win.winfo_exists() and gui.building == BuildingSpec()   # 거리 한도 초과
+    e["building_distance"].delete(0, "end")
+    e["building_distance"].insert(0, "400")
+    apply_btn.invoke()
+    assert gui.building == BuildingSpec("korea.osm.pbf", True, 400.0, 10.0, 2.8, stations=True)
+    assert "건물: 생성" in gui.lbl_options.cget("text")
 
 
 # ──────────────────────────────────────────────────────────────
