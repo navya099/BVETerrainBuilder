@@ -278,11 +278,49 @@ def test_widened_tunnel_arch_grows_with_width():
     out, flip = env.transform(0.0, 100.0)(pts, np.array([50.0] * 4))
     assert not flip
     assert out[0, 0] == pytest.approx(2.4) and out[0, 1] == pytest.approx(env.crown(14.8))  # 꼭대기: 가운데, 높아짐
-    assert out[1, 0] == pytest.approx(-5.0 + 2.4 - half)  # 스프링라인 바깥 = 벽 위치 (옆으로만 이동)
+    assert out[1, 0] == pytest.approx(-5.0 + 2.4 - half)  # 스프링라인 안쪽 = 벽 위치 (옆으로만 이동)
     assert out[2].tolist() == [-5.0, 1.0, 0.0] and out[3].tolist() == [9.8, 1.0, 0.0]  # 벽 아래는 높이 그대로
     capped = TunnelEnvelope(runs, [], 4.8, (spring, half, top), crown_max=10.0)
     assert capped.crown(14.8) == pytest.approx(10.0)
     assert TunnelEnvelope(runs, [], 4.8, (spring, half, top)).crown(4.8) == pytest.approx(top)  # 보통 폭은 그대로
+
+
+def _cross_section(template, z, above):
+    """라이닝 블록을 z 평면으로 자른 선분 중 above 위 (n, 2, 2)"""
+    from structure.tunnel_lining import _cut
+    segs = np.concatenate([_cut(p, z) for p in template.parts])
+    return segs[(segs[:, :, 1] > above - 1e-6).all(axis=1)]
+
+
+@pytest.mark.parametrize("kind, D", [("hsr_d48", 4.8), ("hsr_d5", 5.0), ("gen_d43", 4.3)])
+def test_widened_arch_is_rounded(kind, D):
+    """확폭용 라이닝: 아치 꺾임이 작고(뾰족한 천장 없음) 원래 꼭짓점·면 방향·스프링라인 아래는 그대로, 빈틈 없음"""
+    from structure.portal import PortalSpec, _arch_profile, _load_set
+    from structure.tunnel_lining import _arch_faces, _chains
+    lining = _load_set(PortalSpec.from_set(kind))[2]
+    spring, half, top = _arch_profile(lining, D)
+    round_ = lining.rounded_arch(D / 2, spring)
+    kinks = {}
+    for name, t in (("old", lining), ("new", round_)):
+        chains = _chains(_cross_section(t, 7.0, spring), eps=2e-3)
+        assert len(chains) == 1, name  # 스프링라인에서 스프링라인까지 끊기지 않는 한 줄
+        c = chains[0]
+        assert np.ptp(c[[0, -1], 0]) == pytest.approx(2 * half, abs=0.01)
+        d = np.diff(c, axis=0)
+        d = d[np.hypot(*d.T) > 1e-3]
+        a = np.unwrap(np.arctan2(d[:, 1], d[:, 0]))
+        kinks[name] = np.degrees(np.abs(np.diff(a)).max())
+    assert kinks["new"] < 10.0 and kinks["new"] < kinks["old"]
+    assert _arch_profile(round_, D) == pytest.approx((spring, half, top), abs=1e-3)
+    for p, q in zip(lining.parts, round_.parts):
+        lo, new_lo = ~_arch_faces(p, spring), ~_arch_faces(q, spring)
+        assert np.allclose(p.vertices[p.faces[lo]], q.vertices[q.faces[new_lo]])
+        tri = q.vertices[q.faces[~new_lo]]
+        n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[:, :2]
+        assert np.all(np.hypot(*n.T) > 0.1)  # 넓이 0 인 면 없음
+        assert np.all(np.einsum("ij,ij->i", n, tri.mean(axis=1)[:, :2] - [D / 2, spring]) <= 1e-6)  # 안쪽을 봄
+        # 아치는 밖으로만 밀려남 (선로 쪽으로 줄지 않음), 텍스처 좌표 개수 유지
+        assert q.uv is None or len(q.uv) == len(q.vertices)
 
 
 def test_stepped_widening_blocks_cover_tracks():

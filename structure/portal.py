@@ -409,6 +409,10 @@ class PortalBuilder:
         self.envelope = envelope
         if envelope is not None:
             self.lining = _split_pieces(self.lining, envelope.breaks)
+        # 확폭 조각은 아치를 둥글게 다듬은 블록을 넓힘 (각진 단면을 키우면 천장 가운데가 뾰족해 보임)
+        self.wide_template = self.lining_template
+        if envelope is not None and envelope.arch is not None and isinstance(self.lining_template, LiningTemplate):
+            self.wide_template = self.lining_template.rounded_arch(envelope.spacing / 2, envelope.arch[0])
 
     # ── 치수 ──
     def face_distance(self, sign):
@@ -500,7 +504,9 @@ class PortalBuilder:
         """터널 내부 조각 (이름, 시작, 끝) → 재질별 MeshPart 목록"""
         _name, s, e = piece[:3]
         if self.lining_template is not None:
-            return place_blocks(self.lining_template, self.path, s, e, self.height, self._lining_transform(s, e))
+            wide = self.envelope.transform(s, e) if self.envelope is not None else None
+            return place_blocks(self.lining_template if wide is None else self.wide_template,
+                                self.path, s, e, self.height, wide or self._lining_transform(s, e))
         section = self.lining_section
         wide = self.envelope.transform(s, e) if self.envelope is not None else None
         if wide is not None:
@@ -519,8 +525,7 @@ class PortalBuilder:
         return travel_fn(self.spec, lat)
 
     def _lining_transform(self, s, e):
-        wide = self.envelope.transform(s, e) if self.envelope is not None else None
-        return wide if wide is not None else paired_transform(self.pairing, self.spec, s, e)
+        return paired_transform(self.pairing, self.spec, s, e)
 
     def _variant(self, portal):
         """갱문별 (템플릿, 노반 끝 횡거 {-1: 왼쪽, 1: 오른쪽}) — 갱문 기준 좌표(터널 쪽 방향)"""
@@ -1050,7 +1055,7 @@ class TunnelEnvelope:
         self.runs = runs
         self.breaks = sorted(breaks)
         self.spacing = float(spacing)
-        # arch = (스프링라인 높이, 스프링라인 바깥 반폭, 안쪽 꼭대기 높이): 있으면 아치를 폭 비율대로 키움
+        # arch = (스프링라인 높이, 스프링라인 안쪽 반폭, 안쪽 꼭대기 높이): 있으면 아치를 폭 비율대로 키움
         self.arch = arch
         self.crown_max = float(crown_max)
 
@@ -1063,7 +1068,7 @@ class TunnelEnvelope:
         return float(spring + (top - spring) * kv[0])
 
     def _scales(self, width):
-        """포락 폭 → (아치 가로 배율, 세로 배율): 스프링라인 바깥 폭 비율, 세로는 최대 천장 높이로 제한"""
+        """포락 폭 → (아치 가로 배율, 세로 배율): 스프링라인 안쪽 폭 비율, 세로는 최대 천장 높이로 제한"""
         spring, half, top = self.arch
         k = np.maximum(1.0, (width + 2 * half - self.spacing) / (2 * half))
         kv = k
@@ -1085,7 +1090,7 @@ class TunnelEnvelope:
             out = local.copy()
             out[:, 0] = np.where(x <= 0, x + l, np.where(x >= d, x + r - d, l + (r - l) * x / d))
             if self.arch is not None:
-                # 스프링라인 위(아치)는 가운데를 기준으로 닮음꼴로 키움: 스프링라인 바깥 폭이 벽 위치와 맞음
+                # 스프링라인 위(아치)는 가운데를 기준으로 닮음꼴로 키움: 스프링라인 안쪽 폭이 벽 위치와 맞음
                 spring, _, _ = self.arch
                 k, kv = self._scales(r - l)
                 up = local[:, 1] > spring
@@ -1096,10 +1101,11 @@ class TunnelEnvelope:
 
 
 def _arch_profile(template, spacing):
-    """복선 라이닝 단면 → (스프링라인 높이, 스프링라인 바깥 반폭, 안쪽 꼭대기 높이)
+    """복선 라이닝 단면 → (스프링라인 높이, 스프링라인 안쪽 반폭, 안쪽 꼭대기 높이)
 
-    스프링라인 = 레일면 위에서 단면 가운데(x = D/2)로부터 가장 먼 바깥 점의 높이 (벽이 아치로 바뀌는 곳)"""
-    v = np.vstack([p.vertices for p in template.parts])[:, :2]
+    스프링라인 = 레일면 위에서 단면 가운데(x = D/2)로부터 가장 먼 안쪽 점의 높이 (벽이 아치로 바뀌는 곳).
+    라이닝 템플릿은 바깥 껍질 면을 버려도 정점이 남아 있으므로 면이 쓰는 정점만 봄"""
+    v = np.vstack([p.vertices[np.unique(p.faces)] for p in template.parts])[:, :2]
     c = spacing / 2
     above = v[v[:, 1] > 0]
     if len(above) == 0:

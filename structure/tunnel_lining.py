@@ -16,6 +16,7 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 
 from structure.bridge import _place
 from structure.csv_object import MeshPart, load_csv_object, retexture
@@ -23,6 +24,8 @@ from structure.csv_object import MeshPart, load_csv_object, retexture
 _SECTION_Z_M = -0.5      # 단면을 자르는 템플릿 z (갱구면 바로 바깥, 경사 절단 전)
 _STEP_M = 10.0           # 진행 방향 분할 간격
 PIECE_M = 100.0          # 세그먼트 배분 단위 길이
+ARCH_STEP_DEG = 7.5      # 확폭 터널 아치를 나누는 최대 각도
+_SNAP_M = 2e-3
 _BED_Y_M = -0.5          # 이보다 낮은 수평 면은 궤도 바닥(노반과 겹침)으로 봄
 _SIMPLIFY_M = 0.02       # 단면 꺾은선 단순화 허용 오차
 _BOTTOM_Y_M = -0.75      # 이보다 낮은 점이 있는 면은 땅속 슬래브로 봄
@@ -225,6 +228,87 @@ def sweep_segments(segments, stations, path, height, texture, color, uv_per_m, t
     return MeshPart(verts, faces, np.zeros(len(faces), dtype=bool), uv, color, texture)
 
 
+# ── 둥근 아치 (확폭 터널) ─────────────────
+def _polar(xy, center, spring):
+    d = xy - np.array([center, spring])
+    return np.arctan2(d[:, 1], d[:, 0]), np.hypot(d[:, 0], d[:, 1])
+
+
+def _arch_faces(part, spring):
+    """스프링라인 위에 있는 면 (스프링라인에 걸친 아래 끝 포함)"""
+    y = part.vertices[part.faces][:, :, 1]
+    return (y >= spring - 1e-6).all(axis=1) & (y > spring + 1e-6).any(axis=1)
+
+
+def _arch_knots(parts, center, spring):
+    """아치 꼭짓점 → [(각도, 반지름)] 각도 순 (같은 각도는 안쪽 점)"""
+    v = [p.vertices[np.unique(p.faces[_arch_faces(p, spring)])] for p in parts]
+    v = np.unique(np.round(np.vstack(v)[:, :2], 4), axis=0)
+    out = []
+    for a, r in sorted(zip(*_polar(v, center, spring))):
+        if out and a - out[-1][0] < 1e-3:
+            out[-1][1] = min(out[-1][1], r)
+        else:
+            out.append([a, r])
+    return np.array(out).reshape(-1, 2)
+
+
+def _split_at(poly, angle, center, spring):
+    """볼록 다각형 (n, 3+uv) 을 아치 중심을 지나는 각도 평면으로 나눔: (각도 작은 쪽, 큰 쪽)"""
+    d = (poly[:, 1] - spring) * np.cos(angle) - (poly[:, 0] - center) * np.sin(angle)
+    d[np.abs(d) < _SNAP_M] = 0.0  # 꼭짓점 바로 옆을 자르면 실면이 생기므로 꼭짓점을 지나게 함
+    low, high = [], []
+    for i in range(len(poly)):
+        j = (i + 1) % len(poly)
+        if d[i] <= 0:
+            low.append(poly[i])
+        if d[i] >= 0:
+            high.append(poly[i])
+        if d[i] * d[j] < 0:
+            q = poly[i] + (poly[j] - poly[i]) * (d[i] / (d[i] - d[j]))
+            low.append(q)
+            high.append(q)
+    return ([] if (d >= 0).all() else np.array(low)), ([] if (d <= 0).all() else np.array(high))
+
+
+def _round_part(part, center, spring, cuts, ang, rad, smooth):
+    arch = _arch_faces(part, spring)
+    if not arch.any():
+        return part
+    data = part.vertices if part.uv is None else np.column_stack([part.vertices, part.uv])
+    verts, faces, face2, off = [data], [part.faces[~arch]], [part.face2[~arch]], len(data)
+    for tri, two in zip(part.faces[arch], part.face2[arch]):
+        rest, polys = data[tri], []
+        for a in cuts:
+            if not len(rest):
+                break
+            low, rest = _split_at(rest, a, center, spring)
+            if len(low):
+                polys.append(low)
+        if len(rest):
+            polys.append(rest)
+        for poly in polys:
+            k = np.arange(1, len(poly) - 1)
+            verts.append(poly)
+            faces.append(np.column_stack([np.zeros(len(k), dtype=int), k, k + 1]) + off)
+            face2.append(np.full(len(k), two))
+            off += len(poly)
+    verts = np.vstack(verts)
+    new = verts[len(data):]
+    # 꼭짓점 사이 현 위의 점을 곡선까지 밀어냄 (현의 반지름 → 곡선 반지름 비율)
+    a, _ = _polar(new[:, :2], center, spring)
+    a = np.clip(a, ang[0], ang[-1])
+    i = np.clip(np.searchsorted(ang, a, side="right") - 1, 0, len(ang) - 2)
+    a1, a2, r1, r2 = ang[i], ang[i + 1], rad[i], rad[i + 1]
+    chord = r1 * r2 * np.sin(a2 - a1) / (r1 * np.sin(a - a1) + r2 * np.sin(a2 - a))
+    ratio = (smooth(a) / chord)[:, None]
+    new[:, :2] = [center, spring] + (new[:, :2] - [center, spring]) * ratio
+    used, index = np.unique(np.vstack(faces), return_inverse=True)  # 나눈 면의 원래 정점은 버림
+    verts = verts[used]
+    return MeshPart(verts[:, :3], index.reshape(-1, 3), np.concatenate(face2),
+                    verts[:, 3:] if part.uv is not None else None, part.color, part.texture)
+
+
 # ── 라이닝 블록 템플릿 (예: 고속철도 복선 NATM) ─────────────────
 class LiningTemplate:
     """진행 방향 0 ~ block_length 한 블록짜리 터널 내부 객체 (OpenBVE 에서 블록마다 놓던 CSV)
@@ -266,6 +350,23 @@ class LiningTemplate:
         out = object.__new__(LiningTemplate)
         out.__dict__.update(self.__dict__)
         out.parts = [retexture(p, texture, uv_per_m) for p in self.parts]
+        return out
+
+    def rounded_arch(self, center, spring, step_deg=ARCH_STEP_DEG):
+        """스프링라인 위 아치를 step_deg 이하 간격으로 잘게 나누고 둥근 곡선에 맞춘 복사본 (확폭 터널용)
+
+        각진 아치를 크게 키우면 꺾임이 두드러지므로, 원래 꼭짓점을 지나는 매끄러운 곡선 r(각도)
+        (중심 = (center, spring))로 사이 점을 밀어냄. 원래 꼭짓점 위치와 스프링라인 아래는 그대로"""
+        knots = _arch_knots(self.parts, center, spring)
+        if len(knots) < 3:
+            return self
+        ang, rad = knots[:, 0], knots[:, 1]
+        smooth = PchipInterpolator(ang, rad)
+        cuts = np.concatenate([np.linspace(a, b, max(1, int(np.ceil(np.degrees(b - a) / step_deg - 1e-6))) + 1)[1:]
+                               for a, b in zip(ang[:-1], ang[1:])])[:-1]
+        out = object.__new__(LiningTemplate)
+        out.__dict__.update(self.__dict__)
+        out.parts = [_round_part(p, center, spring, cuts, ang, rad, smooth) for p in self.parts]
         return out
 
     def texture_files(self):
